@@ -388,7 +388,7 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 		}
 	});
 
-// \0superimg-selection:/Users/fox/src/nine-gen/superimg-public/examples/basics/hello-world/hello-world.media.ts
+// \0superimg-selection:/hello-world.media.ts
 	const selected = hello_world_media_default?.kind === "media" ? (function selectMediaDefinition(media, options = {}) {
 		const variantId = options.variantId ?? "default";
 		const patch = variantId === "default" ? void 0 : media.variants?.[variantId];
