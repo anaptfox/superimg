@@ -201,8 +201,38 @@ describe("lowerSvg", () => {
     expect(svg).toBe(doc(
       200,
       48,
-      '<g><rect x="0" y="0" width="200" height="48" fill="#1e1e1e"/><text y="16" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="400" fill="#d4d4d4" xml:space="preserve"><tspan x="16" dy="14.35"><tspan fill="#569cd6">const</tspan><tspan> </tspan><tspan>x</tspan><tspan> </tspan><tspan>=</tspan><tspan> </tspan><tspan fill="#b5cea8">1</tspan><tspan>;</tspan></tspan></text></g>',
+      '<defs><clipPath id="si-clip-1"><rect x="0" y="0" width="200" height="48"/></clipPath></defs><g clip-path="url(#si-clip-1)"><rect x="0" y="0" width="200" height="48" fill="#1e1e1e"/><text x="16" y="30.35" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="14" font-weight="400" fill="#d4d4d4" xml:space="preserve"><tspan fill="#569cd6">const</tspan><tspan> </tspan><tspan fill="#9cdcfe">x</tspan><tspan> </tspan><tspan>=</tspan><tspan> </tspan><tspan fill="#b5cea8">1</tspan><tspan>;</tspan></text></g>',
     ));
+  });
+
+  it("preserves blank line vertical spacing and supports structured camera, runs, tokens, and overlays", () => {
+    const blankSvg = lowerSvg(Code({ code: "a\n\nb", width: 200, height: 100 }), { width: 200, height: 100 });
+    expect(blankSvg).not.toContain("<tspan dy");
+    const ys = [...blankSvg.matchAll(/<text[^>]*\by="([^"]+)"/g)].map((m) => Number(m[1]));
+    expect(ys).toHaveLength(2);
+    // Line 0 at 16 + 14.35 = 30.35; line 2 (after blank line 1) at 16 + 2 * 20.3 + 14.35 = 70.95
+    expect(ys[0]).toBeCloseTo(30.35, 2);
+    expect(ys[1]).toBeCloseTo(70.95, 2);
+
+    const camTree = {
+      ...Code({ code: "let n = 1;", width: 200, height: 100 }),
+    };
+    camTree.props = {
+      ...camTree.props,
+      radius: 8,
+      camera: { x: -20, y: -10, zoom: 2 },
+      rects: [
+        { x: 0, y: 0, width: 100, height: 20.3, fill: "#334155", layer: "under" as const },
+        { x: 10, y: 0, width: 2, height: 20.3, fill: "#ffffff", layer: "over" as const },
+      ],
+      paths: [{ d: "M 0 18 L 30 18", stroke: "#f87171", strokeWidth: 1.5 }],
+    };
+    const camSvg = lowerSvg(camTree, { width: 200, height: 100 });
+    expect(camSvg).toContain('<clipPath id="si-clip-1"><rect x="0" y="0" width="200" height="100" rx="8" ry="8"/></clipPath>');
+    expect(camSvg).toContain('transform="translate(-20 -10) scale(2)"');
+    expect(camSvg).toContain('fill="#334155"');
+    expect(camSvg).toContain('d="M 0 18 L 30 18"');
+    expect(camSvg).toContain('fill="#ffffff"');
   });
 
   it("embeds a nested vector with the existing svg serializer", () => {

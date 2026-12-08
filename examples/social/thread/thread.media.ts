@@ -10,6 +10,7 @@ import {
   brandWatermark,
   canvasBackground,
   clamp,
+  css,
   FONT_FAMILY,
   ghostGlyph,
   heroFontSize,
@@ -143,35 +144,35 @@ export default define<ThreadData>({
     const headerIn = t.motion({ id: "header", during: "intro", at: "0s", for: "0.5s", y: -15, easing: "easeOutCubic" });
     const labelIn = t.motion({ id: "label", during: "intro", at: "0.12s", for: "0.45s", y: -10, easing: "easeOutCubic" });
     const ghostOpacity = std.interpolate(t.in("intro"), [0, 1], [0, 1], "easeOutCubic");
-    const headerHtml = `<div style="${std.css({ display: "flex", alignItems: "center", gap: 20 * s })}">
+    const headerHtml = `<div style="${css({ display: "flex", alignItems: "center", gap: 20 * s })}">
       <div style="${headerIn.style}">${avatarHtml(author, Math.round(64 * s), std)}</div>
       <div style="${headerIn.style}">
-        <div style="${std.css({ display: "flex", alignItems: "center", gap: 10 })}">
-          <span style="${std.css({ fontSize: 30 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
+        <div style="${css({ display: "flex", alignItems: "center", gap: 10 })}">
+          <span style="${css({ fontSize: 30 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
           ${verifiedBadge(author.verified ?? "none", Math.round(24 * s), tk.accent)}
         </div>
-        <div style="${std.css({ fontSize: 22 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}</div>
+        <div style="${css({ fontSize: 22 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}</div>
       </div>
-      <div style="${std.css({ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 * s })}; ${labelIn.style}">
-        <div style="${std.css({ width: 9 * s, height: 9 * s, borderRadius: "50%", background: tk.accent })}"></div>
-        <span style="${std.css({ fontSize: 20 * s, fontWeight: 700, letterSpacing: "0.22em", color: tk.accent, fontVariantNumeric: "tabular-nums" })}">THREAD · ${est.count}</span>
+      <div style="${css({ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 * s })}; ${labelIn.style}">
+        <div style="${css({ width: 9 * s, height: 9 * s, borderRadius: "50%", background: tk.accent })}"></div>
+        <span style="${css({ fontSize: 20 * s, fontWeight: 700, letterSpacing: "0.22em", color: tk.accent, fontVariantNumeric: "tabular-nums" })}">THREAD · ${est.count}</span>
       </div>
     </div>`;
 
     // ---- segmented progress rail: one segment per post, fills in sequence ----
     const railHtml =
       position === "dots"
-        ? `<div style="${std.css({ display: "flex", gap: 10 * s, marginTop: 30 * s, opacity: headerIn.enter })}">${tweets
+        ? `<div style="${css({ display: "flex", gap: 10 * s, marginTop: 30 * s, opacity: headerIn.enter })}">${tweets
             .map((_, i) => {
               const fill = clamp(tweetsP * est.count - i, 0, 1);
-              return `<div style="${std.css({
+              return `<div style="${css({
                 flex: 1,
                 height: 6,
                 borderRadius: 3,
                 background: std.color.alpha(tk.muted, 0.2),
                 position: "relative",
                 overflow: "hidden",
-              })}"><div style="${std.css({
+              })}"><div style="${css({
                 position: "absolute",
                 inset: 0,
                 width: `${fill * 100}%`,
@@ -231,7 +232,7 @@ export default define<ThreadData>({
       const isHook = i === 0;
       const bodySize = Math.round(Math.min(heroFontSize(tw.text.length), isHook ? 108 : 80) * s);
       const statsHtml = tw.stats
-        ? `<div style="${std.css({ marginTop: 40 * s })}">${metricsRow(
+        ? `<div style="${css({ marginTop: 40 * s })}">${metricsRow(
             tw.stats,
             { replies: tw.stats.replies ?? 0, reposts: tw.stats.reposts ?? 0, likes: tw.stats.likes ?? 0, views: tw.stats.views ?? 0 },
             "full",
@@ -241,11 +242,11 @@ export default define<ThreadData>({
           )}</div>`
         : "";
       const mediaHtml = tw.media?.length
-        ? `<div style="${std.css({ marginTop: 40 * s, maxWidth: Math.min(colWidth, 1240 * s) })}">${mediaGrid(tw.media, tk, std, { maxHeight: Math.round(340 * s) })}</div>`
+        ? `<div style="${css({ marginTop: 40 * s, maxWidth: Math.min(colWidth, 1240 * s) })}">${mediaGrid(tw.media, tk, std, { maxHeight: Math.round(340 * s) })}</div>`
         : "";
       const counterHtml =
         position === "counter"
-          ? `<div style="${std.css({
+          ? `<div style="${css({
               position: "absolute",
               top: 0,
               right: 0,
@@ -257,7 +258,7 @@ export default define<ThreadData>({
             })}">${i + 1} / ${est.count}</div>`
           : "";
 
-      slidesHtml += `<div style="${std.css({
+      slidesHtml += `<div style="${css({
         position: "absolute",
         inset: 0,
         display: "flex",
@@ -267,7 +268,7 @@ export default define<ThreadData>({
         opacity,
       })}; transform:${transform || "none"}; ${extra}">
         ${counterHtml}
-        <div style="${std.css({
+        <div style="${css({
           fontSize: bodySize,
           fontWeight: isHook ? 800 : 600,
           lineHeight: isHook ? 1.06 : 1.2,
@@ -289,7 +290,7 @@ export default define<ThreadData>({
       );
       const numberIn = t.motion({ id: "count.number", during: "count", at: "0s", for: "0.45s", scale: 0.92, easing: "easeOutCubic" });
       const caption = t.motion({ id: "count.caption", during: "count", at: "0.15s", for: "0.4s", y: 12, easing: "easeOutCubic" });
-      summaryHtml = `<div style="${std.css({
+      summaryHtml = `<div style="${css({
         position: "absolute",
         inset: 0,
         display: "flex",
@@ -299,7 +300,7 @@ export default define<ThreadData>({
         textAlign: "center",
         zIndex: 3,
       })}">
-        <div style="${std.css({
+        <div style="${css({
           fontSize: 220 * s,
           fontWeight: 900,
           letterSpacing: "-0.04em",
@@ -307,9 +308,9 @@ export default define<ThreadData>({
           color: tk.text,
           fontVariantNumeric: "tabular-nums",
         })}; ${numberIn.style}">${shown}</div>
-        <div style="${std.css({ width: 120 * s, height: 6, borderRadius: 3, background: tk.accent, marginTop: 26 * s })}; ${caption.style}"></div>
-        <div style="${std.css({ fontSize: 32 * s, fontWeight: 600, letterSpacing: "-0.01em", color: tk.muted, marginTop: 24 * s })}; ${caption.style}">posts in this thread by @${std.text.escapeHtml(stripAt(author.handle))}</div>
-        ${brand ? `<div style="${std.css({ display: "flex", justifyContent: "center", marginTop: 36 * s })}; ${caption.style}">${brandWatermark(brand, tk, std, Math.round(24 * s))}</div>` : ""}
+        <div style="${css({ width: 120 * s, height: 6, borderRadius: 3, background: tk.accent, marginTop: 26 * s })}; ${caption.style}"></div>
+        <div style="${css({ fontSize: 32 * s, fontWeight: 600, letterSpacing: "-0.01em", color: tk.muted, marginTop: 24 * s })}; ${caption.style}">posts in this thread by @${std.text.escapeHtml(stripAt(author.handle))}</div>
+        ${brand ? `<div style="${css({ display: "flex", justifyContent: "center", marginTop: 36 * s })}; ${caption.style}">${brandWatermark(brand, tk, std, Math.round(24 * s))}</div>` : ""}
       </div>`;
     }
     // Held last slide crossfades out under the incoming summary (no pop-out).
@@ -321,7 +322,7 @@ export default define<ThreadData>({
     // ---- outro: exits accelerate out ----
     const globalOpacity = 1 - std.interpolate(t.in("outro"), [0, 1], [0, 1], "easeInCubic");
 
-    return Html({ id: "post-thread", width: "fill", height: "fill", html: `<div style="${std.css({
+    return Html({ id: "post-thread", width: "fill", height: "fill", html: `<div style="${css({
       width,
       height,
       background: canvasBackground(tk, std, 0),
@@ -329,8 +330,8 @@ export default define<ThreadData>({
       overflow: "hidden",
       opacity: globalOpacity,
     })}">
-      <div style="${std.css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
-      <div style="${std.css({
+      <div style="${css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
+      <div style="${css({
         position: "absolute",
         inset: 0,
         display: "flex",
@@ -342,8 +343,8 @@ export default define<ThreadData>({
       })}">
         ${headerHtml}
         ${railHtml}
-        <div style="${std.css({ flex: 1, position: "relative", minHeight: 0, marginTop: 20 * s })}">
-          ${slidesFade > 0 ? `<div style="${std.css({ position: "absolute", inset: 0, opacity: slidesFade })}">${slidesHtml}</div>` : ""}
+        <div style="${css({ flex: 1, position: "relative", minHeight: 0, marginTop: 20 * s })}">
+          ${slidesFade > 0 ? `<div style="${css({ position: "absolute", inset: 0, opacity: slidesFade })}">${slidesHtml}</div>` : ""}
           ${summaryHtml}
         </div>
       </div>

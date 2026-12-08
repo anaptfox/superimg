@@ -137,6 +137,8 @@ describe("prepared compiler projections", () => {
   it("selects the default clone while retaining named aliases and mapped authored source", async () => {
     const { entry } = await fixture();
     const pair = await bundleMediaProgramPair(entry, { selection: { editionId: "square", entryData: { title: "selected" } } });
+    expect(pair.esm.code).not.toContain(entry);
+    expect(pair.iife.code).not.toContain(entry);
     const esm = await moduleOf(pair.esm.code);
     expect(esm.label).toBe("named export");
     expect(esm.authored.sample).toEqual({ title: "first", untouched: true });

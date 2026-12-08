@@ -1,4 +1,4 @@
-import { defineInteractive, lowerInteractiveDefinition } from "@foxworth/superimg/interactive/define";
+import { defineInteractive, lowerInteractiveDefinition } from "@foxworth/superimg/interactive";
 // Private presenter seam is used only for numeric cache-retention qualification.
 import { IframePresenter } from "@superimg/media";
 import { MediaSession, createDomPlayer } from "@foxworth/superimg/player";

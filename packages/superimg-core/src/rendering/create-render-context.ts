@@ -8,12 +8,19 @@ import type {
   ImageStdlib,
   SvgStdlib,
   JsonObject,
+  Timeline,
+  ReportFact,
 } from "@superimg/types";
-import { createStaticStdlib as createBaseStdlib, type StaticStdlib } from "../shared/stdlib.js";
+import {
+  createStaticStdlib as createBaseStdlib,
+  getDirectorFactory,
+  getTrackFactory,
+  type StaticStdlib,
+} from "../shared/stdlib.js";
 import { bindStdTiming } from "../shared/bind-std-timing.js";
-import { createTimeline } from "../shared/create-timeline.js";
-import { createDirector, type DirectorContext, type DirectorInstrument } from "@superimg/stdlib/director";
-import { createTrack, type TrackInstrument } from "@superimg/stdlib/track";
+import { createFrameTime, createTimeline } from "../shared/create-timeline.js";
+import type { DirectorContext, DirectorInstrument } from "@superimg/stdlib/director";
+import type { TrackInstrument } from "@superimg/stdlib/track";
 import type { TrackSource } from "@superimg/types";
 import type { IrInstrumentSink } from "../ir/instrument.js";
 
@@ -30,12 +37,11 @@ function computeOrientationFlags(width: number, height: number) {
 
 function createImageStdlib(baseStdlib: StaticStdlib, scale: number): ImageStdlib {
   const {
-    backgrounds: _backgrounds,
-    montage: _montage,
     oscillate: _oscillate,
     loop: _loop,
     pingpong: _pingpong,
     wiggle: _wiggle,
+    mergeMotion: _mergeMotion,
     ...still
   } = baseStdlib;
 
@@ -74,8 +80,14 @@ export function createRenderContext(
   instrument?: IrInstrumentSink,
   sceneMeta?: { sceneId?: string; sceneIndex?: number; sceneStartFrame?: number },
   baseStdlib: StaticStdlib = createBaseStdlib(),
+  measureText?: RenderContext["measureText"],
+  timelineOverride?: Timeline,
+  loop = false,
+  report: ReportFact = ignoreFact,
+  reducedMotion?: boolean,
 ): RenderContext {
-  const timeline = createTimeline(frame, fps, totalFrames);
+  const timeline = timelineOverride ?? createTimeline(frame, fps, totalFrames);
+  const resolvedFrame = timeline.frame;
   const timeSeconds = timeline.seconds;
   const { aspectRatio, isPortrait, isLandscape, isSquare } =
     computeOrientationFlags(width, height);
@@ -88,7 +100,7 @@ export function createRenderContext(
     ? {
         strictIds: instrument.strictIds === true,
         sceneId,
-        frame,
+        frame: resolvedFrame,
         sceneStartFrame,
         totalFrames,
         ...(instrument.onDirector ? { onDirector: instrument.onDirector } : {}),
@@ -101,7 +113,7 @@ export function createRenderContext(
     ? {
         strictIds: instrument.strictIds === true,
         sceneId,
-        frame,
+        frame: resolvedFrame,
         sceneStartFrame,
         totalFrames,
         ...(instrument.onTrack ? { onTrack: instrument.onTrack } : {}),
@@ -109,16 +121,17 @@ export function createRenderContext(
       }
     : undefined;
 
-  const directorCtx: DirectorContext = {
+  const directorCtx: DirectorContext & { readonly reducedMotion?: boolean } = {
     timeline,
     fps,
     ...(directorInstrument ? { instrument: directorInstrument } : {}),
+    ...(reducedMotion !== undefined ? { reducedMotion } : {}),
   };
   const timedStdlib = bindStdTiming(
     baseStdlib,
     {
       fps,
-      frame,
+      frame: resolvedFrame,
       totalFrames,
       progress: timeline.progress,
       timeSeconds: timeline.seconds,
@@ -130,13 +143,34 @@ export function createRenderContext(
 
   return {
     std: timedStdlib,
+    ...(measureText !== undefined ? { measureText } : {}),
 
+    time: createFrameTime(loop && timelineOverride && timeline.seconds === timeline.durationSeconds ? 0 : frame, fps, totalFrames, loop),
     timeline,
-    director: (phases, opts) => createDirector(directorCtx, phases, opts),
-    track: (source: TrackSource) => createTrack(timeline, source, trackInstrument),
+    state: undefined,
+    history: noState,
+    report,
+    director: (phases, opts) => {
+      const createDirectorFn = getDirectorFactory(baseStdlib);
+      if (!createDirectorFn) {
+        throw new Error(
+          'SuperImg stdlib capability "director" was not prepared. Load templates through Player/createRenderPlan before rendering.',
+        );
+      }
+      return createDirectorFn(directorCtx, phases, opts);
+    },
+    track: (source: TrackSource) => {
+      const createTrackFn = getTrackFactory(baseStdlib);
+      if (!createTrackFn) {
+        throw new Error(
+          'SuperImg stdlib capability "track" was not prepared. Load templates through Player/createRenderPlan before rendering.',
+        );
+      }
+      return createTrackFn(timeline, source, trackInstrument);
+    },
 
     // Global position
-    globalFrame: frame,
+    globalFrame: resolvedFrame,
     globalTimeSeconds: timeSeconds,
     totalFrames,
     totalDurationSeconds: timeline.durationSeconds,
@@ -172,14 +206,23 @@ export function createRenderContext(
       height,
       devicePixelRatio: 1,
     },
+
+    ...(reducedMotion !== undefined ? { reducedMotion } : {}),
   };
 }
 
+const ignoreFact: ReportFact = () => {};
+const noState = () => undefined;
+
 export interface StaticContextOptions {
+  report?: ReportFact;
   data?: Record<string, unknown>;
   assets?: Record<string, AssetMeta>;
   assetResolver?: (filename: string) => string;
   designWidth?: number;
+  measureText?: RenderContext["measureText"];
+  preparedStdlib?: StaticStdlib;
+  reducedMotion?: boolean;
 }
 
 export function createImageRenderContext(
@@ -192,7 +235,9 @@ export function createImageRenderContext(
   const scale = options.designWidth ? width / options.designWidth : 1;
 
   return {
-    std: createImageStdlib(createBaseStdlib(), scale),
+    report: options.report ?? ignoreFact,
+    std: createImageStdlib(options.preparedStdlib ?? createBaseStdlib(), scale),
+    ...(options.measureText !== undefined ? { measureText: options.measureText } : {}),
     width,
     height,
     aspectRatio,
@@ -202,6 +247,7 @@ export function createImageRenderContext(
     data: (options.data ?? {}) as JsonObject,
     assets: options.assets ?? {},
     asset: options.assetResolver ?? ((filename) => filename),
+    ...(options.reducedMotion !== undefined ? { reducedMotion: options.reducedMotion } : {}),
   };
 }
 

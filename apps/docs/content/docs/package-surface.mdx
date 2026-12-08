@@ -16,26 +16,31 @@ One brand, one media program. Author is the default path; Embed is the second do
 
 | Import | Host | Responsibility |
 |--------|------|----------------|
-| `superimg` | any | `define`, `video`, `image`, `svg`, `ogImage`, `collection`, `compose`, layout tree |
+| `@foxworth/superimg` | any | `define`, `video`, `image`, `svg`, `ogImage`, `collection`, `defineInputs`/`input`, `measureVectorBounds`, layout & vector tree |
+| `@foxworth/superimg/stdlib` | any | Unified pure helpers (`clamp`, `lerp`, `span`, `env`, `seededRandom`, easings, color, `onN`, `getSafeBox`, `resolveSpatialLayout`, `defineStateMachine`/`evaluateStateMachine`, `morphPath`) |
+| `@foxworth/superimg/compose` | any | Retained composition (`sequence`, `together`, `choose`, `time`, `present`, `prepareProgram`, `programTransitions`) |
+| `@foxworth/superimg/scene` | any | Spatial scenes (`visual`, `Instance`, `Scene`, `resolveSpatialLayout`) |
 | `@foxworth/superimg/charts` | any | Typed chart layout, vector artwork, shared scales and annotation geometry; explicit progress |
-| `@foxworth/superimg/runtime` | Node/browser/edge | Value-first `init`, `check`, `inspect`, `render`, and `exportMedia` |
-| `@foxworth/superimg/runtime/html` | Node/browser/edge | Pure synchronous single-frame HTML projection without providers, font fetching, publication, or host authority |
+| `@foxworth/superimg/runtime` | Node/browser/edge | Value-first `init`, `check`, `inspect`, `render`, `exportMedia`, `verify`, `checkCraft`, `inspectTrajectories`, `diffTrajectories`, `generateInputBindings`, `encodeDisplayListBinary`/`decodeDisplayListBinary` |
+| `@foxworth/superimg/runtime/html` | Node/browser/edge | Pure synchronous single-frame HTML projection (`renderToHtml`, `describeMedia`, `renderMediaFrameHtml`) |
+| `@foxworth/superimg/protocol` | any (zero-dep) | `SUPERIMG_HARNESS_OPERATIONS`, `SuperImgProtocolEnvelope`, `SpatialPin`, `OriginPatchProposal`, `describeCapabilities` |
+| `@foxworth/superimg/takes` | any | Portable take-store contract & memory store (`createMemoryTakeStore`) |
 | `@foxworth/superimg/browser-export` | browser | Mounted DOM and trusted HTML capture to PNG, JPEG, WebP, SVG, editable SVG and PDF; explicit Figma clipboard helper |
-| `@foxworth/superimg/player` | browser | Framework-neutral passive deterministic playback |
+| `@foxworth/superimg/player` | browser | Framework-neutral passive (`createDomPlayer`), driven (`Player`), live typed inputs (`setInput`/`fireTrigger`), `hitTest`, `onEntityClick`, `bindEntityTrigger`, scrubber, and `MediaSession` |
 | `@foxworth/superimg/inspection` | browser | Optional preview snapshots, semantic bounds, and exact frame capture |
 | `@foxworth/superimg/inspection/boundary` | browser host | Optional host-admitted Preview Program, registered through the Boundary SDK |
-| `@foxworth/superimg/react` | browser | Passive React playback |
+| `@foxworth/superimg/react` | React client | `Player`, `MediaFrame`, `InteractivePlayer`, and hooks |
 | `@foxworth/superimg/react/compile` | browser | Opt-in source compilation for React authoring shells |
-| `@foxworth/superimg/interactive/define` | browser/server | Interactive definitions, semantic authoring, guide layout, checks |
-| `@foxworth/superimg/interactive/player` | browser | Framework-neutral controllers, guides, actions |
-| `@foxworth/superimg/react/interactive` | React client | InteractivePlayer adapter |
-| `@foxworth/superimg/player/dom` | browser | Passive DOM mounting without drive or inspection |
+| `@foxworth/superimg/interactive` | browser/server | `defineInteractive`, `recordPath`, `defineStateMachine`, semantic authoring, guide layout, checks, and framework-neutral controllers |
+| `@foxworth/superimg/next` · `/astro` · `/react-router` · `/tanstack-start` · `/docusaurus` · `/vite` | framework/bundler | First-party framework & bundler integrations |
 | `@foxworth/superimg/destinations` | any | Schema-0 organic destination catalog and custom-target parsing |
-| `@foxworth/superimg-interactions` | Node host | Compiled Media, Edit, Render, and Script Programs with native dispatch, installations, and projections. |
+| `@foxworth/superimg-node/plugins` · `/config` | Node host | Zero-coupling genre extensions (`defineMediaLib`, Sigil plugin/pack host, `defineConfig({ libs })`, `loadProjectConfig`) |
+| `@foxworth/superimg-interactions` | Node host | Compiled Media, Edit, and Render Programs with native dispatch, installations, and projections. |
+| `@foxworth/superimg-float` | Node / desktop | Floating always-on-top preview surface backed by `superimgd` |
 
 Use the narrowest import for the host. `@foxworth/superimg/runtime` selects a capability-honest implementation by package condition. `@foxworth/superimg-interactions` runs in Node and may load filesystem and browser-automation dependencies. Do not import it into browser, edge, or worker programs. Consumers import public `@foxworth/superimg/*` paths and `@foxworth/superimg-cli`. Private `@superimg/*` workspace packages are not a public import surface.
 
-`@foxworth/superimg/react` and `@foxworth/superimg/react/player` stay passive: pass them an imported,
+`@foxworth/superimg/react` stays passive by default: pass it an imported,
 realized media value. A browser authoring shell that must accept source text uses
 `CompilingPlayer`, `useCompiler`, or `useCompiledMedia` from
 `@foxworth/superimg/react/compile`; ordinary application playback should not import that

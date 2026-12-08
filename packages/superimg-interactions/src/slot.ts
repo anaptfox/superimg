@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-explicit-any -- Boundary Projection/BindingSlot handle maps are invariant across dynamic exposure maps */
 import {
   bindAuthorizedProjection,
   bindProjection,
@@ -138,7 +139,8 @@ export function createMediaInteractionSlot<CallerContext, AuthContext = CallerCo
       return slot.projection;
     },
     caller() {
-      return slot.current.connect();
+      // Handles are `any` here, so Boundary's request/direct caller conditional cannot narrow.
+      return slot.current.connect() as ReturnType<ProjectionBinding<any, CallerContext>["connect"]>;
     },
     try() {
       return slot.current.connect().try;

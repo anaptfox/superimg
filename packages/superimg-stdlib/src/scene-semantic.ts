@@ -206,8 +206,16 @@ export function createInteractiveSceneAuthoring(
         authoredCamera = { ...authoredCamera, rotation };
         return this;
       },
+      focus(target, options) {
+        authoredCamera = { ...authoredCamera, focus: { target, ...options }, fit: null };
+        return this;
+      },
+      clearFocus() {
+        authoredCamera = { ...authoredCamera, focus: null };
+        return this;
+      },
       fit(target, options) {
-        authoredCamera = { ...authoredCamera, fit: { target, ...options } };
+        authoredCamera = { ...authoredCamera, fit: { target, ...options }, focus: null };
         return this;
       },
       follow(target) {
@@ -493,6 +501,7 @@ function toSnapshot(
     childIds,
     tags: [...(definition.tags ?? [])],
     actions: [...(definition.actions ?? [])],
+    ...(definition.hit ? { hit: { ...definition.hit } } : {}),
     visible: node.visible,
     opacity: node.opacity,
     transform: { ...node.transform },
@@ -506,6 +515,10 @@ function patchCamera(
   current: SceneCameraSnapshot,
   patch: SceneCameraPatch,
 ): SceneCameraSnapshot {
+  const focus = patch.focus !== undefined ? patch.focus : current.focus;
+  const clampTo = patch.clampTo ?? current.clampTo;
+  const align = patch.align ?? current.align;
+  const maxZoom = patch.maxZoom ?? current.maxZoom;
   return {
     x: patch.x ?? current.x,
     y: patch.y ?? current.y,
@@ -513,6 +526,10 @@ function patchCamera(
     rotation: patch.rotation ?? current.rotation,
     fit: patch.fit !== undefined ? patch.fit : current.fit,
     follow: patch.follow !== undefined ? patch.follow : current.follow,
+    ...(focus !== undefined ? { focus } : {}),
+    ...(clampTo ? { clampTo } : {}),
+    ...(align ? { align } : {}),
+    ...(maxZoom !== undefined ? { maxZoom } : {}),
   };
 }
 

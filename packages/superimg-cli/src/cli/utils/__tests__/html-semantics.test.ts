@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scrapeHtmlSemantics } from "../html-semantics.js";
-import { parseAtList, parseDiffPair, resolveAtSample } from "../inspect-at.js";
+import { parseCliAtList, parseAtList, parseDiffPair, resolveAtSample } from "../inspect-at.js";
 import { diffSemantics } from "../inspect-diff.js";
 
 describe("scrapeHtmlSemantics", () => {
@@ -29,6 +29,13 @@ describe("scrapeHtmlSemantics", () => {
 });
 
 describe("parseAtList", () => {
+  it("resolves bare CLI times as seconds and preserves frame and progress selectors", () => {
+    const clock = { fps: 24, totalFrames: 24, duration: 1 };
+    const samples = parseCliAtList("0.5, 12f, f:12, 500ms, .5s, 100%");
+    expect(samples.map(sample => resolveAtSample(sample, clock).frame)).toEqual([12, 12, 12, 12, 12, 23]);
+    expect(() => parseCliAtList("0x1")).toThrow(/Invalid --at/);
+  });
+
   it("defaults to quintiles", () => {
     const list = parseAtList(undefined);
     expect(list.map((s) => s.label)).toEqual(["0", "0.25", "0.5", "0.75", "1"]);

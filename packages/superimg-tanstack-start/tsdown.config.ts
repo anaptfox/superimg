@@ -13,7 +13,7 @@ export default defineConfig({
     "react-dom",
     "react/jsx-runtime",
     "@foxworth/superimg",
-    "@foxworth/superimg/react/player",
+    "@foxworth/superimg/react",
     "vite",
     "@superimg/adapters",
     "@superimg/types",

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { layoutInteractiveGuide, resolveInteractiveClock } from "@foxworth/superimg/interactive/define";
+import { layoutInteractiveGuide, resolveInteractiveClock } from "@foxworth/superimg/interactive";
 import lesson from "./request-journey.media.js";
 
 describe("request-journey interactive contract", () => {

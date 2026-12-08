@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  Code,
   DISPLAY_LIST_KIND,
   DISPLAY_LIST_SCHEMA_VERSION,
   Fill,
@@ -12,6 +13,7 @@ import {
   Text,
   Vector,
   checkNativePortability,
+  h,
   lowerDisplayList,
   vector,
   visual,
@@ -224,5 +226,115 @@ describe("lowerDisplayList", () => {
       },
     ]);
     expect(() => lowerDisplayList(tree, { width: 400, height: 300, strict: true })).toThrow(/UNSUPPORTED_NODE/);
+  });
+
+  it("lowers Code with full-color runs, camera clip/matrix, overlays, and Magic Move tokens", () => {
+    const codeTree = Frame(
+      { width: 400, height: 200 },
+      Code({ id: "snippet", code: "const x = 1;", lang: "ts", lineNumbers: true, width: 300, height: 120, radius: 10 }),
+    );
+    const frame = lowerDisplayList(codeTree, { width: 400, height: 200 });
+    expect(frame.issues).toEqual([]);
+    const bg = frame.ops.find((o) => o.id === "snippet/bg");
+    expect(bg?.kind).toBe("rect");
+    const textOps = frame.ops.filter((o) => o.kind === "text");
+    const kw = textOps.find((o) => o.kind === "text" && o.lines[0]?.text === "const");
+    const num = textOps.find((o) => o.kind === "text" && !o.id.startsWith("code-gutter") && o.lines[0]?.text === "1");
+    expect(kw?.kind === "text" && kw.color).toBe("#569cd6");
+    expect(num?.kind === "text" && num.color).toBe("#b5cea8");
+
+    // Token mode + camera + under/over rects + paths
+    const cameraTree = h("Code", {
+      id: "cam-code",
+      x: 20,
+      y: 10,
+      width: 320,
+      height: 160,
+      radius: 12,
+      pad: 16,
+      fontFamily: "JetBrains Mono",
+      fontSize: 16,
+      lineHeight: 1.5,
+      cellWidth: 9.6,
+      background: "#0f172a",
+      foreground: "#e2e8f0",
+      camera: { x: -40, y: -20, zoom: 1.5 },
+      rects: [
+        { id: "hl", x: 0, y: 0, width: 200, height: 24, fill: "#1e293b", layer: "under" },
+        { id: "caret", x: 50, y: 0, width: 2, height: 24, fill: "#38bdf8", layer: "over" },
+      ],
+      paths: [{ d: "M 0 22 L 48 22", stroke: "#ef4444", strokeWidth: 2 }],
+      tokens: [
+        { id: "tok-1", text: "return", x: 0, y: 0, tx: 12, ty: 4, scale: 1.25, opacity: 0.8, color: "#c084fc", bold: true },
+      ],
+    });
+    const camFrame = lowerDisplayList(cameraTree, { width: 400, height: 200 });
+    expect(camFrame.issues).toEqual([]);
+    const tokOp = camFrame.ops.find((o) => o.id === "cam-code/tok/tok-1");
+    expect(tokOp?.kind).toBe("text");
+    if (tokOp?.kind === "text") {
+      expect(tokOp.color).toBe("#c084fc");
+      expect(tokOp.fontWeight).toBe(700);
+      expect(tokOp.opacity).toBeCloseTo(0.8, 4);
+      expect(tokOp.clips).toEqual([{ x: 20, y: 10, width: 320, height: 160, radius: 12 }]);
+      // Camera matrix ({a: 1.5, d: 1.5, e: 20 + (-40) = -20, f: 10 + (-20) = -10}) composed with token FLIP
+      expect(tokOp.matrix?.a).toBeCloseTo(1.5 * 1.25, 4);
+      expect(tokOp.matrix?.d).toBeCloseTo(1.5 * 1.25, 4);
+    }
+    const hlOp = camFrame.ops.find((o) => o.id === "cam-code/hl");
+    expect(hlOp?.kind).toBe("rect");
+    if (hlOp?.kind === "rect") {
+      expect(hlOp.matrix).toEqual({ a: 1.5, b: 0, c: 0, d: 1.5, e: -20, f: -10 });
+      expect(hlOp.clips).toEqual([{ x: 20, y: 10, width: 320, height: 160, radius: 12 }]);
+    }
+    expect(camFrame.ops.some((o) => o.kind === "path" && o.d === "M 0 22 L 48 22")).toBe(true);
+    expect(camFrame.ops.some((o) => o.id === "cam-code/caret")).toBe(true);
+  });
+
+  it("threads entity, sourceRef, and origin provenance onto layout and vector DisplayList ops", () => {
+    const tree = Frame(
+      { width: 640, height: 360 },
+      Frame(
+        {
+          id: "callout-box",
+          x: 40,
+          y: 40,
+          width: 240,
+          height: 80,
+          fill: "#0f172a",
+          entity: "callout",
+          sourceRef: "ep1.script.md#L22",
+          semantic: { origin: { file: "ep1.script.md", line: 22, blockId: "shot-2" } },
+        },
+        Text({ id: "callout-label", color: "#ffffff" }, "Look here"),
+      ),
+      Vector(
+        {
+          width: 640,
+          height: 360,
+          entity: "prop:star",
+          sourceRef: "props/star.svg#L1",
+          semantic: { origin: { file: "props/star.svg", line: 1 } },
+        },
+        vector.circle({ id: "star-dot", cx: 320, cy: 180, r: 20, fill: "#facc15" }),
+      ),
+    );
+
+    const frame = lowerDisplayList(tree, { width: 640, height: 360 });
+    expect(frame.issues).toEqual([]);
+
+    const boxOp = frame.ops.find((o) => o.id === "callout-box");
+    expect(boxOp?.entity).toBe("callout");
+    expect(boxOp?.sourceRef).toBe("ep1.script.md#L22");
+    expect(boxOp?.origin).toEqual({ file: "ep1.script.md", line: 22, blockId: "shot-2" });
+
+    const labelOp = frame.ops.find((o) => o.id === "callout-label");
+    expect(labelOp?.entity).toBe("callout");
+    expect(labelOp?.origin?.file).toBe("ep1.script.md");
+
+    const starOp = frame.ops.find((o) => o.id === "star-dot");
+    expect(starOp?.entity).toBe("prop:star");
+    expect(starOp?.sourceRef).toBe("props/star.svg#L1");
+    expect(starOp?.origin).toEqual({ file: "props/star.svg", line: 1 });
   });
 });

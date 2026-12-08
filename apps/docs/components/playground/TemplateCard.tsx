@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import posthog from "posthog-js";
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import type { EditorExample } from "@/lib/video/examples";
 import { usePlaygroundExample } from "@/lib/playground/example";
 import { useIsMobile } from "@/hooks/use-mobile";

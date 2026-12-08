@@ -7,6 +7,41 @@ import type { RenderContext } from "@foxworth/superimg";
 
 type Std = RenderContext<Record<string, unknown>>["std"];
 
+const UNITLESS_CSS = new Set([
+  "opacity",
+  "fontWeight",
+  "lineHeight",
+  "zIndex",
+  "flex",
+  "flexGrow",
+  "flexShrink",
+  "order",
+  "WebkitLineClamp",
+]);
+
+export function css(
+  ...parts: (Record<string, string | number | undefined> | string | undefined)[]
+): string {
+  const out: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (typeof part === "string") {
+      out.push(part);
+      continue;
+    }
+    for (const [key, value] of Object.entries(part)) {
+      if (value === undefined) continue;
+      const prop = key.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      const val =
+        typeof value === "number" && value !== 0 && !UNITLESS_CSS.has(key)
+          ? `${value}px`
+          : String(value);
+      out.push(`${prop}:${val}`);
+    }
+  }
+  return out.join(";");
+}
+
 // ---------------------------------------------------------------------------
 // Types (flat, JSON-friendly, typed unions)
 // ---------------------------------------------------------------------------
@@ -204,7 +239,7 @@ export function formatDate(iso: string): string {
 
 export function avatarHtml(author: Author, size: number, std: Std): string {
   if (author.avatar) {
-    return `<img src="${std.text.escapeHtml(author.avatar)}" crossorigin="anonymous" style="${std.css({
+    return `<img src="${std.text.escapeHtml(author.avatar)}" crossorigin="anonymous" style="${css({
       width: size,
       height: size,
       borderRadius: "50%",
@@ -224,7 +259,7 @@ export function avatarHtml(author: Author, size: number, std: Std): string {
   const l1 = 50 + (h % 10);
   const c1 = `hsl(203 82% ${l1}%)`;
   const c2 = `hsl(206 74% ${l1 - 16}%)`;
-  return `<div style="${std.css({
+  return `<div style="${css({
     width: size,
     height: size,
     borderRadius: "50%",
@@ -301,7 +336,7 @@ export function metricsRow(
 
   if (display === "compact") {
     const parts = present.map((k) => std.text.formatCompact(values[k] ?? 0));
-    return `<div style="${std.css({
+    return `<div style="${css({
       fontSize: opts.fontSize,
       fontWeight: 600,
       color: t.muted,
@@ -311,9 +346,9 @@ export function metricsRow(
 
   const items = present
     .map(
-      (k) => `<div style="${std.css({ display: "flex", alignItems: "center", gap: 12 })}">
+      (k) => `<div style="${css({ display: "flex", alignItems: "center", gap: 12 })}">
         <svg width="${opts.iconSize}" height="${opts.iconSize}" viewBox="0 0 24 24" fill="${t.metricIcon}"><path d="${METRIC_ICONS[k]}"/></svg>
-        <span style="${std.css({
+        <span style="${css({
           fontSize: opts.fontSize,
           fontWeight: 600,
           color: t.muted,
@@ -322,7 +357,7 @@ export function metricsRow(
       </div>`,
     )
     .join("");
-  return `<div style="${std.css({ display: "flex", alignItems: "center", gap: opts.gap })}">${items}</div>`;
+  return `<div style="${css({ display: "flex", alignItems: "center", gap: opts.gap })}">${items}</div>`;
 }
 
 // ---------------------------------------------------------------------------
@@ -339,7 +374,7 @@ export function brandWatermark(
   const handle = brand.handle ? `@${stripAt(brand.handle)}` : "";
   const label = brand.label ?? "";
   const sep = handle && label ? " · " : "";
-  return `<div style="${std.css({
+  return `<div style="${css({
     display: "flex",
     alignItems: "center",
     gap: 10,
@@ -348,7 +383,7 @@ export function brandWatermark(
     color: t.muted,
     letterSpacing: "0.01em",
   })}">
-    <div style="${std.css({ width: 8, height: 8, borderRadius: "50%", background: t.accent, flexShrink: 0 })}"></div>
+    <div style="${css({ width: 8, height: 8, borderRadius: "50%", background: t.accent, flexShrink: 0 })}"></div>
     <span>${std.text.escapeHtml(handle)}${sep}${std.text.escapeHtml(label)}</span>
   </div>`;
 }
@@ -362,20 +397,20 @@ function mediaCell(m: Media, t: SocialTokens, std: Std, style: Record<string, un
   const src = kind === "video" ? (m.poster ?? m.src) : m.src;
   const playBadge =
     kind === "video"
-      ? `<div style="${std.css({ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" })}">
-          <div style="${std.css({ width: 56, height: 56, background: "rgba(0,0,0,0.55)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" })}">
+      ? `<div style="${css({ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center" })}">
+          <div style="${css({ width: 56, height: 56, background: "rgba(0,0,0,0.55)", borderRadius: "50%", display: "flex", alignItems: "center", justifyContent: "center" })}">
             <div style="width:0;height:0;border-left:20px solid #fff;border-top:12px solid transparent;border-bottom:12px solid transparent;margin-left:5px"></div>
           </div>
         </div>`
       : "";
-  return `<div style="${std.css({
+  return `<div style="${css({
     position: "relative",
     overflow: "hidden",
     borderRadius: 20,
     border: `1px solid ${t.border}`,
     ...style,
   })}">
-    <img src="${std.text.escapeHtml(src)}" crossorigin="anonymous" alt="${std.text.escapeHtml(m.alt ?? "")}" style="${std.css({ width: "100%", height: "100%", objectFit: "cover", display: "block" })}" />
+    <img src="${std.text.escapeHtml(src)}" crossorigin="anonymous" alt="${std.text.escapeHtml(m.alt ?? "")}" style="${css({ width: "100%", height: "100%", objectFit: "cover", display: "block" })}" />
     ${playBadge}
   </div>`;
 }
@@ -396,7 +431,7 @@ export function mediaGrid(
   }
   if (items.length === 2) {
     const cells = items.map((m) => mediaCell(m, t, std, { flex: 1, minWidth: 0, height: h }));
-    return `<div style="${std.css({ display: "flex", gap })}">${cells.join("")}</div>`;
+    return `<div style="${css({ display: "flex", gap })}">${cells.join("")}</div>`;
   }
   if (items.length === 3) {
     const big = mediaCell(items[0]!, t, std, { flex: 2, minWidth: 0, height: h });
@@ -404,13 +439,13 @@ export function mediaGrid(
       .slice(1)
       .map((m) => mediaCell(m, t, std, { flex: 1, minHeight: 0 }))
       .join("");
-    return `<div style="${std.css({ display: "flex", gap })}">
+    return `<div style="${css({ display: "flex", gap })}">
       ${big}
-      <div style="${std.css({ flex: 1, minWidth: 0, height: h, display: "flex", flexDirection: "column", gap })}">${col}</div>
+      <div style="${css({ flex: 1, minWidth: 0, height: h, display: "flex", flexDirection: "column", gap })}">${col}</div>
     </div>`;
   }
   const cells = items.map((m) => mediaCell(m, t, std, { minHeight: 0 }));
-  return `<div style="${std.css({
+  return `<div style="${css({
     display: "grid",
     gridTemplateColumns: "1fr 1fr",
     gridTemplateRows: "1fr 1fr",

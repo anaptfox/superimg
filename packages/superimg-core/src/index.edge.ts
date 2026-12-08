@@ -40,6 +40,32 @@ export type {
 export { parseDuration } from "./shared/utils.js";
 export { normalizeAudioInput, resolveAudioTimeline } from "./shared/audio-resolve.js";
 export { buildCompositeHtml } from "./html/composite.js";
+export { buildFontLinks, fontStylesheetUrls } from "./html/css.js";
+export { buildContactSheetHtml, type ContactSheetOptions } from "./html/contact-sheet.js";
+export {
+  prepareEdgeStdlib,
+  getEdgeStdlib,
+  EDGE_STDLIB_CAPABILITIES,
+  type EdgeStdlibCapability,
+} from "./shared/stdlib-edge.js";
+export type { PreparedStdlib } from "./shared/stdlib-capabilities.js";
+export { probeDirectorPhases, type NormalizedPhase, type PhaseConfig, type ProbePhasesOptions } from "./rendering/probe-phases.js";
+export { scrapeHtmlSemantics, type HtmlSemantics } from "./inspection/html-semantics.js";
+export {
+  renderLoopBoundary,
+  htmlStructuralFingerprint,
+  pickSeamEndpoints,
+  checkLoopSeamSamples,
+  checkLoopSeamVisual,
+  checkMediaLoopSeam,
+  DEFAULT_SEAM_VISUAL_MAE,
+  type LoopSeamIssue,
+  type SeamSample,
+  type CheckMediaLoopSeamOptions,
+  type LoopSeamFrameSnapshot,
+  type LoopSeamEditionResult,
+  type LoopSeamReport,
+} from "./inspection/loop-seam.js";
 export { assetMetadataFromFrozen } from "./shared/asset-metadata.js";
 export {
   fonts,

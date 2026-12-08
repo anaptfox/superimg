@@ -1,3 +1,13 @@
+import { defineConfig } from "@foxworth/superimg-node/config";
+import { compileNodeMediaSource } from "@foxworth/superimg-node/source";
+import { exportNodeMedia } from "@foxworth/superimg-node/export";
+
+const projectConfig = defineConfig({ mediaDir: "media", defaults: { destinations: ["320x180.png"] } });
+async function directConsumer(projectRoot: string, source: string) {
+  await compileNodeMediaSource(projectRoot, source, { projectConfig });
+  return exportNodeMedia({ projectRoot, source, projectConfig });
+}
+void directConsumer;
 import { prepareMediaInput, prepareCuts, exportCuts, extractFrames, extractWaveform, type PreparedCutPlan, type PreparedMediaInput } from "@foxworth/superimg-node/media-preparation";
 import { projectMappedCaptions, type Transcript, type TranscriptSource } from "@foxworth/superimg/transcript";
 import { NodeEditEngine, compileNodeEditableSource, previewNodeEdit, type NodeEditWriter } from "@foxworth/superimg-node/edit";

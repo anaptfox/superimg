@@ -6,16 +6,27 @@ import type { FontDeclaration } from "@superimg/types";
 import inter400 from "../../superimg-core/assets/fonts/Inter-400.ttf";
 import inter500 from "../../superimg-core/assets/fonts/Inter-500.ttf";
 import inter700 from "../../superimg-core/assets/fonts/Inter-700.ttf";
+import jbMono400 from "../../superimg-core/assets/fonts/JetBrainsMono-400.ttf";
+import jbMono700 from "../../superimg-core/assets/fonts/JetBrainsMono-700.ttf";
+import jbMono400Italic from "../../superimg-core/assets/fonts/JetBrainsMono-400-Italic.ttf";
 import { registerRuntimeConformance } from "./contract.js";
 
-function interFace(weight: number, bytes: ArrayBuffer): FontDeclaration {
-  return { family: "Inter", weight, style: "normal", src: new Uint8Array(bytes) };
+function fontFace(
+  family: string,
+  weight: number,
+  style: "normal" | "italic",
+  bytes: ArrayBuffer,
+): FontDeclaration {
+  return { family, weight, style, src: new Uint8Array(bytes) };
 }
 
 const defaultFonts = [
-  interFace(400, inter400),
-  interFace(500, inter500),
-  interFace(700, inter700),
+  fontFace("Inter", 400, "normal", inter400),
+  fontFace("Inter", 500, "normal", inter500),
+  fontFace("Inter", 700, "normal", inter700),
+  fontFace("JetBrains Mono", 400, "normal", jbMono400),
+  fontFace("JetBrains Mono", 700, "normal", jbMono700),
+  fontFace("JetBrains Mono", 400, "italic", jbMono400Italic),
 ];
 
 registerRuntimeConformance({

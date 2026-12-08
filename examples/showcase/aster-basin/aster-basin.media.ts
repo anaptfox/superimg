@@ -1,5 +1,5 @@
 import { video } from "@foxworth/superimg";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { MATERIAL_FONTS } from "../_material/resources";
 import { INITIAL_ATLAS, sampleAtlas, observeAtlas, type AtlasInput } from "./model";
 import { projectAtlas } from "./projection";

@@ -7,6 +7,8 @@ export type {
   PlayerEvents,
   PlayerPresentation,
   PlayerPerformanceSnapshot,
+  PlayerEntityBound,
+  PlayerHitMatch,
   LoadOptions,
   LoadResult,
   PlayerUpdate,
@@ -22,6 +24,7 @@ export type {
   DomPlayer,
   DomPlayerEvents,
   DomPlayerOptions,
+  RecordedPlayerKeyframe,
 } from "./dom-player.js";
 
 export type {

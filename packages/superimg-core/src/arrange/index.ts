@@ -14,7 +14,7 @@ import {
 } from "@superimg/stdlib/arrange";
 import type { IntervalMotionPhase } from "@superimg/stdlib/arrange";
 import { parseDuration } from "../shared/utils.js";
-import { resolveFrameIndex } from "../shared/frame-clock.js";
+import { computeTotalFrames, resolveFrameIndex } from "../shared/frame-clock.js";
 import { createTimeline } from "../shared/create-timeline.js";
 
 /** Square by default: chat stills are the reason this door exists. */
@@ -74,7 +74,7 @@ export function arrangeMedia(
   const duration = options.duration ?? DEFAULT_DURATION;
   const fps = 30;
   const seconds = parseDuration(duration, "duration", fps);
-  const totalFrames = Math.max(1, Math.ceil(seconds * fps));
+  const totalFrames = computeTotalFrames(seconds, fps);
   const posterSeconds = entry.posterProgress === undefined ? undefined : seconds * entry.posterProgress;
   const posterFrame = posterSeconds === undefined ? 0 : resolveFrameIndex({ frame: Math.round(posterSeconds * fps), fps, durationSeconds: seconds });
   // A single encoded frame cannot establish a distinct answer reveal even

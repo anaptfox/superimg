@@ -3,6 +3,8 @@
 import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { formatError } from "@superimg/core/errors";
+import { loadProjectConfig } from "@foxworth/superimg-node/config";
+import { computeMediaRoute, type MediaRouteMeta } from "@foxworth/superimg-node/project";
 import {
   MEDIA_INTERACTION_IDS,
   type MediaSourceDescription,
@@ -17,6 +19,11 @@ import {
 interface ListedMedia {
   readonly name: string;
   readonly shortName: string;
+  readonly routeId: string;
+  readonly collection?: string;
+  readonly groups: readonly string[];
+  readonly slug: string;
+  readonly fileVariant?: string;
   readonly relativePath: string;
   readonly entrypoint: string;
   readonly hasLocalConfig: boolean;
@@ -29,7 +36,7 @@ interface ListedMedia {
   readonly fps: number;
   readonly duration: number;
   readonly config: string;
-  readonly collection?: { readonly entries: "static" | "provider" };
+  readonly collectionKind?: { readonly entries: "static" | "provider" };
   readonly variants?: readonly { readonly id: string }[];
   readonly editions?: readonly {
     readonly id: string;
@@ -40,27 +47,44 @@ interface ListedMedia {
 }
 
 export async function listCommand(
-  options: { json?: boolean; shallow?: boolean } = {},
+  options: { json?: boolean; shallow?: boolean; filter?: string } = {},
 ): Promise<void> {
   let projectRoot: string;
   let videos: Awaited<ReturnType<typeof describeProjectMedia>>;
+  let mediaDir: string | undefined;
   try {
     projectRoot = findProjectRoot();
+    const loadedConfig = await loadProjectConfig(projectRoot);
+    mediaDir = loadedConfig.config.mediaDir;
     const session = createCliMediaInteractionSession(projectRoot);
     try {
       const discovery = await session.mount.dispatch({
         interactionId: MEDIA_INTERACTION_IDS.discover,
         input: {},
       }, {});
+      const filterQuery = options.filter?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+      const filteredSources = filterQuery
+        ? discovery.sources.filter((source) => {
+            const route = computeMediaRoute(source.relativePath, mediaDir);
+            return (
+              route.collection === filterQuery ||
+              route.routeId === filterQuery ||
+              route.routeId.startsWith(`${filterQuery}/`) ||
+              route.slug === filterQuery ||
+              source.relativePath === filterQuery
+            );
+          })
+        : discovery.sources;
       if (options.shallow) {
-        const paths = discovery.sources.map((source) => source.relativePath);
+        const paths = filteredSources.map((source) => source.relativePath);
         console.log(options.json ? JSON.stringify(paths, null, 2) : paths.join("\n"));
         return;
       }
       videos = await describeProjectMedia(
         projectRoot,
         session.mount,
-        discovery.sources,
+        filteredSources,
+        mediaDir,
       );
     } finally {
       await session.dispose();
@@ -95,24 +119,45 @@ export async function listCommand(
     medium === "svg" ? (animated ? "svg·anim" : "svg") : animated ? "video" : "image";
 
   const rows = videos.map((v) => ({
+    collection: v.collection ?? "",
+    routeId: v.fileVariant ? `${v.routeId} [${v.fileVariant}]` : v.routeId,
     shortName: v.shortName,
-    type: v.collection
+    type: v.collectionKind
       ? `collection·${typeLabel(v.medium, v.animated)}`
       : v.kind === "interactive" ? "interactive" : typeLabel(v.medium, v.animated),
     config: v.config ?? "—",
     path: v.relativePath,
   }));
 
-  const maxName = Math.max(4, ...rows.map((r) => r.shortName.length));
+  const hasCollections = rows.some((r) => r.collection.length > 0);
+  const maxName = Math.max(5, ...rows.map((r) => (hasCollections ? r.routeId : r.shortName).length));
   const maxType = Math.max(4, ...rows.map((r) => r.type.length));
   const maxConfig = Math.max(6, ...rows.map((r) => r.config.length));
   const pad = (s: string, n: number) => s.padEnd(n);
 
-  console.log(`  ${pad("Name", maxName)}  ${pad("Type", maxType)}  ${pad("Config", maxConfig)}  Path`);
-  console.log(`  ${"-".repeat(maxName)}  ${"-".repeat(maxType)}  ${"-".repeat(maxConfig)}  ${"-".repeat(40)}`);
-
-  for (const row of rows) {
-    console.log(`  ${pad(row.shortName, maxName)}  ${pad(row.type, maxType)}  ${pad(row.config, maxConfig)}  ${row.path}`);
+  if (!hasCollections) {
+    console.log(`  ${pad("Name", maxName)}  ${pad("Type", maxType)}  ${pad("Config", maxConfig)}  Path`);
+    console.log(`  ${"-".repeat(maxName)}  ${"-".repeat(maxType)}  ${"-".repeat(maxConfig)}  ${"-".repeat(40)}`);
+    for (const row of rows) {
+      console.log(`  ${pad(row.shortName, maxName)}  ${pad(row.type, maxType)}  ${pad(row.config, maxConfig)}  ${row.path}`);
+    }
+  } else {
+    const groups = new Map<string, typeof rows>();
+    for (const row of rows) {
+      const key = row.collection || "(root)";
+      const bucket = groups.get(key) ?? [];
+      bucket.push(row);
+      groups.set(key, bucket);
+    }
+    for (const [groupName, groupRows] of groups) {
+      console.log(`  [${groupName}]`);
+      console.log(`  ${pad("Route", maxName)}  ${pad("Type", maxType)}  ${pad("Config", maxConfig)}  Path`);
+      console.log(`  ${"-".repeat(maxName)}  ${"-".repeat(maxType)}  ${"-".repeat(maxConfig)}  ${"-".repeat(40)}`);
+      for (const row of groupRows) {
+        console.log(`  ${pad(row.routeId, maxName)}  ${pad(row.type, maxType)}  ${pad(row.config, maxConfig)}  ${row.path}`);
+      }
+      console.log("");
+    }
   }
 
   console.log("\n");
@@ -126,16 +171,18 @@ async function describeProjectMedia(
     relativePath: string;
     sourceKind: "media-module" | "collection";
   }[],
+  mediaDir?: string,
 ): Promise<ListedMedia[]> {
   return Promise.all(sources.map(async (source) => {
+    const route = computeMediaRoute(source.relativePath, mediaDir);
     try {
       const description = await mount.dispatch({
         interactionId: MEDIA_INTERACTION_IDS.describe,
         input: { source: source.relativePath },
       }, {});
-      return projectDescription(projectRoot, description);
+      return projectDescription(projectRoot, description, route);
     } catch {
-      return failedDescription(projectRoot, source);
+      return failedDescription(projectRoot, source, route);
     }
   }));
 }
@@ -143,12 +190,18 @@ async function describeProjectMedia(
 function projectDescription(
   projectRoot: string,
   description: MediaSourceDescription,
+  route: MediaRouteMeta,
 ): ListedMedia {
   const entrypoint = join(projectRoot, description.relativePath);
   const directory = dirname(entrypoint);
   const base = {
     name: description.sourceId,
     shortName: extractShortName(description.relativePath),
+    routeId: route.routeId,
+    ...(route.collection ? { collection: route.collection } : {}),
+    groups: route.groups,
+    slug: route.slug,
+    ...(route.fileVariant ? { fileVariant: route.fileVariant } : {}),
     relativePath: description.relativePath,
     entrypoint,
     hasLocalConfig: existsSync(join(directory, "_config.ts")),
@@ -178,7 +231,7 @@ function projectDescription(
       ? "interactive"
       : `${description.canvas.width}x${description.canvas.height}${description.animated ? ` ${description.fps}fps` : ""}`,
     ...(description.sourceKind === "collection"
-      ? { collection: { entries: description.collectionEntries ?? "provider" } }
+      ? { collectionKind: { entries: description.collectionEntries ?? "provider" } }
       : {}),
     ...(description.variantIds.length
       ? { variants: description.variantIds.map((id) => ({ id })) }
@@ -197,12 +250,18 @@ function failedDescription(
     relativePath: string;
     sourceKind: "media-module" | "collection";
   },
+  route: MediaRouteMeta,
 ): ListedMedia {
   const entrypoint = join(projectRoot, source.relativePath);
   const directory = dirname(entrypoint);
   return {
     name: source.sourceId,
     shortName: extractShortName(source.relativePath),
+    routeId: route.routeId,
+    ...(route.collection ? { collection: route.collection } : {}),
+    groups: route.groups,
+    slug: route.slug,
+    ...(route.fileVariant ? { fileVariant: route.fileVariant } : {}),
     relativePath: source.relativePath,
     entrypoint,
     hasLocalConfig: existsSync(join(directory, "_config.ts")),

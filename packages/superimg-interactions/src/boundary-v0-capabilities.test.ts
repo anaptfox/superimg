@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   admitAll,
   directRealizationIds,
-  type InvocationObservation,
+  type InvocationObserver,
 } from "@foxworth/boundary";
 import {
   footprintSubsumes,
@@ -295,7 +295,8 @@ describe("Boundary v0 BindingSlot, bindAuthorizedProjection, and caller.try.*", 
         },
       };
     };
-    const observations: InvocationObservation[] = [];
+    // Boundary exports the observer, not its event type.
+    const observations: Parameters<InvocationObserver<unknown>["publish"]>[0][] = [];
     const slot = createMediaInteractionSlot<{ apiKey: string }, { tenantId: string }>({
       mount: createMediaInteractionMount({ handlers: makeAuthorizedHandlers("v1") }),
       installationId: "studio-host",
@@ -311,12 +312,12 @@ describe("Boundary v0 BindingSlot, bindAuthorizedProjection, and caller.try.*", 
       },
     });
     try {
-      expect(await slot.try().describe({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
+      expect(await slot.try().describe!({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
         kind: "ok",
         value: { sourceId: "launch:v1" },
       });
       expect(receivedTenants).toEqual(["tenant-acme"]);
-      expect(await slot.try().describe({ source: "launch" }, { apiKey: "wrong" })).toMatchObject({
+      expect(await slot.try().describe!({ source: "launch" }, { apiKey: "wrong" })).toMatchObject({
         kind: "denied",
       });
       expect(observations[0]).toMatchObject({
@@ -333,7 +334,7 @@ describe("Boundary v0 BindingSlot, bindAuthorizedProjection, and caller.try.*", 
       const rebound = slot.rebind(createMediaInteractionMount({ handlers: makeAuthorizedHandlers("v2") }));
       expect(rebound.status).toBe("rebound");
       expect(slot.current.manifest.bindingDigest).not.toBe(beforeDigest);
-      expect(await slot.try().describe({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
+      expect(await slot.try().describe!({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
         kind: "ok",
         value: { sourceId: "launch:v2" },
       });
@@ -344,7 +345,7 @@ describe("Boundary v0 BindingSlot, bindAuthorizedProjection, and caller.try.*", 
         projection: projectMediaInteractions({ export: "request" }),
       });
       expect(failed.status).toBe("unrealized");
-      expect(await slot.try().describe({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
+      expect(await slot.try().describe!({ source: "launch" }, { apiKey: "secret-1" })).toMatchObject({
         kind: "ok",
         value: { sourceId: "launch:v2" },
       });

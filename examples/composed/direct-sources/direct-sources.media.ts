@@ -1,4 +1,5 @@
-import { Html, source, sequence, time, together, video } from "@foxworth/superimg";
+import { Html, video } from "@foxworth/superimg";
+import { source, sequence, time, together } from "@foxworth/superimg/compose";
 
 const svgBytes = new TextEncoder().encode(`
 <svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" viewBox="0 0 400 400">

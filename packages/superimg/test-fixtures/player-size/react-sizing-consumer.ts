@@ -2,7 +2,7 @@ import { createElement, createRef } from "react";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Html, video } from "@foxworth/superimg";
-import { Player, type CanvasSize, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type CanvasSize, type PlayerRef } from "@foxworth/superimg/react";
 
 const media = video({
   size: { width: 320, height: 180 },

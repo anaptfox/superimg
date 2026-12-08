@@ -1,6 +1,6 @@
 //! How a web request becomes a page — one live interactive lesson.
 
-import { defineInteractive, type SceneGuide } from "@foxworth/superimg/interactive/define";
+import { defineInteractive, type SceneGuide } from "@foxworth/superimg/interactive";
 import { Html } from "@foxworth/superimg";
 
 interface LessonData {

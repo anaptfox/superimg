@@ -22,7 +22,7 @@ export { rebaseCompositionSources } from "./composition/rebase.js";
 export { replaceOccurrence } from "./composition/replace.js";
 export { diffCompositionSchedules } from "./composition/diff.js";
 export { source } from "./source.js";
-export { svgDocument, svgDocumentIdentity, SvgArtwork, svgPart } from "@superimg/stdlib/tree";
+export { svgDocument, svgDocumentIdentity, SvgArtwork, svgPart, svgFragment } from "@superimg/stdlib/tree";
 export { NativeSurface } from "@superimg/stdlib/tree";
 export type { SvgDocument, SvgPaintEdit } from "@superimg/stdlib/tree";
 export type { SourceInput, SourceFit, SourceImageOptions, SourceVideoOptions } from "./source.js";
@@ -58,11 +58,13 @@ export {
   Text,
   Safe,
   Vector,
+  vsvg,
   vector,
   Code,
   Spacer,
   Fill,
   Image,
+  Raster,
   Video,
   Plate,
   Html,
@@ -104,6 +106,7 @@ export type {
   FillProps,
   FillGradient,
   ImageProps,
+  RasterProps,
   VideoProps,
   PlateProps,
   HtmlProps,

@@ -26,7 +26,7 @@ describe("viz.three", () => {
       setup: "",
       animate: "renderer.render(scene, camera);",
     });
-    expect(THREE_MODULE).toContain(`three@${THREE_VERSION}/build/three.module.min.js`);
+    expect(THREE_MODULE).toContain(`three@${THREE_VERSION}/build/three.module.js`);
     expect(html).toContain("window.__SUPERIMG_THREE__");
     expect(html).not.toContain("three.min.js");
     expect(html).not.toContain('type="module"');

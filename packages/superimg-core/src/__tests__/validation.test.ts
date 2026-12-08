@@ -503,12 +503,6 @@ describe("scanHtmlIssues / scanSourceFootguns", () => {
     expect(issues.some((i) => i.code === "FIXED_DURATION_STACK_GROWTH")).toBe(true);
   });
 
-  it("warns when Html() contains a raw svg", () => {
-    const issues = scanSourceFootguns(`Html({ id: "mark", width: 100, height: 100, html: "<svg viewBox='0 0 10 10'></svg>" })`);
-    expect(issues).toContainEqual(expect.objectContaining({ code: "RAW_SVG_IN_HTML", severity: "warning" }));
-    expect(scanSourceFootguns(`Html({ html: "<div></div>" })`).some((issue) => issue.code === "RAW_SVG_IN_HTML")).toBe(false);
-  });
-
   it("emits ALL_FRAMES_EMPTY when every sample is empty", () => {
     const issues = scanAllFramesEmpty(["", "  ", "\n"]);
     expect(issues.some((i) => i.code === "ALL_FRAMES_EMPTY")).toBe(true);

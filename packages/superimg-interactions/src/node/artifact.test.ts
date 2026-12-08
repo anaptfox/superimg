@@ -34,7 +34,8 @@ describe("Media IR artifact interaction", () => {
     await writeFile(join(root, "face.ttf"), new Uint8Array([0, 1, 0, 0]));
     await writeFile(join(root, "tone.wav"), new Uint8Array([82, 73, 70, 70]));
     await writeFile(join(root, "world.ts"), 'export default { create() { return { sample() {}, dispose() {} }; } };');
-    await writeFile(join(root, "repeat.media.ts"), `import { video, NativeSurface, sequence, time } from '@foxworth/superimg'; import world from './world.ts?superimg-surface'; const child=video({size:{width:64,height:64},fps:2,duration:'1s',assets:{mark:{url:new URL('./mark.png',import.meta.url).href,type:'image'}},fonts:[{family:'Fixture',src:new URL('./face.ttf',import.meta.url).pathname}],audio:{id:'tone',src:new URL('./tone.wav',import.meta.url).href},render:ctx=>NativeSurface({id:'world',module:world,width:64,height:64,seconds:ctx.timeline.seconds,data:{},assets:{mark:ctx.asset('mark')}})}); export default time(sequence([{id:'a',content:child},{id:'b',content:child}]),{size:{width:64,height:64},fps:2});`);
+    await writeFile(join(root, "repeat.media.ts"), `import { video, NativeSurface } from '@foxworth/superimg';
+import { sequence, time } from '@foxworth/superimg/compose'; import world from './world.ts?superimg-surface'; const child=video({size:{width:64,height:64},fps:2,duration:'1s',assets:{mark:{url:new URL('./mark.png',import.meta.url).href,type:'image'}},fonts:[{family:'Fixture',src:new URL('./face.ttf',import.meta.url).pathname}],audio:{id:'tone',src:new URL('./tone.wav',import.meta.url).href},render:ctx=>NativeSurface({id:'world',module:world,width:64,height:64,seconds:ctx.timeline.seconds,data:{},assets:{mark:ctx.asset('mark')}})}); export default time(sequence([{id:'a',content:child},{id:'b',content:child}]),{size:{width:64,height:64},fps:2});`);
     const receipt = await compileNodeMediaArtifact({ projectRoot: root, input: { source: "repeat", artifactSchemaVersion: 1, verify: true, target: { targetId: "project-artifacts", artifactId: "repeat.superimg" } }, context: {}, targets: createProjectMediaTargetRegistry(root) });
     const job = JSON.parse(await readFile(join(root, "output/repeat.superimg/job.json"), "utf8"));
     const imageAssets = job.resolvedAssets.filter((asset: { key: string }) => asset.key.endsWith("/mark"));
@@ -153,7 +154,7 @@ describe("Media IR artifact interaction", () => {
       join(root, "lesson.media.ts"),
       [
         'import { Html } from "@foxworth/superimg";',
-        'import { defineInteractive } from "@foxworth/superimg/interactive/define";',
+        'import { defineInteractive } from "@foxworth/superimg/interactive";',
         "export default defineInteractive({",
         '  guide: { id: "lesson", steps: [{ id: "one", label: "One", duration: "1s", scene: { state: "focus" } }] },',
         '  sample: { title: "Live lesson" },',

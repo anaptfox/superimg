@@ -102,7 +102,7 @@ export function createCliMediaInteractionSession(
     exportMedia: async (runtime, media, options) => await exportWithCliControls(runtime, media as ExportableMedia, options),
   });
   let disposed = false;
-  const reach = startReach(mount);
+  const reach = process.env.SUPERIMG_ENABLE_REACH === "1" ? startReach(mount) : undefined;
 
   return Object.freeze({
     mount,
@@ -110,7 +110,7 @@ export function createCliMediaInteractionSession(
     async dispose() {
       if (disposed) return;
       disposed = true;
-      const handle = await reach;
+      const handle = reach ? await reach : undefined;
       await handle?.stop();
       await runtime.dispose();
     },

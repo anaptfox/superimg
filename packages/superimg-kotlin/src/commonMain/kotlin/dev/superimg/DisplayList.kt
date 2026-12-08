@@ -56,6 +56,11 @@ public data class DisplayListFrame(
             op.clips?.forEachIndexed { index, clip ->
                 clip.validate("op '${op.id}' clips[$index]")
             }
+            if (op.feather != null) {
+                requireValid(op.feather!!.isFinite() && op.feather!! >= 0.0) {
+                    "Invalid feather ${op.feather} on op '${op.id}'"
+                }
+            }
             when (op) {
                 is DisplayOp.Rect -> {
                     op.fill?.validate("op '${op.id}' fill")
@@ -74,6 +79,21 @@ public data class DisplayListFrame(
                     requireValid(op.d.isNotBlank()) { "Path op '${op.id}' has blank 'd'" }
                     op.fill?.validate("op '${op.id}' fill")
                     op.stroke?.validate("op '${op.id}' stroke")
+                    if (op.trimStart != null) {
+                        requireValid(op.trimStart.isFinite() && op.trimStart in 0.0..1.0) {
+                            "Invalid trimStart ${op.trimStart} on path '${op.id}'"
+                        }
+                    }
+                    if (op.trimEnd != null) {
+                        requireValid(op.trimEnd.isFinite() && op.trimEnd in 0.0..1.0) {
+                            "Invalid trimEnd ${op.trimEnd} on path '${op.id}'"
+                        }
+                    }
+                    if (op.trimOffset != null) {
+                        requireValid(op.trimOffset.isFinite()) {
+                            "Invalid trimOffset ${op.trimOffset} on path '${op.id}'"
+                        }
+                    }
                 }
                 is DisplayOp.Image -> {
                     requireValid(op.asset.isNotEmpty()) { "Image op '${op.id}' missing asset" }
@@ -218,6 +238,15 @@ public data class DisplayClip(
     }
 }
 
+@Serializable
+public data class DisplayOriginRef(
+    val file: String,
+    val line: Int? = null,
+    val column: Int? = null,
+    val path: String? = null,
+    val blockId: String? = null,
+)
+
 @OptIn(ExperimentalSerializationApi::class)
 @Serializable
 @JsonClassDiscriminator("kind")
@@ -228,6 +257,10 @@ public sealed interface DisplayOp {
     public val opacity: Double
     public val blendMode: DisplayBlendMode?
     public val clips: List<DisplayClip>?
+    public val entity: String?
+    public val sourceRef: String?
+    public val origin: DisplayOriginRef?
+    public val feather: Double?
 
     @Serializable
     @SerialName("rect")
@@ -238,6 +271,10 @@ public sealed interface DisplayOp {
         override val opacity: Double = 1.0,
         override val blendMode: DisplayBlendMode? = null,
         override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
         val fill: DisplayPaint? = null,
         val stroke: DisplayStroke? = null,
         val radius: Double? = null,
@@ -252,6 +289,10 @@ public sealed interface DisplayOp {
         override val opacity: Double = 1.0,
         override val blendMode: DisplayBlendMode? = null,
         override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
         val fill: DisplayPaint? = null,
         val stroke: DisplayStroke? = null,
     ) : DisplayOp
@@ -265,10 +306,17 @@ public sealed interface DisplayOp {
         override val opacity: Double = 1.0,
         override val blendMode: DisplayBlendMode? = null,
         override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
         val d: String,
         val fill: DisplayPaint? = null,
         val fillRule: DisplayFillRule? = null,
         val stroke: DisplayStroke? = null,
+        val trimStart: Double? = null,
+        val trimEnd: Double? = null,
+        val trimOffset: Double? = null,
     ) : DisplayOp
 
     @Serializable
@@ -280,6 +328,10 @@ public sealed interface DisplayOp {
         override val opacity: Double = 1.0,
         override val blendMode: DisplayBlendMode? = null,
         override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
         val asset: String,
         val fit: DisplayImageFit,
         val pixelArt: Boolean? = null,
@@ -295,6 +347,10 @@ public sealed interface DisplayOp {
         override val opacity: Double = 1.0,
         override val blendMode: DisplayBlendMode? = null,
         override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
         val lines: List<DisplayTextLine>,
         val fontFamily: String,
         val fontSize: Double,

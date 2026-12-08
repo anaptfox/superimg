@@ -20,7 +20,7 @@ import type {
 import { createDirector } from "@superimg/stdlib/director";
 import { createTrack } from "@superimg/stdlib/track";
 import { bindStdTiming } from "../shared/bind-std-timing.js";
-import { createTimeline } from "../shared/create-timeline.js";
+import { createFrameTime, createTimeline } from "../shared/create-timeline.js";
 import { attachIrSink, getIrSink } from "../ir/sink-symbol.js";
 import { Html } from "@superimg/stdlib/tree";
 import { lowerRenderOutput } from "../rendering/lower-output.js";
@@ -67,9 +67,23 @@ function occurrencePacket(
 ): SpatialSceneSnapshot {
   if (!leaf.interactiveRuntime) return packet;
   const id = (value: string) => `${leaf.path}/${value}`;
-  const camera = (value: SpatialSceneSnapshot["camera"]) => ({
+  const qualifyTarget = (target: import("@superimg/types").CameraTarget): import("@superimg/types").CameraTarget =>
+    typeof target === "string" ? id(target) : target;
+  const qualifyFit = (
+    fit: SpatialSceneSnapshot["camera"]["fit"],
+  ): SpatialSceneSnapshot["camera"]["fit"] => {
+    if (!fit) return null;
+    if ("target" in fit && fit.target !== undefined) {
+      return { ...fit, target: qualifyTarget(fit.target) };
+    }
+    if ("targets" in fit && fit.targets !== undefined) {
+      return { ...fit, targets: fit.targets.map(qualifyTarget) };
+    }
+    return fit;
+  };
+  const camera = (value: SpatialSceneSnapshot["camera"]): SpatialSceneSnapshot["camera"] => ({
     ...value,
-    fit: value.fit ? { ...value.fit, target: id(value.fit.target) } : null,
+    fit: qualifyFit(value.fit),
     follow: value.follow
       ? { ...value.follow, target: id(value.follow.target) }
       : null,
@@ -98,13 +112,8 @@ function occurrencePacket(
             ? {
                 camera: {
                   ...state.camera,
-                  ...(state.camera.fit
-                    ? {
-                        fit: {
-                          ...state.camera.fit,
-                          target: id(state.camera.fit.target),
-                        },
-                      }
+                  ...(state.camera.fit !== undefined
+                    ? { fit: qualifyFit(state.camera.fit) }
                     : {}),
                   ...(state.camera.follow
                     ? {
@@ -435,6 +444,7 @@ export function time<
             height: canvas.height,
             devicePixelRatio: 1,
           },
+          time: createFrameTime(localFrame, childFps, sourceFrames, leaf.content.config?.temporal === "loop"),
           timeline,
           director: (phases, directorOptions) =>
             createDirector(
@@ -489,8 +499,10 @@ export function time<
         destination.height === options.size.height;
       const hasActiveTransition = rendered.some(({ leaf }) => {
         const localOutputFrame = globalFrame - leaf.startFrame;
-        if (leaf.enter && localOutputFrame < leaf.enter.durationFrames) return true;
-        if (leaf.exit && globalFrame >= leaf.endFrame - leaf.exit.durationFrames) return true;
+        const enterFrames = leaf.enter?.durationFrames ?? 0;
+        const exitFrames = leaf.exit?.durationFrames ?? 0;
+        if (enterFrames > 0 && localOutputFrame < enterFrames) return true;
+        if (exitFrames > 0 && globalFrame >= leaf.endFrame - exitFrames) return true;
         return false;
       });
       if (
@@ -528,15 +540,17 @@ export function time<
       ): string => {
         const localOutputFrame = globalFrame - leaf.startFrame;
         let result = content;
-        if (leaf.enter && leaf.enter.durationFrames > 0 && localOutputFrame < leaf.enter.durationFrames) {
-          const progress = localOutputFrame / leaf.enter.durationFrames;
+        const enterFrames = leaf.enter?.durationFrames ?? 0;
+        if (leaf.enter && enterFrames > 0 && localOutputFrame < enterFrames) {
+          const progress = localOutputFrame / enterFrames;
           result = leaf.content.medium === "svg"
             ? renderSvgWithTransition(result, leaf.enter, progress, "enter", canvas.width, canvas.height)
             : renderWithTransition(result, leaf.enter, progress, "enter");
         }
-        const exitStart = leaf.endFrame - (leaf.exit?.durationFrames ?? 0);
-        if (leaf.exit && leaf.exit.durationFrames > 0 && globalFrame >= exitStart) {
-          const progress = (globalFrame - exitStart) / leaf.exit.durationFrames;
+        const exitFrames = leaf.exit?.durationFrames ?? 0;
+        const exitStart = leaf.endFrame - exitFrames;
+        if (leaf.exit && exitFrames > 0 && globalFrame >= exitStart) {
+          const progress = (globalFrame - exitStart) / exitFrames;
           result = leaf.content.medium === "svg"
             ? renderSvgWithTransition(result, leaf.exit, progress, "exit", canvas.width, canvas.height)
             : renderWithTransition(result, leaf.exit, progress, "exit");

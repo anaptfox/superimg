@@ -311,12 +311,12 @@ function isInteractiveImport(
   if (isFacadeModule(binding.module, options)) {
     return binding.imported === "defineInteractive";
   }
-  if (binding.module === "@foxworth/superimg/interactive/define") {
+  if (binding.module === "@foxworth/superimg/interactive" || binding.module === "@foxworth/superimg/interactive") {
     return true;
   }
   return (
     binding.module === "@superimg/interactive/define" &&
-    binding.imported === "defineInteractive"
+    (binding.imported === "defineInteractive" || binding.imported === "study")
   );
 }
 

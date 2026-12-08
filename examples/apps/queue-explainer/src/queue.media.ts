@@ -1,5 +1,5 @@
 import { Frame, Text } from "@foxworth/superimg";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { INITIAL, sampleQueue, type QueueData } from "./model.ts";
 
 const INK = "#20312e";

@@ -88,7 +88,7 @@ describe("scaffoldProject (example copy only)", () => {
         "utf8",
       );
       expect(src).toContain("SceneGuide");
-      expect(src).toContain('from "@foxworth/superimg/interactive/define"');
+      expect(src).toContain('from "@foxworth/superimg/interactive"');
       expect(src).toContain("defineInteractive");
       expect(src).not.toContain("collection(");
       expect(src).toContain("dns");

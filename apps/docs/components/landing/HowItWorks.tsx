@@ -2,7 +2,7 @@
 
 import { useRef } from "react";
 import { Code, Sparkles, Eye, Video } from "lucide-react";
-import { Player, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type PlayerRef } from "@foxworth/superimg/react";
 import {
   howItWorksBeforeTemplate,
   howItWorksAfterTemplate,

@@ -9,9 +9,9 @@ import {
   usePlayerShortcuts,
   type ExportOptions,
 } from "@foxworth/superimg/react";
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import { useCompiledMedia } from "@foxworth/superimg/react/compile";
-import { usePlayerSession } from "@foxworth/superimg/react/session";
+import { usePlayerSession } from "@foxworth/superimg/react";
 import {
   playgroundAssetResolver,
   resolvePlaygroundAssets,

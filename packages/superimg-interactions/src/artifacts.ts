@@ -6,7 +6,6 @@ export type SuperImgInteractionPrograms = Readonly<{
   media: Program;
   edit: Program;
   render: Program;
-  script: Program;
 }>;
 
 export function serializeProgramLock(programs: SuperImgInteractionPrograms): string {

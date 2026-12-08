@@ -1,8 +1,8 @@
 # SuperImg
 
-**Media as code. Generate something reusable for once.**
+**The deterministic media kernel & verification runtime.**
 
-A TypeScript library for video, images, vector graphics, and interactive media. Author a scene once—then reuse it in another work, embed it live in your app, batch-materialize campaign kits from data, or export files for every platform.
+Author media once as a pure function of time, canvas, and data—then compile it across **Web, Edge, MP4/PNG/SVG, iOS (Metal), and Android (Skia)**, verify layout/motion/audio causally before encoding, embed it live or interactively in apps, or build genre-native **Media Libs** (`defineMediaLib()`) on top.
 
 <p align="center">
   <a href="docs/assets/launch-film.mp4">
@@ -23,21 +23,20 @@ npm install -D @foxworth/superimg-cli
 
 ## Why Baked Pixels Trap Your Work
 
-Most media workflows end at an opaque file: an `.mp4`, a `.png`, or generated footage. When you only need one asset once, that is enough. Then you need a vertical reel for social, a square card for a feed, localized posters for fifty products, and a live version inside your product—and suddenly you are rebuilding the same scene four times in four different tools.
+Generating one-off HTML or raw pixels is cheap now. **Making media deterministic, verifiable, cross-platform, and editable by teams is not.** When you need a vertical reel, a square card, localized campaign kits, a live native/web preview, and causal visual CI—opaque `.mp4`/`.png` files force you to rebuild and re-check everything by hand.
 
-The root cause is simple: **rendered pixels are opaque.** You can play a finished file, and that is all you can do with it.
-
-SuperImg makes **one shift**: represent a scene as a **pure function of time, canvas, and data** that returns an inspectable typed tree:
+SuperImg separates **authored representation**, **causal verification**, and **delivery**:
 
 ```text
-scene(time, size, data) ──▶ typed tree (Frame / Stack / Text / Vector)
-                                ├── Player / InteractivePlayer  (live in your app)
-                                ├── sequence() / time()         (reused in another work)
-                                ├── collection()                (batch campaign kit)
-                                └── check → export --for …      (MP4, PNG, SVG, WebM)
+scene(time, size, data) ──▶ typed tree (Frame / Stack / Text / Vector + entity/origin)
+                                ├── DisplayList v1          (Web, Edge, iOS Metal, Android Skia)
+                                ├── verify() / diff         (causal trajectories, audio, overlap, clips)
+                                ├── Player / recordPath()   (live interactive ↔ deterministic video)
+                                ├── sequence() / collection (reusable Programs & batch kits)
+                                └── defineMediaLib()        (plug-in genre compilers & Sigil packs)
 ```
 
-Just as sheet music turns a single performance into a notation you can inspect bar by bar, transpose for another ensemble, or play live, turning opaque pixels into typed TypeScript media programs unlocks reuse, structural checking, batching, and live interaction from the *same* source—**before a single frame is encoded.**
+Just as LLVM separates front-end languages from target backends, SuperImg gives both humans and agents one deterministic media IR, a structural/temporal/audio verifier, and a multi-substrate runtime—**before a single frame is encoded.**
 
 ---
 
@@ -86,7 +85,7 @@ Now give that **exact same module** three different lives without copying it:
 **1. Import it into a larger film (`launch.media.ts`):**
 
 ```ts
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import opener from "./opener.media";
 import announce from "./announce.media";
 
@@ -101,7 +100,7 @@ export default time(launch, { size: { width: 1920, height: 1080 }, fps: 30 });
 **2. Play it live inside your React or browser app:**
 
 ```tsx
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import announce from "./announce.media";
 
 export function LaunchBanner() {
@@ -113,7 +112,7 @@ export function LaunchBanner() {
 
 ```bash
 npx superimg check announce.media.ts
-npx superimg inspect announce.media.ts --at 1.5s --png
+npx superimg inspect still announce.media.ts --at 1.5s
 npx superimg export announce.media.ts --for youtube --for 1080x1920.mp4 --for instagram-square
 ```
 
@@ -176,13 +175,13 @@ Tiny artwork lost on a square stage   SPARSE_FOCAL
 Unstable node identity across frames  IDENTITY_FLICKER
 ```
 
-> **Be clear about what `check` proves:** Structural checks catch missing backgrounds, broken contrast, collapsed geometry, and missing editions before rendering. They cannot judge whether a composition *looks* great—or measure text contrast over opaque `Image()` / `Html()` escape-hatch artwork. For visual truth, capture frames with `inspect --at 1.5s --png` (or `--review` for procedural scenes) and look with your own eyes.
+> **Be clear about what `check` proves:** Structural checks catch missing backgrounds, broken contrast, collapsed geometry, and missing editions before rendering. They cannot judge whether a composition *looks* great—or measure text contrast over opaque `Image()` / `Html()` escape-hatch artwork. Capture a frame with `inspect still <file> --at 1.5s`. Use `inspect report <file> --review` to capture a labeled sheet for visual review.
 
 ### 3. Compose scenes & campaign kits (`Program` + `collection`)
 
 Two higher-level structures fall straight out of pure media definitions:
 
-- **Reusable compositions (`sequence`, `together`, `choose` → `time`):** Combine stills, videos, and nested programs under stable path IDs (`opener`, `chapter/demo`) with local asset scoping and timed audio, then project the same `Program` into a timed video or a host-driven manual presentation (`@foxworth/superimg/player/program`).
+- **Reusable compositions (`sequence`, `together`, `choose` → `time`):** Combine stills, videos, and nested programs under stable path IDs (`opener`, `chapter/demo`) with local asset scoping and timed audio, then project the same `Program` into a timed video or a host-driven manual presentation (`@foxworth/superimg/compose`).
 - **Batch collections (`collection`):** Materialize one media program against a static array or a server-only provider. Before browser bundling, the compiler splits server data from media code so secrets, Node imports, and raw datasets never leak into browser bundles or IR artifacts:
 
 ```text
@@ -195,10 +194,10 @@ catalog.media.ts
 
 Because the browser `Player` evaluates the exact same deterministic render function as the exporter, your media doesn't retire after export:
 
-- **Passive & driven playback (`@foxworth/superimg/player`, `/player/dom`, `/react/player`):** Play scenes inline, or attach `drive="scroll"` (page story) or `drive="pointer"` (scrub/follow) without rewriting animation logic.
-- **Singular interactive scenes (`@foxworth/superimg/interactive/define` + `/react/interactive`):** Author live host-controlled widgets with named semantic actions and step guides—kept in a dedicated import so ordinary playback carries zero interactive weight, and never wrapped in `collection()`.
-- **Multi-shot stories (`@foxworth/superimg/film`, `/script`, `/takes`):** Author script-driven, multi-shot films with shared `visual()` rigs (`Instance` / `Scene`), multi-track audio, cue-aligned stills, and portable takes.
-- **Host & agent automation (`@foxworth/superimg/inspection/boundary`, `@foxworth/superimg-interactions`):** Mount Boundary-native Preview, Media, Edit, Render, and Script Programs with scoped footprints, static multi-step workflow `Plan`s (`createMediaCheckPlan`, `createMediaPublishPlan`, `analyzeMediaPlan`), and atomic hot-reload `BindingSlot`s (`createPreviewInteractionSlot`, `createMediaInteractionSlot`).
+- **Passive & driven playback (`@foxworth/superimg/player`, `/react`):** Play scenes inline, render zero-JS `<MediaFrame>` stills, or attach `drive="scroll"` (page story) or `drive="pointer"` (scrub/follow) without rewriting animation logic.
+- **Singular interactive scenes (`@foxworth/superimg/interactive` + `/react`):** Author live host-controlled widgets with named semantic actions and step guides—kept in a dedicated import so ordinary playback carries zero interactive weight, and never wrapped in `collection()`.
+- **Review & portable takes (`@foxworth/superimg/review`):** Review plans plus portable take recording, diffing, and restoration. Multi-shot films and the `*.script.md` format live in Fireside's `@fireside/story`, built on SuperImg's public API.
+- **Host & agent automation (`@foxworth/superimg/inspection/boundary`, `@foxworth/superimg-interactions`):** Mount Boundary-native Preview, Media, Edit, and Render Programs with scoped footprints, static multi-step workflow `Plan`s (`createMediaCheckPlan`, `createMediaPublishPlan`, `analyzeMediaPlan`), and atomic hot-reload `BindingSlot`s (`createPreviewInteractionSlot`, `createMediaInteractionSlot`).
 
 ---
 
@@ -254,7 +253,7 @@ pnpm --filter @foxworth/superimg exec vitest run src/__tests__/readme-example.te
 | Learn the core model & write your first scene | [Getting started](https://taronfoxworth.com/superimg/docs/getting-started) · [Concepts](https://taronfoxworth.com/superimg/docs/concepts) |
 | Author scenes, layouts, vectors, audio, and charts | [API reference](docs/api.md) · [Typed charts](docs/charts.md) · [Audio](docs/audio.md) |
 | Embed passive, scroll-driven, or interactive media | [Player guide](docs/player-guide.md) · [Semantic scenes](docs/semantic-scenes.md) |
-| Build script-driven multi-shot films & takes | [Film guide](docs/film.md) · [Scripts](docs/scripts.md) · [Takes](docs/takes.md) |
+| Record and diff export takes | [Takes](docs/takes.md) |
 | Inspect live previews & automate edits/exports with Boundary | [Browser inspection](docs/inspection.md) · [Exact source edits](docs/exact-source-edits.md) · [Native media interactions](docs/interactions.md) |
 | Browse examples & contributor gates | [Example index](examples/README.md) · [Testing guide](docs/testing.md) · [Docs index](docs/README.md) |
 
@@ -262,17 +261,20 @@ pnpm --filter @foxworth/superimg exec vitest run src/__tests__/readme-example.te
 
 | Import | Role |
 | --- | --- |
-| `@foxworth/superimg` | Authoring helpers (`video`, `image`, `svg`, `ogImage`, `define`, `collection`), layout & vector tree, `sequence`/`together`/`choose`/`time`, `visual`/`Instance`/`Scene` |
+| `@foxworth/superimg` | Authoring helpers (`video`, `image`, `svg`, `ogImage`, `define`, `collection`), layout & vector tree (`Frame`, `Stack`, `Text`, `Vector`, `vector`, `svgFragment`, `Fill`, `Image`, `Video`, `Html`) |
+| `@foxworth/superimg/stdlib` | Unified tree-shakeable pure helpers (`clamp`, `lerp`, `span`, `env`, `seededRandom`, easings, `mix`, `alpha`, `onN`, `exposure`, `noise`, `boil`, `getSafeBox`, `stagger`, `spring`) |
+| `@foxworth/superimg/compose` · `/scene` | Retained composition (`sequence`, `together`, `choose`, `time`, `present`, `prepareProgram`) and spatial scenes (`visual`, `Instance`, `Scene`) |
 | `@foxworth/superimg/runtime` | Value-first `init`, `check`, `inspect`, `render`, `renderResponse`, `exportMedia`, `shutdown` |
-| `@foxworth/superimg/runtime/html` | Pure synchronous request-time HTML projection |
-| `@foxworth/superimg/player` · `/player/dom` · `/player/program` | Framework-neutral passive, DOM-only, driven, and manual Program playback |
-| `@foxworth/superimg/react/player` · `/react/interactive` | Passive React `<Player>` and singular `<InteractivePlayer>` (opt-in authoring shell compiler: `/react/compile`) |
-| `@foxworth/superimg/interactive/define` · `/interactive/player` | Singular host-driven interactive definitions and framework-neutral controllers |
-| `@foxworth/superimg/film` · `/script` · `/takes` | Multi-shot story authoring, script cue alignment, and portable takes |
+| `@foxworth/superimg/runtime/html` | Pure synchronous request-time HTML projection (`renderToHtml`, `describeMedia`, `renderMediaFrameHtml`) |
+| `@foxworth/superimg/player` | Framework-neutral passive (`createDomPlayer`), driven (`Player`), scrubber, and `MediaSession` |
+| `@foxworth/superimg/react` | Passive React `<Player>`, `<MediaFrame>`, `<InteractivePlayer>`, and hooks (opt-in browser compiler: `/react/compile`) |
+| `@foxworth/superimg/interactive` | Singular host-driven interactive definitions (`defineInteractive`) and framework-neutral controllers (`createInteractivePlayer`) |
+| `@foxworth/superimg/next` · `/astro` · `/react-router` · `/tanstack-start` · `/docusaurus` · `/vite` | First-party framework & bundler integrations (optional peer deps) |
+| `@foxworth/superimg/review` · `/charts` · `/arrange` · `/code` · `/destinations` | Review + takes, typed charts, arrangements, code studio, and schema-0 destinations |
 | `@foxworth/superimg/inspection` · `/inspection/boundary` | Live preview snapshots, semantic bounds, Boundary preview mount & atomic hot-reload slots |
-| `@foxworth/superimg/browser-export` · `/destinations` · `/charts` | Browser DOM/SVG/PDF capture, schema-0 destination catalog, typed charts |
+| `@foxworth/superimg/browser-export` | Browser DOM/SVG/PDF capture |
 | `@foxworth/superimg-cli` | CLI binary (`superimg`: `dev`, `check`, `inspect`, `export`, `edit`, `doctor`, `setup`) |
-| `@foxworth/superimg-interactions` | Node-only Boundary Media, Edit, Render, and Script Programs, static workflow `Plan`s, and hot-reload `BindingSlot`s |
+| `@foxworth/superimg-interactions` | Node-only Boundary Media, Edit, and Render Programs, static workflow `Plan`s, and hot-reload `BindingSlot`s |
 
 ## License
 

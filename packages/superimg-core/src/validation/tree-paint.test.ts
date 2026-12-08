@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Frame, Fill, Text, Vector, vector, Html, walkMediaTree } from "@superimg/stdlib/tree";
+import { Frame, Fill, Text, Vector, vector, Html, Code, walkMediaTree } from "@superimg/stdlib/tree";
 import { scanTreePaintIssues, stageBackground } from "./tree-paint.js";
 import type { PaintScanNode } from "./tree-paint.js";
 
@@ -185,6 +185,95 @@ describe("scanTreePaintIssues", () => {
     const issues = scanTreePaintIssues(runs, { frame: 0, progress: 0, width: 320, height: 180, background: "#111111" });
     expect(issues.some(issue => issue.code === "LOW_CONTRAST_TEXT")).toBe(false);
     expect(issues.some(issue => issue.code === "TEXT_PAINT_UNVERIFIED")).toBe(true);
+  });
+
+  it("treats Code as a focal painted element on square cards", () => {
+    const tree = Frame(
+      { width: 1080, height: 1080 },
+      Code({ code: "const answer = 42;", x: 90, y: 140, width: 900, height: 800 }),
+    );
+    const issues = scanTreePaintIssues(
+      walkMediaTree(tree, { width: 1080, height: 1080 }),
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(issues.some((i) => i.code === "SPARSE_FOCAL")).toBe(false);
+    expect(issues.some((i) => i.code === "UNPAINTED_STAGE")).toBe(false);
+
+    const withText = scanTreePaintIssues(
+      [
+        { tag: "Code", background: "#1e1e1e", layout: { x: 90, y: 140, width: 900, height: 800 } },
+        { tag: "Text", role: "Text", color: "#f8fafc", layout: { x: 90, y: 80, width: 300, height: 32 } },
+      ],
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(withText.some((i) => i.code === "SPARSE_FOCAL")).toBe(false);
+    expect(withText.some((i) => i.code === "UNPAINTED_STAGE")).toBe(false);
+  });
+
+  it("treats VectorImage and Raster as focal paint and emits SPARSE_FOCAL as a warning", () => {
+    const vectorImgIssues = scanTreePaintIssues(
+      [
+        { tag: "Fill", background: "#0f172a", layout: { x: 0, y: 0, width: 1080, height: 1080 } },
+        { tag: "VectorImage", layout: { x: 100, y: 100, width: 880, height: 880 } },
+      ],
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(vectorImgIssues.some((i) => i.code === "SPARSE_FOCAL")).toBe(false);
+
+    const sparseIssues = scanTreePaintIssues(
+      [
+        { tag: "Fill", background: "#0f172a", layout: { x: 0, y: 0, width: 1080, height: 1080 } },
+        { tag: "Text", role: "Text", color: "#ffffff", layout: { x: 100, y: 100, width: 80, height: 24 } },
+      ],
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    const sparse = sparseIssues.find((i) => i.code === "SPARSE_FOCAL");
+    expect(sparse).toBeDefined();
+    expect(sparse?.severity).toBe("warning");
+  });
+
+  it("measures walked VectorImage and filled vector shapes without SPARSE_FOCAL false positives", () => {
+    const imageTree = Frame(
+      { width: 1080, height: 1080 },
+      Fill({ color: "#0f172a" }),
+      Vector(
+        { width: 1080, height: 1080, viewBox: { x: 0, y: 0, width: 1080, height: 1080 } },
+        vector.image({ x: 0, y: 0, width: 1080, height: 1080, href: "data:image/png;base64,AA==" }),
+      ),
+    );
+    const imageIssues = scanTreePaintIssues(
+      walkMediaTree(imageTree, { width: 1080, height: 1080 }),
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(imageIssues.some((i) => i.code === "SPARSE_FOCAL")).toBe(false);
+
+    const shapeTree = Frame(
+      { width: 1080, height: 1080 },
+      Fill({ color: "#0f172a" }),
+      Vector(
+        { width: 1080, height: 1080, viewBox: { x: 0, y: 0, width: 1080, height: 1080 } },
+        vector.circle({ cx: 540, cy: 540, r: 300, fill: "#38bdf8" }),
+      ),
+    );
+    const shapeIssues = scanTreePaintIssues(
+      walkMediaTree(shapeTree, { width: 1080, height: 1080 }),
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(shapeIssues.some((i) => i.code === "SPARSE_FOCAL")).toBe(false);
+
+    const bgRectOnly = Frame(
+      { width: 1080, height: 1080 },
+      Vector(
+        { width: 1080, height: 1080, viewBox: { x: 0, y: 0, width: 1080, height: 1080 } },
+        vector.rect({ x: 0, y: 0, width: 1080, height: 1080, fill: "#0f172a" }),
+      ),
+      Text({ size: 14, color: "#ffffff" }, "tiny"),
+    );
+    const bgRectIssues = scanTreePaintIssues(
+      walkMediaTree(bgRectOnly, { width: 1080, height: 1080 }),
+      { frame: 0, progress: 0, width: 1080, height: 1080 },
+    );
+    expect(bgRectIssues.some((i) => i.code === "SPARSE_FOCAL")).toBe(true);
   });
 
 });

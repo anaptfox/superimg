@@ -32,6 +32,12 @@ import {
   easeInBounce,
   easeOutBounce,
   easeInOutBounce,
+  cubicBezier,
+  easeOutUi,
+  easeInOutUi,
+  easeDrawer,
+  easeMaterial,
+  EASING_NAMES,
 } from './easing';
 
 describe('clamp01', () => {
@@ -248,6 +254,10 @@ describe('easing out-of-range inputs', () => {
     easeInBounce,
     easeOutBounce,
     easeInOutBounce,
+    easeOutUi,
+    easeInOutUi,
+    easeDrawer,
+    easeMaterial,
   ];
 
   it('returns 0 for t < 0', () => {
@@ -298,6 +308,10 @@ describe('easing out-of-range inputs', () => {
       easeInCirc,
       easeOutCirc,
       easeInOutCirc,
+      easeOutUi,
+      easeInOutUi,
+      easeDrawer,
+      easeMaterial,
     ];
     for (const fn of nonOvershoot) {
       for (let i = 0; i <= 100; i++) {
@@ -307,5 +321,69 @@ describe('easing out-of-range inputs', () => {
         expect(v).toBeLessThanOrEqual(1);
       }
     }
+  });
+});
+
+describe('cubicBezier', () => {
+  it('is exact at 0 and 1 and clamps out-of-range inputs', () => {
+    const curve = cubicBezier(0.23, 1, 0.32, 1);
+    expect(curve(0)).toBe(0);
+    expect(curve(1)).toBe(1);
+    expect(curve(-0.5)).toBe(0);
+    expect(curve(1.5)).toBe(1);
+  });
+
+  it('matches linear when control points lie on diagonal', () => {
+    const lin = cubicBezier(0.25, 0.25, 0.75, 0.75);
+    for (const t of [0, 0.1, 0.35, 0.5, 0.85, 1]) {
+      expect(lin(t)).toBeCloseTo(t, 6);
+    }
+  });
+
+  it('matches analytical midpoint for symmetric cubic-bezier(0.42, 0, 0.58, 1)', () => {
+    const ease = cubicBezier(0.42, 0, 0.58, 1);
+    expect(ease(0.5)).toBeCloseTo(0.5, 5);
+    expect(ease(0.25) + ease(0.75)).toBeCloseTo(1, 4);
+  });
+
+  it('handles steep zero-slope endpoints via bisection fallback', () => {
+    const steepStart = cubicBezier(0, 0, 0, 1);
+    const steepBoth = cubicBezier(1, 0, 0, 1);
+    const flatBoth = cubicBezier(0, 1, 1, 0);
+    for (const fn of [steepStart, steepBoth, flatBoth]) {
+      expect(fn(0)).toBe(0);
+      expect(fn(1)).toBe(1);
+      expect(fn(0.2)).toBeGreaterThanOrEqual(0);
+      expect(fn(0.8)).toBeLessThanOrEqual(1);
+      expect(Number.isFinite(fn(0.5))).toBe(true);
+    }
+  });
+
+  it('allows overshoot when y1 or y2 exceed [0, 1]', () => {
+    const overshoot = cubicBezier(0.34, 1.56, 0.64, 1);
+    expect(overshoot(0.6)).toBeGreaterThan(1);
+    expect(overshoot(0)).toBe(0);
+    expect(overshoot(1)).toBe(1);
+  });
+});
+
+describe('curated UI curves', () => {
+  it('includes all curated curves in EASING_NAMES', () => {
+    expect(EASING_NAMES).toContain('easeOutUi');
+    expect(EASING_NAMES).toContain('easeInOutUi');
+    expect(EASING_NAMES).toContain('easeDrawer');
+    expect(EASING_NAMES).toContain('easeMaterial');
+  });
+
+  it('easeOutUi, easeDrawer, easeMaterial are brisk out-curves (> 0.5 at midpoint)', () => {
+    expect(easeOutUi(0.5)).toBeGreaterThan(0.8);
+    expect(easeDrawer(0.5)).toBeGreaterThan(0.8);
+    expect(easeMaterial(0.5)).toBeGreaterThan(0.8);
+  });
+
+  it('easeInOutUi starts slow, moves fast through center, and settles smoothly', () => {
+    expect(easeInOutUi(0.15)).toBeLessThan(0.15);
+    expect(easeInOutUi(0.5)).toBeGreaterThan(0.5);
+    expect(easeInOutUi(0.85)).toBeGreaterThan(0.9);
   });
 });

@@ -67,6 +67,25 @@ function mockEncoder() {
 }
 
 describe("createRenderContext timing", () => {
+  it("exposes the encoded frame clock alongside choreography time", () => {
+    const ctx = createRenderContext(12, 24, 24, 320, 180);
+    expect(ctx.time).toEqual({
+      frame: 12, seconds: 0.5, progress: 12 / 23, fps: 24, total: 24,
+      loop: false, dt: 1 / 24, prev: 11, next: 13,
+    });
+    expect(ctx.timeline.seconds).toBeCloseTo(12 / 23);
+  });
+
+  it("wraps looping neighbors and clamps one-shot neighbors", () => {
+    const clock = (frame: number, loop: boolean) =>
+      createRenderContext(frame, 24, 24, 320, 180, undefined, undefined, undefined,
+        undefined, undefined, undefined, undefined, undefined, undefined, loop).time;
+    expect(clock(0, false)).toMatchObject({ prev: 0, next: 1, loop: false });
+    expect(clock(23, false)).toMatchObject({ prev: 22, next: 23 });
+    expect(clock(0, true)).toMatchObject({ prev: 23, next: 1, loop: true });
+    expect(clock(23, true)).toMatchObject({ prev: 22, next: 0 });
+  });
+
   it("maps frame 0 to timeline.progress 0", () => {
     const ctx = createRenderContext(0, 30, 60, 1920, 1080);
     expect(ctx.timeline.progress).toBe(0);

@@ -1,4 +1,4 @@
-import { rebaseCompositionSources, time, together } from "@foxworth/superimg";
+import { rebaseCompositionSources, time, together } from "@foxworth/superimg/compose";
 import panel from "./parts/panel.media.js";
 import badge from "./parts/badge.media.js";
 

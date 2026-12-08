@@ -15,6 +15,7 @@ describe("downstream media facade", () => {
       "media.export",
       "media.narration.prepare",
       "media.narration.review",
+      "media.project.checkBatch",
       "media.project.discover",
       "media.source.check",
       "media.source.describe",

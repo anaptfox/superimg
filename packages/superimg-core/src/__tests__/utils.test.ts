@@ -22,9 +22,9 @@ describe("parseDuration", () => {
     expect(parseDuration("1.5")).toBe(1.5);
   });
 
-  it("names the export vs inspect clocks when --at is invalid", () => {
+  it("explains accepted times when --at is invalid", () => {
     expect(() => parseDuration("hold", "--at")).toThrow(
-      /Export --at is time in seconds.*Inspect --at is progress/,
+      /Expected format: "5s", "500ms", "30f", or a bare number of seconds/,
     );
   });
 

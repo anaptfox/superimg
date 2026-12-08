@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { describe, expect, it, vi } from "vitest";
 import { createRequire } from "node:module";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -914,7 +915,7 @@ function fakeStillEngine(onRasterize: () => void): PlaywrightEngine {
             width = Math.round(config.width * (config.dpr ?? 1));
             height = Math.round(config.height * (config.dpr ?? 1));
           },
-          async rasterize() { onRasterize(); return png(width, height); },
+          async rasterize() { onRasterize(); return sharp({ create: { width, height, channels: 4, background: "#fff" } }).png().toBuffer(); },
           async dispose() {},
         },
         encoder: { async init() {}, async addFrame() {}, async finalize() { return new Uint8Array(); }, async dispose() {} },
@@ -938,14 +939,6 @@ async function renderAdapter(
   const options = { as: "png" as const, at };
   const preflight = await adapter.preflight({ operation: "render", programDigest: "cache-test", media, options, selection });
   await adapter.render({ operation: "render", programDigest: "cache-test", media, options, selection, preflight });
-}
-
-function png(width: number, height: number): Uint8Array {
-  const bytes = new Uint8Array(24);
-  bytes.set([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]);
-  new DataView(bytes.buffer).setUint32(16, width);
-  new DataView(bytes.buffer).setUint32(20, height);
-  return bytes;
 }
 
 async function read(stream: ReadableStream<Uint8Array>): Promise<Uint8Array> {

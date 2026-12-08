@@ -70,9 +70,61 @@ public struct SuperImgSampleRequest: Encodable, Equatable, Sendable {
     }
 }
 
+public struct SuperImgPointerEvent: Encodable, Equatable, Sendable {
+    public enum Kind: String, Encodable, Equatable, Sendable {
+        case down, move, up, hover, leave, tap
+    }
+
+    public let kind: Kind
+    public let x: Double
+    public let y: Double
+    public let entity: String?
+    public let pointerId: Int
+    public let atSeconds: Double
+
+    public init(
+        kind: Kind,
+        x: Double,
+        y: Double,
+        entity: String? = nil,
+        pointerId: Int = 0,
+        atSeconds: Double = 0
+    ) {
+        self.kind = kind
+        self.x = x
+        self.y = y
+        self.entity = entity
+        self.pointerId = pointerId
+        self.atSeconds = atSeconds
+    }
+}
+
+public struct SuperImgInteractiveState: Equatable, Sendable {
+    public let revision: Int
+    public let state: String?
+    public let transitioning: Bool
+    public let progress: Double
+    public let inputsJSON: String
+
+    public init(
+        revision: Int,
+        state: String?,
+        transitioning: Bool,
+        progress: Double,
+        inputsJSON: String
+    ) {
+        self.revision = revision
+        self.state = state
+        self.transitioning = transitioning
+        self.progress = progress
+        self.inputsJSON = inputsJSON
+    }
+}
+
 public actor SuperImgArtifact {
     nonisolated public let info: SuperImgArtifactInfo
     nonisolated public let assets: [String: SuperImgImageAsset]
+    nonisolated public let videoAssets: [String: URL]
     private let context: JSContext
     private let root: JSValue
     private let parse: JSValue
@@ -83,6 +135,7 @@ public actor SuperImgArtifact {
     private init(
         info: SuperImgArtifactInfo,
         assets: [String: SuperImgImageAsset],
+        videoAssets: [String: URL],
         context: JSContext,
         root: JSValue,
         parse: JSValue,
@@ -90,10 +143,16 @@ public actor SuperImgArtifact {
     ) {
         self.info = info
         self.assets = assets
+        self.videoAssets = videoAssets
         self.context = context
         self.root = root
         self.parse = parse
         self.stringify = stringify
+    }
+
+    nonisolated public func makeVideoProvider() -> SuperImgVideoFrameProvider? {
+        guard !videoAssets.isEmpty else { return nil }
+        return SuperImgVideoFrameProvider(videos: videoAssets)
     }
 
     public static func load(
@@ -178,6 +237,8 @@ public actor SuperImgArtifact {
 
         var pathAssets: [String: SuperImgImageAsset] = [:]
         var assets: [String: SuperImgImageAsset] = [:]
+        var pathVideos: [String: URL] = [:]
+        var videoAssets: [String: URL] = [:]
         for path in filePaths where ["png", "jpg", "jpeg", "webp", "gif"].contains(
             URL(fileURLWithPath: path).pathExtension.lowercased()
         ) {
@@ -189,11 +250,21 @@ public actor SuperImgArtifact {
                 assets[path] = asset
             }
         }
+        for path in filePaths where ["mp4", "mov", "m4v"].contains(
+            URL(fileURLWithPath: path).pathExtension.lowercased()
+        ) {
+            let fileURL = dir.appendingPathComponent(path).standardizedFileURL
+            pathVideos[path] = fileURL
+            videoAssets[path] = fileURL
+        }
 
         if let assetMap = job["assetMap"] as? [String: String] {
             for (alias, relPath) in assetMap {
                 if let asset = pathAssets[relPath] {
                     assets[alias] = asset
+                }
+                if let videoURL = pathVideos[relPath] {
+                    videoAssets[alias] = videoURL
                 }
             }
         }
@@ -204,6 +275,10 @@ public actor SuperImgArtifact {
                 if let asset = pathAssets[src] ?? assets[src] {
                     assets[key] = asset
                     assets[src] = asset
+                }
+                if let videoURL = pathVideos[src] ?? videoAssets[src] {
+                    videoAssets[key] = videoURL
+                    videoAssets[src] = videoURL
                 }
             }
         }
@@ -315,6 +390,7 @@ public actor SuperImgArtifact {
         return SuperImgArtifact(
             info: info,
             assets: assets,
+            videoAssets: videoAssets,
             context: ctx,
             root: api,
             parse: parse,
@@ -337,6 +413,23 @@ public actor SuperImgArtifact {
         context.exception = nil
         guard let reqValue = parse.call(withArguments: [reqJSON]), context.exception == nil else {
             throw SuperImgError.evaluation(context.exception?.toString() ?? "Failed to serialize sample request")
+        }
+
+        // Prefer compact SIDL v1 binary transport when the embedded runtime exposes it,
+        // falling back to JSON sampleArtifact for older pre-SIDL runtimes.
+        if let binFn = root.objectForKeyedSubscript("sampleArtifactBinaryBase64"),
+           !binFn.isUndefined, !binFn.isNull {
+            context.exception = nil
+            if let b64Val = root.invokeMethod("sampleArtifactBinaryBase64", withArguments: [info.id, reqValue]),
+               context.exception == nil,
+               b64Val.isString,
+               let b64 = b64Val.toString(),
+               let raw = Data(base64Encoded: b64) {
+                return try DisplayListBinaryDecoder.decode(raw)
+            }
+            if let exception = context.exception {
+                throw SuperImgError.evaluation(exception.toString() ?? "Artifact binary sampling failed")
+            }
         }
 
         context.exception = nil
@@ -375,6 +468,85 @@ public actor SuperImgArtifact {
         context.exception = nil
         _ = root.invokeMethod("disposeArtifact", withArguments: [info.id])
         context.exception = nil
+    }
+
+    /// Merge live input overrides into the artifact's interactive session and record a state-machine event.
+    @discardableResult
+    public func setInputs(_ patchJSON: String, atSeconds: Double = 0) throws -> SuperImgInteractiveState {
+        context.exception = nil
+        guard let patchValue = parse.call(withArguments: [patchJSON]), context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "Invalid inputs patch JSON")
+        }
+        context.exception = nil
+        guard let result = root.invokeMethod("setInputs", withArguments: [info.id, patchValue, atSeconds]),
+              context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "setInputs failed")
+        }
+        return try decodeInteractiveState(result)
+    }
+
+    /// Fire a named trigger input at `atSeconds` (advances state machines and increments trigger counter).
+    @discardableResult
+    public func fireTrigger(_ name: String, atSeconds: Double = 0) throws -> SuperImgInteractiveState {
+        context.exception = nil
+        guard let result = root.invokeMethod("fireTrigger", withArguments: [info.id, name, atSeconds]),
+              context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "fireTrigger failed")
+        }
+        return try decodeInteractiveState(result)
+    }
+
+    /// Dispatch a native pointer/touch/hover event (with optional `hitTest()` resolved `entity`) into the runtime.
+    @discardableResult
+    public func dispatchPointer(_ event: SuperImgPointerEvent) throws -> SuperImgInteractiveState {
+        let data = try encoder.encode(event)
+        let json = String(decoding: data, as: UTF8.self)
+        context.exception = nil
+        guard let eventValue = parse.call(withArguments: [json]), context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "Failed to serialize pointer event")
+        }
+        context.exception = nil
+        guard let result = root.invokeMethod("dispatchPointer", withArguments: [info.id, eventValue]),
+              context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "dispatchPointer failed")
+        }
+        return try decodeInteractiveState(result)
+    }
+
+    /// Inspect current interactive inputs and state-machine evaluation at `atSeconds`.
+    public func getState(atSeconds: Double = 0) throws -> SuperImgInteractiveState {
+        context.exception = nil
+        guard let result = root.invokeMethod("getState", withArguments: [info.id, atSeconds]),
+              context.exception == nil else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "getState failed")
+        }
+        return try decodeInteractiveState(result)
+    }
+
+    private func decodeInteractiveState(_ value: JSValue) throws -> SuperImgInteractiveState {
+        context.exception = nil
+        guard let serialized = stringify.call(withArguments: [value]),
+              context.exception == nil,
+              let jsonStr = serialized.toString(),
+              let raw = jsonStr.data(using: .utf8),
+              let dict = try JSONSerialization.jsonObject(with: raw) as? [String: Any] else {
+            throw SuperImgError.evaluation(context.exception?.toString() ?? "Invalid interactive state payload")
+        }
+        let rev = (dict["revision"] as? Int) ?? (dict["revision"] as? NSNumber)?.intValue ?? 0
+        let sm = dict["stateMachine"] as? [String: Any]
+        let stateName = sm?["state"] as? String
+        let transitioning = (sm?["transitioning"] as? Bool) ?? false
+        let progress = (sm?["progress"] as? Double) ?? (sm?["progress"] as? NSNumber)?.doubleValue ?? 1.0
+        let inputsObj = dict["inputs"] ?? [:]
+        let inputsData = try JSONSerialization.data(withJSONObject: inputsObj, options: [.sortedKeys])
+        let inputsJSON = String(decoding: inputsData, as: UTF8.self)
+        return SuperImgInteractiveState(
+            revision: rev,
+            state: stateName,
+            transitioning: transitioning,
+            progress: progress,
+            inputsJSON: inputsJSON
+        )
     }
 
     private static func buildInfo(
@@ -570,6 +742,42 @@ public final class SuperImgTimelinePlayer {
         self.edition = edition
         revision &+= 1
         notifyObservers(didSeek: false, playbackChanged: false)
+    }
+
+    @discardableResult
+    public func setInputs(_ patchJSON: String) async throws -> SuperImgInteractiveState {
+        let state = try await artifact.setInputs(patchJSON, atSeconds: currentSeconds)
+        revision &+= 1
+        notifyObservers(didSeek: false, playbackChanged: false)
+        return state
+    }
+
+    @discardableResult
+    public func fireTrigger(_ name: String) async throws -> SuperImgInteractiveState {
+        let state = try await artifact.fireTrigger(name, atSeconds: currentSeconds)
+        revision &+= 1
+        notifyObservers(didSeek: false, playbackChanged: false)
+        return state
+    }
+
+    @discardableResult
+    public func dispatchPointer(_ event: SuperImgPointerEvent) async throws -> SuperImgInteractiveState {
+        let stamped = SuperImgPointerEvent(
+            kind: event.kind,
+            x: event.x,
+            y: event.y,
+            entity: event.entity,
+            pointerId: event.pointerId,
+            atSeconds: event.atSeconds == 0 ? currentSeconds : event.atSeconds
+        )
+        let state = try await artifact.dispatchPointer(stamped)
+        revision &+= 1
+        notifyObservers(didSeek: false, playbackChanged: false)
+        return state
+    }
+
+    public func getState() async throws -> SuperImgInteractiveState {
+        try await artifact.getState(atSeconds: currentSeconds)
     }
 
     public func sampleCurrentFrame(viewport: SuperImgViewport) async throws -> DisplayListFrame {

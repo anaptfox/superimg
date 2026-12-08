@@ -194,4 +194,46 @@ class DisplayListTest {
         )
         assertFailsWith<DisplayListValidationException> { badBounds.validate() }
     }
+
+    @Test
+    fun decodesSIDLBinaryFromTypeScriptWithProvenanceTrimAndFeather() {
+        val base64 =
+            "U0lETAEAAAAAAAAAAABeQAAAAAAAAFRACAZyaWJib24IZm94LnRhaWwRc2hvdHMvb3Blbi5tZCNMMTINb3Blbi5tZWRpYS50cxBNIDEwIDQwIEwgMTEwIDQwCSNmOTczMTZmZgNmb3gDdGlwAQLyAAAAAAAAAAAkQAAAAAAAACRAAAAAAAAAWUAAAAAAAABOQM3MzMzMzOw/AQIDAwwAAAAEAAAAAAAAAAAABEB4BAUAAAAAAAAYQAqamZmZmZm5PzMzMzMzM+s/mpmZmZmZqT8BBgcAAAAAAIBbQAAAAAAAAERAAA=="
+        val bytes = decodeBase64ForTest(base64)
+        val frame = DisplayListBinaryDecoder.decode(bytes)
+        assertEquals(120.0, frame.width)
+        assertEquals(80.0, frame.height)
+        assertEquals(1, frame.ops.size)
+        val op = frame.ops.first() as DisplayOp.Path
+        assertEquals("ribbon", op.id)
+        assertEquals("fox.tail", op.entity)
+        assertEquals("shots/open.md#L12", op.sourceRef)
+        assertEquals("open.media.ts", op.origin?.file)
+        assertEquals(12, op.origin?.line)
+        assertEquals(4, op.origin?.column)
+        assertEquals(2.5, op.feather)
+        assertEquals(0.1, op.trimStart)
+        assertEquals(0.85, op.trimEnd)
+        assertEquals(0.05, op.trimOffset)
+        assertEquals("fox", frame.anchors.first().entity)
+        assertEquals("tip", frame.anchors.first().name)
+    }
+
+    private fun decodeBase64ForTest(input: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val out = ArrayList<Byte>()
+        var i = 0
+        while (i < input.length) {
+            val c0 = alphabet.indexOf(input[i])
+            val c1 = alphabet.indexOf(input[i + 1])
+            val c2 = if (input[i + 2] == '=') 0 else alphabet.indexOf(input[i + 2])
+            val c3 = if (input[i + 3] == '=') 0 else alphabet.indexOf(input[i + 3])
+            val n = (c0 shl 18) or (c1 shl 12) or (c2 shl 6) or c3
+            out.add(((n ushr 16) and 0xFF).toByte())
+            if (input[i + 2] != '=') out.add(((n ushr 8) and 0xFF).toByte())
+            if (input[i + 3] != '=') out.add((n and 0xFF).toByte())
+            i += 4
+        }
+        return out.toByteArray()
+    }
 }

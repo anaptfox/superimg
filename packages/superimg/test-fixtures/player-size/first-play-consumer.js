@@ -1,4 +1,4 @@
-import { createDomPlayer } from "@foxworth/superimg/player/dom";
+import { createDomPlayer } from "@foxworth/superimg/player";
 import minimal from "./minimal-scene.js";
 
 // Execute the real deferred session load and first advancing frame. The vector

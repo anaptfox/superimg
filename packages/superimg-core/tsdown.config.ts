@@ -8,6 +8,7 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     "index.edge": "src/index.edge.ts",
+    "edge-html": "src/edge-html.ts",
     html: "src/html.ts",
     "bundler-browser": "src/bundler-browser.ts",
     bundler: "src/bundler.ts",

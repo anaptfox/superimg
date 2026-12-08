@@ -119,8 +119,14 @@
       "outputs": []
     },
     "@superimg/agent-plugins#build": {
-      "cache": false,
-      "outputs": ["grok/**", "codex/**"]
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/skills/**",
+        "$TURBO_ROOT$/agents/**",
+        "$TURBO_ROOT$/commands/**",
+        "$TURBO_ROOT$/packages/superimg/package.json"
+      ],
+      "outputs": ["grok/**", "grok-bot/**", "codex/**"]
     },
     "test": {
       "dependsOn": ["^build", "generate"],
@@ -178,7 +184,7 @@
       "outputs": []
     },
     "//#lint:root": {
-      "inputs": ["$TURBO_DEFAULT$", "eslint.config.js", "packages/**", "tooling/**", "tests/**"],
+      "inputs": ["$TURBO_DEFAULT$", "eslint.config.mjs", "packages/**", "tooling/**", "tests/**"],
       "outputs": []
     },
     "verify": {

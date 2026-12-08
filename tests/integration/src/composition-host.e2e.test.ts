@@ -7,7 +7,7 @@ import { rolldown } from "rolldown";
 import { chromium, type Browser } from "playwright";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlayerPresentation } from "@foxworth/superimg/player";
-import type { ProgramActionEvent } from "@foxworth/superimg/player/program";
+import type { ProgramActionEvent } from "@foxworth/superimg/player";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..");
@@ -84,10 +84,16 @@ describe("retained composition browser host", { timeout: 60_000 }, () => {
     await page.locator("#advanced").click();
     await expect.poll(() => state(page).then((value) => value.session.routes.branch)).toBe("advanced");
     await expect.poll(() => frame.locator("body").innerText()).toContain("ADVANCED:0");
-    await page.evaluate(() => window.scrollTo(0, 900));
-    await expect.poll(() => state(page).then((value) => value.currentFrame)).toBeGreaterThan(10);
+    // The five-part fixture spans frames 0–49. Scroll to the middle of
+    // the selected branch (10–19) using the scroll driver's travel distance.
+    await page.evaluate(() => {
+      const section = document.querySelector<HTMLElement>("#travel")!;
+      const player = document.querySelector<HTMLElement>("#player")!;
+      window.scrollTo(0, (section.offsetHeight - player.offsetHeight) * 15 / 49);
+    });
+    await expect.poll(() => state(page).then((value) => value.currentFrame)).toBe(15);
     await expect.poll(() => state(page).then((value) => value.currentId)).toBe("branch");
-    await expect.poll(() => frame.locator("body").innerText()).toContain("ADVANCED:");
+    await expect.poll(() => frame.locator("body").innerText()).toContain("ADVANCED:5");
     // Scroll owns the clock while it is moving. Return to a stable position
     // before testing an explicit host seek to a different named part.
     await page.evaluate(() => window.scrollTo(0, 0));

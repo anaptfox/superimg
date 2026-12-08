@@ -1,7 +1,11 @@
+import { IDENTITY, multiply, transformMatrix, vectorViewMatrix, type Matrix } from "./vector-geometry.js";
+import { svgNumbers, nonFiniteVectorAttributes } from "./vector-numbers.js";
+import { formatVectorPoints, type VectorPointsValue } from "./vector.js";
 import { collectSceneSnapshots } from "./scene.js";
 //! Walk a laid-out media tree for inspect / spatial semantics.
 
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
+import type { MediaOriginRef } from "../scene-types.js";
 import { layoutTree, layoutInfo, PRIMITIVE_TYPES, type LayoutOptions } from "./layout.js";
 import { typographyForPaint } from "./typography.js";
 import { isMediaElement } from "./h.js";
@@ -51,6 +55,9 @@ export interface TreeRelations {
 
 export interface TreeNodeSemantics {
   id?: string;
+  entity?: string;
+  sourceRef?: string;
+  origin?: MediaOriginRef;
   tag: string;
   role?: string;
   text?: string;
@@ -67,7 +74,13 @@ export interface TreeNodeSemantics {
   paint?: TreePaint;
   geometry?: TreeGeometry;
   relations?: TreeRelations;
+  /** Lightweight non-reversible fingerprint for opaque Html overlays (used to distinguish reusable slots from identity flicker). */
+  contentHash?: string;
   opaque?: boolean;
+  opaqueAcknowledged?: boolean;
+  /** True when the container explicitly opted into empty frames (`optional: true`). */
+  optional?: boolean;
+  vectorCheck?: { hidden: boolean; invalidAttributes?: readonly string[]; viewport?: MediaLayout };
   /** False when this Text used the 0.55em width heuristic. */
   metricsExact?: boolean;
   fontFamily?: string;
@@ -77,92 +90,8 @@ export interface TreeNodeSemantics {
   layoutRole?: "root" | "flow" | "layer";
 }
 
-interface Matrix {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  e: number;
-  f: number;
-}
-
-const IDENTITY: Matrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-
 function num(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-
-function multiply(left: Matrix, right: Matrix): Matrix {
-  return {
-    a: left.a * right.a + left.c * right.b,
-    b: left.b * right.a + left.d * right.b,
-    c: left.a * right.c + left.c * right.d,
-    d: left.b * right.c + left.d * right.d,
-    e: left.a * right.e + left.c * right.f + left.e,
-    f: left.b * right.e + left.d * right.f + left.f,
-  };
-}
-
-function translate(x: number, y: number): Matrix {
-  return { a: 1, b: 0, c: 0, d: 1, e: x, f: y };
-}
-
-function scale(x: number, y: number): Matrix {
-  return { a: x, b: 0, c: 0, d: y, e: 0, f: 0 };
-}
-
-function rotate(degrees: number, originX = 0, originY = 0): Matrix {
-  const radians = degrees * Math.PI / 180;
-  const cos = Math.cos(radians);
-  const sin = Math.sin(radians);
-  const rotation = { a: cos, b: sin, c: -sin, d: cos, e: 0, f: 0 };
-  return multiply(
-    translate(originX, originY),
-    multiply(rotation, translate(-originX, -originY)),
-  );
-}
-
-function transformMatrix(value: unknown): Matrix {
-  if (typeof value === "string") {
-    let result = IDENTITY;
-    const pattern = /(matrix|translate|scale|rotate)\s*\(([^)]*)\)/g;
-    for (const match of value.matchAll(pattern)) {
-      const values = (match[2] ?? "")
-        .split(/[\s,]+/)
-        .filter(Boolean)
-        .map(Number);
-      let next = IDENTITY;
-      if (match[1] === "matrix" && values.length >= 6 && values.slice(0, 6).every(Number.isFinite)) {
-        next = {
-          a: values[0]!, b: values[1]!, c: values[2]!,
-          d: values[3]!, e: values[4]!, f: values[5]!,
-        };
-      } else if (match[1] === "translate" && Number.isFinite(values[0])) {
-        next = translate(values[0]!, Number.isFinite(values[1]) ? values[1]! : 0);
-      } else if (match[1] === "scale" && Number.isFinite(values[0])) {
-        next = scale(values[0]!, Number.isFinite(values[1]) ? values[1]! : values[0]!);
-      } else if (match[1] === "rotate" && Number.isFinite(values[0])) {
-        next = rotate(
-          values[0]!,
-          Number.isFinite(values[1]) ? values[1]! : 0,
-          Number.isFinite(values[2]) ? values[2]! : 0,
-        );
-      }
-      result = multiply(result, next);
-    }
-    return result;
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return IDENTITY;
-  const t = value as Record<string, unknown>;
-  const x = num(t.x) ?? 0;
-  const y = num(t.y) ?? 0;
-  const uniform = num(t.scale);
-  const sx = num(t.scaleX) ?? uniform ?? 1;
-  const sy = num(t.scaleY) ?? uniform ?? 1;
-  const angle = num(t.rotate) ?? 0;
-  const ox = num(t.originX) ?? 0;
-  const oy = num(t.originY) ?? 0;
-  return multiply(translate(x, y), multiply(rotate(angle, ox, oy), scale(sx, sy)));
 }
 
 function mapPoint(matrix: Matrix, x: number, y: number): { x: number; y: number } {
@@ -210,34 +139,6 @@ function mergeBounds(values: readonly (TreeBounds | undefined)[]): TreeBounds | 
   };
 }
 
-function vectorViewMatrix(el: MediaElement): Matrix {
-  const layout = el.type === "VectorViewport"
-    ? { x: num(el.props.x) ?? 0, y: num(el.props.y) ?? 0, width: num(el.props.width) ?? 0, height: num(el.props.height) ?? 0 }
-    : el.layout ?? { x: 0, y: 0, width: 1920, height: 1080 };
-  const raw = el.props.viewBox;
-  const view = raw && typeof raw === "object" && !Array.isArray(raw)
-    ? raw as Record<string, unknown>
-    : undefined;
-  const vx = num(view?.x) ?? 0;
-  const vy = num(view?.y) ?? 0;
-  const vw = Math.max(1e-9, num(view?.width) ?? layout.width);
-  const vh = Math.max(1e-9, num(view?.height) ?? layout.height);
-  const sx = layout.width / vw;
-  const sy = layout.height / vh;
-  if (el.props.fit === "fill") {
-    return { a: sx, b: 0, c: 0, d: sy, e: layout.x - vx * sx, f: layout.y - vy * sy };
-  }
-  const uniform = el.props.fit === "cover" ? Math.max(sx, sy) : Math.min(sx, sy);
-  return {
-    a: uniform,
-    b: 0,
-    c: 0,
-    d: uniform,
-    e: layout.x + (layout.width - vw * uniform) / 2 - vx * uniform,
-    f: layout.y + (layout.height - vh * uniform) / 2 - vy * uniform,
-  };
-}
-
 function isMotionResult(value: unknown): value is TreeMotionSample & { style: string } {
   return (
     typeof value === "object" &&
@@ -264,11 +165,15 @@ function childText(el: MediaElement): string {
 }
 
 function directText(el: MediaElement): string {
-  return el.children
-    .flatMap((child) => typeof child === "string" || typeof child === "number" ? [String(child)] : [])
-    .join(" ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const parts: string[] = [];
+  const collectStrings = (children: readonly MediaChild[]): void => {
+    for (const child of children) {
+      if (typeof child === "string" || typeof child === "number") parts.push(String(child));
+      else if (Array.isArray(child)) collectStrings(child);
+    }
+  };
+  collectStrings(el.children);
+  return parts.join(" ").replace(/\s+/g, " ").trim();
 }
 
 function colorOf(el: MediaElement): string | undefined {
@@ -284,11 +189,15 @@ function colorOf(el: MediaElement): string | undefined {
 
 function visibleChildCount(el: MediaElement): number {
   let count = 0;
-  for (const child of el.children) {
-    if (isMediaElement(child)) count += 1;
-    else if (typeof child === "string" && child.trim()) count += 1;
-    else if (typeof child === "number") count += 1;
-  }
+  const countChildren = (children: readonly MediaChild[]): void => {
+    for (const child of children) {
+      if (isMediaElement(child)) count += 1;
+      else if (typeof child === "string" && child.trim()) count += 1;
+      else if (typeof child === "number") count += 1;
+      else if (Array.isArray(child)) countChildren(child);
+    }
+  };
+  countChildren(el.children);
   return count;
 }
 
@@ -304,6 +213,7 @@ function paintOf(el: MediaElement): TreePaint | undefined {
   const opacity = authoredOpacity === undefined ? motionOpacity : authoredOpacity * (motionOpacity ?? 1);
   const paint: TreePaint = {
     ...(el.type === "Fill" && typeof el.props.color === "string" ? { fill: el.props.color } : {}),
+    ...(el.type === "Code" && typeof el.props.background === "string" ? { fill: el.props.background } : {}),
     ...(typeof el.props.fill === "string" ? { fill: el.props.fill } : {}),
     ...(typeof el.props.stroke === "string" ? { stroke: el.props.stroke } : {}),
     ...(strokeWidth !== undefined ? { strokeWidth } : {}),
@@ -319,15 +229,27 @@ function paintOf(el: MediaElement): TreePaint | undefined {
 
 function referenceId(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
-  const match = value.match(/^url\(#(.+)\)$/);
-  return (match?.[1] ?? value.replace(/^#/, "")) || undefined;
+  if (value === "none") return undefined;
+  const match = /^url\(\s*(['"]?)#([^\s)'"]+)\1\s*\)$/.exec(value);
+  return (match?.[2] ?? value.replace(/^#/, "")) || undefined;
+}
+
+function fnv1aHex(input: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    hash ^= input.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
 }
 
 function relationsOf(el: MediaElement): TreeRelations | undefined {
   const mask = referenceId(el.props.mask);
-  const clip = referenceId(el.props.clip);
+  const clip = referenceId(el.props.clip ?? el.props.clipPath ?? el.props["clip-path"]);
   const filter = referenceId(el.props.filter);
-  const references = [mask, clip, filter].filter((value): value is string => value !== undefined);
+  const paintRefs = [el.props.fill, el.props.stroke].flatMap(value =>
+    typeof value === "string" && /^url\(\s*['"]?#/.test(value) ? [referenceId(value)] : []);
+  const references = [...new Set([mask, clip, filter, ...paintRefs].filter((value): value is string => value !== undefined))];
   if (references.length === 0) return undefined;
   return {
     ...(mask ? { mask } : {}),
@@ -362,17 +284,33 @@ function pathGeometry(el: MediaElement): { geometry: TreeGeometry; bounds?: Tree
 }
 
 function vectorShapeBounds(el: MediaElement): TreeBounds | undefined {
-  if (el.type === "VectorCircle") {
-    const cx = num(el.props.cx), cy = num(el.props.cy), r = num(el.props.r);
-    if (cx !== undefined && cy !== undefined && r !== undefined && r >= 0) {
-      return { x: cx - r, y: cy - r, width: r * 2, height: r * 2 };
-    }
+  const tag = el.type.toLowerCase().replace(/^vector/, "");
+  const n = (key: string) => num(el.props[key]) ?? 0;
+  if (tag === "circle" || tag === "ellipse") {
+    const rx = n(tag === "circle" ? "r" : "rx");
+    const ry = n(tag === "circle" ? "r" : "ry");
+    if (rx < 0 || ry < 0) return undefined;
+    return { x: n("cx") - rx, y: n("cy") - ry, width: rx * 2, height: ry * 2 };
   }
-  if (el.type === "VectorRect") {
+  if (tag === "rect" || tag === "image") {
     const width = num(el.props.width), height = num(el.props.height);
-    if (width !== undefined && height !== undefined) {
-      return { x: num(el.props.x) ?? 0, y: num(el.props.y) ?? 0, width, height };
+    if (width !== undefined && height !== undefined) return { x: n("x"), y: n("y"), width, height };
+  }
+  if (tag === "line") {
+    return { x: Math.min(n("x1"), n("x2")), y: Math.min(n("y1"), n("y2")), width: Math.abs(n("x1") - n("x2")), height: Math.abs(n("y1") - n("y2")) };
+  }
+  if ((tag === "polyline" || tag === "polygon") && el.props.points !== undefined) {
+    const raw = el.props.points;
+    const values = svgNumbers(typeof raw === "string" ? raw : formatVectorPoints(raw as VectorPointsValue));
+    if (values.length < 2 || values.length % 2 || !values.every(Number.isFinite)) return undefined;
+    let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+    for (let i = 0; i < values.length; i += 2) {
+      left = Math.min(left, values[i]!);
+      top = Math.min(top, values[i + 1]!);
+      right = Math.max(right, values[i]!);
+      bottom = Math.max(bottom, values[i + 1]!);
     }
+    return { x: left, y: top, width: right - left, height: bottom - top };
   }
   return undefined;
 }
@@ -400,6 +338,13 @@ interface CollectContext {
   supported?: boolean;
   hidden?: boolean;
   clip?: MediaLayout;
+  /** Collected `VectorClip` / `clipPath` local-space bounds keyed by id (populated for `measureVectorBounds`). */
+  clipDefs?: ReadonlyMap<string, TreeBounds>;
+  /** Active SVG clip rect in mapped viewport coordinates (populated when `applyVectorClip` is true). */
+  vectorClip?: TreeBounds;
+  applyVectorClip?: boolean;
+  /** Expand stroked SVG shape/path bounds by half strokeWidth (used by `measureVectorBounds`). */
+  includeStroke?: boolean;
   flow?: readonly { stack: string; item: string }[];
   layoutRole?: "root" | "flow" | "layer";
   transient?: boolean;
@@ -451,31 +396,79 @@ function collect(
   context: CollectContext,
 ): TreeBounds | undefined {
   const namespace: TreeNamespace = el.type === "Vector" ? "svg" : context.namespace;
+  const vectorTransform = namespace === "svg" ? transformMatrix(el.props.transform) : IDENTITY;
+  const vectorPlacement = multiply({ ...IDENTITY, e: context.dx ?? 0, f: context.dy ?? 0 }, vectorTransform);
   const matrix = el.type === "Vector"
-    ? vectorViewMatrix(el)
+    ? multiply(vectorPlacement, vectorViewMatrix(el))
     : el.type === "VectorViewport"
-      ? multiply(context.matrix, multiply(transformMatrix(el.props.transform), vectorViewMatrix(el)))
+      ? multiply(context.matrix, multiply(vectorTransform, vectorViewMatrix(el)))
       : namespace === "svg"
-      ? multiply(context.matrix, transformMatrix(el.props.transform))
+      ? multiply(context.matrix, vectorTransform)
       : context.matrix;
   const motionRaw = el.props.motion ?? el.props.style;
   const vectorStyle = namespace === "svg" ? inheritedVectorStyle(el, context.vectorStyle) : undefined;
   const vectorMetrics = vectorStyle ? vectorTextMetrics(el, vectorStyle, context.measurer) : undefined;
   const text = namespace === "svg" ? vectorTextContent(el) : childText(el);
   const direct = directText(el);
-  const path = pathGeometry(el);
+  const invalidAttributes = namespace === "svg" ? nonFiniteVectorAttributes(el.props) : [];
+  const path = invalidAttributes.length ? undefined : pathGeometry(el);
   const localBounds = path?.bounds ?? vectorShapeBounds(el) ?? vectorMetrics?.bounds ?? opaqueVectorBounds(el);
-  const ownBounds = namespace === "svg" && localBounds
-    ? mapBounds(localBounds, matrix)
+  const relations = relationsOf(el);
+  let activeVectorClip = context.vectorClip;
+  if (context.applyVectorClip && namespace === "svg" && relations?.clip && context.clipDefs) {
+    const defBounds = context.clipDefs.get(relations.clip);
+    if (defBounds) {
+      const mappedClip = mapBounds(defBounds, matrix);
+      activeVectorClip = activeVectorClip ? intersection(activeVectorClip, mappedClip) : mappedClip;
+    }
+  }
+  const strokeValue = (typeof el.props.stroke === "string" ? el.props.stroke : vectorStyle?.stroke)?.trim();
+  const hasStroke = Boolean(
+    strokeValue &&
+    strokeValue.toLowerCase() !== "none" &&
+    strokeValue.toLowerCase() !== "transparent",
+  );
+  const strokeWidth = hasStroke
+    ? (num(el.props.strokeWidth) ?? num(el.props["stroke-width"]) ?? vectorStyle?.strokeWidth ?? 1)
+    : 0;
+  const strokePad = context.includeStroke && namespace === "svg" && strokeWidth > 0 ? strokeWidth / 2 : 0;
+  const nonScalingStroke =
+    el.props.vectorEffect === "non-scaling-stroke" || el.props["vector-effect"] === "non-scaling-stroke";
+  const paddedLocalBounds =
+    localBounds && strokePad > 0 && !nonScalingStroke
+      ? {
+          x: localBounds.x - strokePad,
+          y: localBounds.y - strokePad,
+          width: localBounds.width + strokePad * 2,
+          height: localBounds.height + strokePad * 2,
+          ...(localBounds.estimated ? { estimated: true } : {}),
+        }
+      : localBounds;
+  let ownBounds = namespace === "svg" && paddedLocalBounds
+    ? mapBounds(paddedLocalBounds, matrix)
     : el.layout
       ? { ...el.layout }
       : undefined;
+  if (ownBounds && strokePad > 0 && nonScalingStroke) {
+    ownBounds = {
+      x: ownBounds.x - strokePad,
+      y: ownBounds.y - strokePad,
+      width: ownBounds.width + strokePad * 2,
+      height: ownBounds.height + strokePad * 2,
+      ...(ownBounds.estimated ? { estimated: true } : {}),
+    };
+  }
+  if (context.applyVectorClip && namespace === "svg" && ownBounds && activeVectorClip) {
+    const clipped = intersection(ownBounds, activeVectorClip);
+    ownBounds = clipped.width > 0 && clipped.height > 0
+      ? { ...clipped, ...(ownBounds.estimated ? { estimated: true } : {}) }
+      : undefined;
+  }
   const paint = paintOf(el);
   if (vectorStyle && paint) {
     if (vectorStyle.fill !== undefined) paint.fill = vectorStyle.fill;
     if (vectorStyle.opacity !== undefined) paint.opacity = vectorStyle.opacity;
   }
-  const relations = relationsOf(el);
   const color = vectorMetrics ? vectorStyle?.fill ?? "#000000" : colorOf(el);
   const typography = el.type === "Text" ? typographyForPaint(el, context.canvasWidth) : undefined;
   const transform = namespace === "html" ? htmlTransform(el) : { x: 0, y: 0, supported: false };
@@ -499,6 +492,12 @@ function collect(
     return { text, bounds: { x, y: spatialBox.y + i * typography.fontSize * typography.lineHeight, width, height: typography.fontSize * typography.lineHeight } };
   }) : undefined;
   const textContent = lines?.length ? mergeBounds(lines.map(line => line.bounds)) : spatialBox;
+  const viewport = el.type === "Vector" && el.layout
+    ? mapBounds(el.layout, vectorPlacement)
+    : el.type === "VectorViewport"
+      ? mapBounds({ x: num(el.props.x) ?? 0, y: num(el.props.y) ?? 0, width: num(el.props.width) ?? 0, height: num(el.props.height) ?? 0 },
+        multiply(context.matrix, vectorTransform))
+      : undefined;
   const node: TreeNodeSemantics = {
     tag: el.type,
     childCount: visibleChildCount(el),
@@ -508,6 +507,9 @@ function collect(
     ...(namespace === "html" ? { layoutRole: context.layoutRole ?? "root" } : {}),
     ...(context.parentPath !== undefined ? { parentPath: context.parentPath } : {}),
     ...(typeof el.props.id === "string" ? { id: el.props.id } : {}),
+    ...(typeof el.props.entity === "string" && el.props.entity ? { entity: el.props.entity } : {}),
+    ...(typeof el.props.sourceRef === "string" && el.props.sourceRef ? { sourceRef: el.props.sourceRef } : {}),
+    ...(el.props.semantic?.origin && typeof el.props.semantic.origin.file === "string" ? { origin: el.props.semantic.origin } : {}),
     ...(PRIMITIVE_TYPES.has(el.type) ? { role: el.type } : {}),
     ...(text ? { text } : {}),
     ...(direct ? { directText: direct } : {}),
@@ -521,7 +523,15 @@ function collect(
     ...(lines && textContent && parentContent ? { textGeometry: { lines, content: textContent, parentContent, constraints: context.parentConstraints ?? { width: false, height: false }, metrics: typography?.metricsExact ? "font" as const : "heuristic" as const, flow: context.flow ?? [], supported: geometrySupported, clipped: clip !== undefined, transient } } : {}),
     ...(path ? { geometry: path.geometry } : {}),
     ...(relations ? { relations } : {}),
-    ...(el.type === "Html" ? { opaque: true } : {}),
+    ...(el.type === "Html"
+      ? {
+          opaque: true,
+          ...(el.props.opaque === true ? { opaqueAcknowledged: true } : {}),
+          ...(typeof el.props.html === "string" ? { contentHash: fnv1aHex(el.props.html) } : {}),
+        }
+      : {}),
+    ...(el.props.optional === true || el.props.allowEmpty === true ? { optional: true } : {}),
+    ...(namespace === "svg" ? { vectorCheck: { hidden, ...(invalidAttributes.length ? { invalidAttributes } : {}), ...(viewport ? { viewport } : {}) } } : {}),
     ...(typography?.metricsExact === false
       ? { metricsExact: false as const, fontFamily: typography.fontFamily }
       : {}),
@@ -553,6 +563,10 @@ function collect(
       canvasWidth: context.canvasWidth,
       dx, dy, supported: geometrySupported, hidden, transient,
       ...(clip ? { clip } : {}),
+      ...(context.clipDefs ? { clipDefs: context.clipDefs } : {}),
+      ...(activeVectorClip ? { vectorClip: activeVectorClip } : {}),
+      ...(context.applyVectorClip ? { applyVectorClip: true } : {}),
+      ...(context.includeStroke ? { includeStroke: true } : {}),
       flow: el.type === "Stack" ? [...(context.flow ?? []), { stack: context.path, item: `${context.path}.${index}` }] : context.flow ?? [],
       layoutRole: el.type === "Stack" ? "flow" : "layer",
       parentConstraints: { width: num(el.props.width) !== undefined || el.props.width === "fill", height: num(el.props.height) !== undefined || el.props.height === "fill" },
@@ -566,6 +580,123 @@ function collect(
     if (merged) node.bounds = merged;
   }
   return node.bounds;
+}
+
+export interface MeasureVectorBoundsOptions {
+  /** Reference viewport width in px when measuring a standalone SVG fragment (default 1920). */
+  readonly width?: number;
+  /** Reference viewport height in px when measuring a standalone SVG fragment (default 1080). */
+  readonly height?: number;
+  /** Optional text measurer for `VectorText` / `VectorRun` elements. */
+  readonly measurer?: TextMeasurer;
+}
+
+const UNPAINTED_VECTOR_CONTAINERS = new Set([
+  "VectorDefs",
+  "VectorClip",
+  "VectorMask",
+  "defs",
+  "clipPath",
+  "mask",
+]);
+
+function collectClipLocalBounds(
+  el: MediaElement,
+  matrix: Matrix,
+  measurer?: TextMeasurer,
+): TreeBounds | undefined {
+  const localMatrix = multiply(matrix, transformMatrix(el.props.transform));
+  const invalidAttributes = nonFiniteVectorAttributes(el.props);
+  const path = invalidAttributes.length ? undefined : pathGeometry(el);
+  const local = path?.bounds ?? vectorShapeBounds(el) ?? opaqueVectorBounds(el);
+  const boxes: (TreeBounds | undefined)[] = [];
+  if (local) boxes.push(mapBounds(local, localMatrix));
+  for (const child of el.children) {
+    if (!isMediaElement(child)) continue;
+    boxes.push(collectClipLocalBounds(child, localMatrix, measurer));
+  }
+  return mergeBounds(boxes);
+}
+
+function collectVectorClipDefs(
+  el: MediaElement,
+  out: Map<string, TreeBounds>,
+  measurer?: TextMeasurer,
+): void {
+  if ((el.type === "VectorClip" || el.type === "clipPath") && typeof el.props.id === "string" && el.props.id) {
+    const childBoxes: (TreeBounds | undefined)[] = [];
+    for (const child of el.children) {
+      if (!isMediaElement(child)) continue;
+      childBoxes.push(collectClipLocalBounds(child, IDENTITY, measurer));
+    }
+    const merged = mergeBounds(childBoxes);
+    if (merged) out.set(el.props.id, merged);
+    return;
+  }
+  for (const child of el.children) {
+    if (isMediaElement(child)) collectVectorClipDefs(child, out, measurer);
+  }
+}
+
+/**
+ * Measure the composed axis-aligned bounding box of a typed `Vector` / `vector.*`
+ * element or array of children, honoring SVG transforms, `clipPath` intersections,
+ * `opacity: 0` / hidden subtrees, and excluding definition containers (`defs`, `clipPath`, `mask`).
+ */
+export function measureVectorBounds(
+  node: MediaChild,
+  options: MeasureVectorBoundsOptions = {},
+): TreeBounds | undefined {
+  const width = options.width ?? 1920;
+  const height = options.height ?? 1080;
+  const root: MediaNode =
+    isMediaElement(node) &&
+    (node.type === "Vector" || (PRIMITIVE_TYPES.has(node.type) && !node.type.startsWith("Vector")))
+      ? node
+      : ({
+          $$typeof: "@foxworth/superimg/element",
+          type: "Vector",
+          props: { width, height, viewBox: { x: 0, y: 0, width, height } },
+          children: Array.isArray(node) ? node : [node],
+        } as MediaNode);
+  const laid = layoutTree(root, {
+    width,
+    height,
+    ...(options.measurer ? { measurer: options.measurer } : {}),
+  });
+  const clipDefs = new Map<string, TreeBounds>();
+  if (isMediaElement(laid)) collectVectorClipDefs(laid, clipDefs, options.measurer);
+  const nodes: TreeNodeSemantics[] = [];
+  collect(laid, nodes, {
+    namespace: "html",
+    matrix: IDENTITY,
+    path: "0",
+    depth: 0,
+    canvasWidth: width,
+    includeStroke: true,
+    ...(options.measurer ? { measurer: options.measurer } : {}),
+    ...(clipDefs.size > 0 ? { clipDefs, applyVectorClip: true } : {}),
+  });
+  const boxes: TreeBounds[] = [];
+  for (const item of nodes) {
+    if (item.namespace !== "svg") continue;
+    if (item.tag === "Vector" || item.tag === "VectorGroup" || item.tag === "g" || item.tag === "VectorViewport") {
+      continue;
+    }
+    if (UNPAINTED_VECTOR_CONTAINERS.has(item.tag)) continue;
+    if (item.vectorCheck?.hidden || item.paint?.opacity === 0) continue;
+    const inUnpaintedAncestor = nodes.some(
+      (ancestor) =>
+        ancestor.path !== undefined &&
+        item.path?.startsWith(`${ancestor.path}.`) &&
+        (UNPAINTED_VECTOR_CONTAINERS.has(ancestor.tag) ||
+          ancestor.vectorCheck?.hidden ||
+          ancestor.paint?.opacity === 0),
+    );
+    if (inUnpaintedAncestor) continue;
+    if (item.bounds && item.bounds.width >= 0 && item.bounds.height >= 0) boxes.push(item.bounds);
+  }
+  return mergeBounds(boxes);
 }
 
 export function walkMediaTree(

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Bounce study</title>
+    <style>
+      body { margin: 0; background: #0b1020; color: #f8fafc; font: 1rem/1.5 system-ui, sans-serif; }
+      main { max-width: 640px; margin: auto; padding: 2rem 1rem; }
+      h1 { margin: 0; }
+      #player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid #556482; border-radius: .75rem; }
+      #controls { display: flex; flex-wrap: wrap; gap: .75rem; margin-top: 1rem; }
+      input, button { font: inherit; padding: .5rem .75rem; }
+      form { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; margin-bottom: 1rem; }
+      button:focus-visible, input:focus-visible { outline: 3px solid #f9c65d; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Bounce study</h1>
+      <p>Watch each bounce and rate how heavy the ball looks.</p>
+      <form id="start">
+        <label for="participant">Participant ID</label>
+        <input id="participant" required>
+        <button type="submit">Start study</button>
+      </form>
+      <div id="player" aria-label="Study display"></div>
+      <p id="status" role="status"></p>
+      <div id="controls" role="group" aria-labelledby="status"></div>
+    </main>
+    <script type="module" src="/main.ts"></script>
+  </body>
+</html>

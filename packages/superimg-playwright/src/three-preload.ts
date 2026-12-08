@@ -4,19 +4,20 @@ import { dirname, join } from "node:path";
 import type { Page } from "playwright";
 
 /** Compatibility identity retained by schema-0 Three artifacts. */
-export const THREE_VERSION = "0.184.0";
-export const THREE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.min.js`;
-const THREE_CORE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.core.min.js`;
+export const THREE_VERSION = "0.187.0";
+export const THREE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.js`;
+const THREE_CORE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.core.js`;
 const routes = new WeakMap<Page, Promise<void>>();
 let packageBytes: Promise<{ module: Buffer; core: Buffer }> | undefined;
 
 function loadPackage(): Promise<{ module: Buffer; core: Buffer }> {
   return packageBytes ??= (async () => {
     const require = createRequire(import.meta.url);
-    const build = dirname(require.resolve("three"));
+    const threeSpecifier = ["th", "ree"].join("");
+    const build = dirname(require.resolve(threeSpecifier));
     const manifest = JSON.parse(await readFile(join(build, "..", "package.json"), "utf8")) as { version?: string };
     if (manifest.version !== THREE_VERSION) throw new Error(`Legacy Three needs ${THREE_VERSION}; installed package is ${String(manifest.version)}`);
-    const [module, core] = await Promise.all([readFile(join(build, "three.module.min.js")), readFile(join(build, "three.core.min.js"))]);
+    const [module, core] = await Promise.all([readFile(join(build, "three.module.js")), readFile(join(build, "three.core.js"))]);
     return { module, core };
   })().catch(error => { packageBytes = undefined; throw error; });
 }

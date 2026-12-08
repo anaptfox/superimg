@@ -4,6 +4,13 @@
 //! surface. They all lower to the same `MediaDefinition` returned by `define()`.
 //! Delivery destinations and file paths are deliberately absent from this layer.
 
+import { createStateBinder } from "./frame-state.js";
+import {
+  normalizeInputSchema,
+  resolveInputDefaults,
+  type MediaInputSchema,
+  type MediaInputsSpec,
+} from "./inputs.js";
 import type { FontInput } from "./fonts.js";
 import type { JsonObject } from "./json.js";
 import type { RenderOutput } from "./media-node.js";
@@ -11,6 +18,9 @@ import type {
   Medium,
   Duration,
   RenderContext,
+  FrameState,
+  MediaFacts,
+  ReportFact,
   AssetMeta,
   AssetDeclaration,
   TemplateConfig,
@@ -41,7 +51,9 @@ export type DefaultMediaFormat<TKind extends DeterministicMediaKind> =
 
 /** Render context for a static HTML definition. */
 export interface ImageRenderContext<TData = JsonObject> {
+  report: ReportFact;
   std: ImageStdlib;
+  measureText?: import("./types.js").ContextTextMeasurer;
   width: number;
   height: number;
   aspectRatio: number;
@@ -51,11 +63,15 @@ export interface ImageRenderContext<TData = JsonObject> {
   data: TData;
   assets: Record<string, AssetMeta>;
   asset: (filename: string) => string;
+  /** Whether the host or viewer prefers reduced motion. */
+  readonly reducedMotion?: boolean;
 }
 
 /** Render context for a static SVG definition. */
 export interface SvgRenderContext<TData = JsonObject> {
+  report: ReportFact;
   std: SvgStdlib;
+  measureText?: import("./types.js").ContextTextMeasurer;
   width: number;
   height: number;
   aspectRatio: number;
@@ -66,11 +82,13 @@ export interface SvgRenderContext<TData = JsonObject> {
   data: TData;
   assets: Record<string, AssetMeta>;
   asset: (filename: string) => string;
+  /** Whether the host or viewer prefers reduced motion. */
+  readonly reducedMotion?: boolean;
 }
 
 /** Animated SVG remains available through the lower-level `define()` API. */
-export type SvgAnimatedRenderContext<TData = JsonObject> = Omit<
-  RenderContext<TData>,
+export type SvgAnimatedRenderContext<TData = JsonObject, S = undefined> = Omit<
+  RenderContext<TData, S>,
   "std"
 > & { std: SvgAnimatedStdlib };
 
@@ -87,6 +105,7 @@ type ReservedVariantField =
   | "fps"
   | "duration"
   | "temporal"
+  | "loop"
   | "format"
   | "codec"
   | "path"
@@ -106,6 +125,11 @@ export type MediaVariants<TData> = Readonly<
 >;
 
 interface DefinitionExtras<TData, TContext> {
+  facts?: () => MediaFacts;
+  /** Optional typed ViewModel inputs contract for live player/Studio binding and TS/Swift/Kotlin codegen. */
+  inputs?: MediaInputsSpec;
+  /** Optional deterministic interactive state machine (`defineStateMachine(...)`) evaluated by live web & native players. */
+  stateMachine?: unknown;
   editions?: MediaEditions<TData, TContext>;
   variants?: MediaVariants<TData>;
 }
@@ -201,6 +225,7 @@ export interface DefineSvgAnimatedInput<TData = JsonObject>
   medium: "svg";
   config: AnimatedConfig | ResolveAnimatedConfig;
   poster?: Duration;
+  loop?: boolean;
 }
 
 export interface DefineSvgStaticInput<TData = JsonObject>
@@ -215,6 +240,7 @@ export interface DefineHtmlAnimatedInput<TData = JsonObject>
   medium?: "html";
   config: AnimatedConfig | ResolveAnimatedConfig;
   poster?: Duration;
+  loop?: boolean;
 }
 
 export interface DefineHtmlStaticInput<TData = JsonObject>
@@ -230,7 +256,32 @@ export type DefineInput<TData = JsonObject> =
   | DefineHtmlAnimatedInput<TData>
   | DefineHtmlStaticInput<TData>;
 
+interface StatefulInput<S> {
+  state: FrameState<S>;
+  checkpointEvery?: number;
+}
+
+type StatefulDefineInput<TData, S, M extends Medium> = (
+  M extends "svg" ? { medium: "svg" } : { medium?: "html" }
+) & DefineShared<TData, M extends "svg"
+  ? SvgAnimatedRenderContext<TData, NoInfer<S>>
+  : RenderContext<TData, NoInfer<S>>
+> & StatefulInput<S> & {
+  config: AnimatedConfig | ResolveAnimatedConfig;
+  poster?: Duration;
+  loop?: boolean;
+};
+
+type AnyDefineInput<TData, S> = DefineInput<TData> | StatefulDefineInput<TData, S, Medium>;
+
 export type { TailwindConfig, AssetDeclaration };
+
+export function define<TData = JsonObject, S = unknown>(
+  input: StatefulDefineInput<TData, S, "svg">,
+): AnimatedTemplateModule<TData, "svg">;
+export function define<TData = JsonObject, S = unknown>(
+  input: StatefulDefineInput<TData, S, "html">,
+): AnimatedTemplateModule<TData, "html">;
 
 export function define<TData>(
   input: DefineSvgAnimatedInput<TData> & { resolve: ResolveFn<TData> },
@@ -250,27 +301,55 @@ export function define<TData>(
 export function define<TData>(
   input: DefineHtmlStaticInput<TData>,
 ): StaticTemplateModule<TData, "html">;
-export function define<TData>(input: DefineInput<TData>): MediaDefinition<TData>;
+export function define<TData, S>(input: AnyDefineInput<TData, S>): MediaDefinition<TData>;
 
-export function define(input: DefineInput): MediaDefinition {
+export function define(input: AnyDefineInput<JsonObject, unknown>): MediaDefinition {
   const medium: Medium = input.medium ?? "html";
-  const config = input.config;
+  const config = "loop" in input && input.loop !== undefined
+    ? { ...input.config, temporal: input.loop ? "loop" as const : "once" as const }
+    : input.config;
   const hasResolve = typeof input.resolve === "function";
   const animated =
     !!config &&
     typeof config.fps === "number" &&
     (config.duration != null || hasResolve);
+  let render = input.render as MediaDefinition["render"];
+  let editions = input.editions as MediaDefinition["editions"];
+  if ("state" in input) {
+    if (!animated) throw new TypeError("Frame state requires animated media");
+    const bind = createStateBinder(input.state, input.checkpointEvery);
+    type StatefulRender = (ctx: RenderContext<JsonObject, unknown>) => RenderOutput;
+    render = bind(input.render as StatefulRender);
+    if (input.editions) {
+      editions = Object.fromEntries(Object.entries(input.editions).map(([id, edition]) => [
+        id,
+        edition.render ? { ...edition, render: bind(edition.render as StatefulRender) } : edition,
+      ])) as MediaDefinition["editions"];
+    }
+  }
+  const normalizedInputs: MediaInputSchema | undefined =
+    input.inputs !== undefined ? normalizeInputSchema(input.inputs) : undefined;
+  const resolvedSample =
+    normalizedInputs !== undefined
+      ? ({
+          ...resolveInputDefaults(normalizedInputs),
+          ...(input.sample ?? {}),
+        } as JsonObject)
+      : input.sample;
   return {
     kind: "media",
     media: medium === "svg" ? "svg" : animated ? "video" : "image",
     fallbackFormat: medium === "svg" ? "svg" : animated ? "mp4" : "png",
     medium,
     animated,
-    render: input.render as MediaDefinition["render"],
+    render,
+    ...(input.facts !== undefined ? { facts: input.facts } : {}),
+    ...(normalizedInputs !== undefined ? { inputs: normalizedInputs } : {}),
+    ...(input.stateMachine !== undefined ? { stateMachine: input.stateMachine } : {}),
     ...(config !== undefined ? { config } : {}),
-    ...(input.sample !== undefined ? { sample: input.sample } : {}),
+    ...(resolvedSample !== undefined ? { sample: resolvedSample } : {}),
     ...(input.resolve !== undefined ? { resolve: input.resolve } : {}),
-    ...(input.editions !== undefined ? { editions: input.editions } : {}),
+    ...(editions !== undefined ? { editions } : {}),
     ...(input.variants !== undefined ? { variants: input.variants } : {}),
     ...("poster" in input && input.poster !== undefined ? { poster: input.poster } : {}),
   };
@@ -293,13 +372,20 @@ interface SharedRecipe<TData, TContext> extends DefinitionExtras<TData, TContext
   audio?: AudioValue;
 }
 
-export interface VideoInput<TData = JsonObject>
+interface VideoInputBase<TData = JsonObject>
   extends SharedRecipe<TData, RenderContext<TData>> {
-  duration: Duration;
   fps?: number;
   temporal?: TemporalMode;
   poster?: Duration;
+  loop?: boolean;
 }
+
+type VideoTiming<TData> = { duration: Duration } | { resolve: ResolveFn<TData>; duration?: Duration };
+
+export type VideoInput<TData = JsonObject> = VideoInputBase<TData> & VideoTiming<TData>;
+
+type StatefulVideoInput<TData, S> = Omit<VideoInputBase<TData>, "render" | "editions">
+  & SharedRecipe<TData, RenderContext<TData, NoInfer<S>>> & VideoTiming<TData> & StatefulInput<S>;
 
 export interface ImageInput<TData = JsonObject>
   extends SharedRecipe<TData, ImageRenderContext<TData>> {}
@@ -329,13 +415,15 @@ function recipeConfig(
 }
 
 /** Concise animated-media recipe. Defaults to 1920x1080 at 30 fps. */
-export function video<TData = JsonObject>(input: VideoInput<TData>): VideoDefinition<TData> {
-  const config = {
+export function video<TData = JsonObject, S = unknown>(input: StatefulVideoInput<TData, S>): VideoDefinition<TData>;
+export function video<TData = JsonObject>(input: VideoInput<TData>): VideoDefinition<TData>;
+export function video<TData>(input: VideoInput<TData> | StatefulVideoInput<TData, unknown>): VideoDefinition<TData> {
+  const config: AnimatedConfig | ResolveAnimatedConfig = {
     ...recipeConfig(input as SharedRecipe<unknown, unknown>, { width: 1920, height: 1080 }),
     fps: input.fps ?? 30,
-    duration: input.duration,
+    ...(input.duration !== undefined ? { duration: input.duration } : {}),
     temporal: input.temporal ?? "once",
-  } satisfies AnimatedConfig;
+  };
   return define({ ...input, medium: "html", config }) as VideoDefinition<TData>;
 }
 

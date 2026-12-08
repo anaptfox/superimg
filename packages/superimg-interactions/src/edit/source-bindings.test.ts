@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { extractEditBindings as extract, type ExtractEditBindingsOptions } from "./source-bindings.js";
 
-const IMPORTS = `import { Frame, Text, Image, Video, video, compose, time, sequence, together, choose } from '@foxworth/superimg';\n`;
+const IMPORTS = `import { Frame, Text, Image, Video, video, compose } from '@foxworth/superimg';
+import { time, sequence, together, choose } from '@foxworth/superimg/compose';\n`;
 function extractEditBindings(options: ExtractEditBindingsOptions) {
   return extract({ ...options, files: options.files.map((file) => ({ ...file, source: file.source.includes("import ") ? file.source : IMPORTS + file.source })) });
 }
@@ -14,7 +15,8 @@ const coordinates = {
 
 describe("extractEditBindings", () => {
   it("refuses overriding spreads and computed keys in legacy bindings", () => {
-    const source = `import { Frame, compose, time, sequence } from '@foxworth/superimg';
+    const source = `import { Frame, compose } from '@foxworth/superimg';
+import { time, sequence } from '@foxworth/superimg/compose';
       Frame({ id: 'box', x: 1, y: 2, ...later });
       compose([{ id: 'intro', template: t, duration: '3s', [key]: 4 }]);
       time(sequence([{ id: 'hold', content: t, hold: '1s', ...later }, { id: 'parent', content: sequence([{ id: 'child', content: t, hold: '1s' }]), ...later }]), opts);

@@ -870,13 +870,7 @@ export const shipPathsTemplate = define({
       : std.interpolate(e.content, [0.6, 1], [0, 0.9], "easeOutCubic");
 
     return Html({ width: "fill", height: "fill", html: `
-      <div style="${std.css({
-        width,
-        height,
-        position: "relative",
-        overflow: "hidden",
-        background: "#07070c",
-      })}">
+      <div style="width:${width}px;height:${height}px;position:relative;overflow:hidden;background:#07070c;">
         <div style="position:absolute;inset:0;background:
           radial-gradient(ellipse 55% 35% at 50% 8%, rgba(99,102,241,0.16), transparent 55%),
           radial-gradient(ellipse 30% 30% at 18% 70%, rgba(129,140,248,0.07), transparent 50%),

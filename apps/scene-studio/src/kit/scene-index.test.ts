@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import type { SceneNodeSnapshot, SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneNodeSnapshot, SceneSnapshot } from "@foxworth/superimg/interactive";
 import { SemanticTree } from "../components/SemanticTree";
 import { MeaningDrawer } from "../components/MeaningDrawer";
 import { indexScene, sceneMatches, visibleSceneIds } from "./scene-index";

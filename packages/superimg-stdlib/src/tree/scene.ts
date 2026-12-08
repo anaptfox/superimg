@@ -1,6 +1,9 @@
+import { scopeVectorRefs } from "./vector-ref.js";
 //! Pure authored scene resolution. No clock, DOM, host commands, or mutable rig instances.
 import type {
-  MediaSemantic,
+  AnchorLinkProps,
+  AnchorReference,
+  EntityHandoffProps,
   InstanceProps,
   SpatialSceneProps,
   VisualDefinition,
@@ -15,13 +18,36 @@ import type {
   ResolvedVisualInstance,
   ResolvedVisualPart,
   SceneNodeSnapshot,
-  SceneRuntimeInput,
   VisualAnchor,
 } from "../scene-types.js";
 import type { MediaChild, MediaElement, MediaNode } from "./node-types.js";
 import { isMediaElement } from "./h.js";
 import { h } from "./h.js";
 import { validateSubjectBinding } from "./subjects.js";
+import { cameraMatrix, resolveCamera } from "./scene-camera.js";
+import {
+  assertId,
+  mapChildren,
+  qualify,
+  resolveSceneTree,
+  semanticAttrs,
+  semanticNode,
+  type ResolveSceneOptions,
+} from "./resolve-scene-tree.js";
+export { resolveSceneTree, type ResolveSceneOptions } from "./resolve-scene-tree.js";
+
+export function Connect(props: AnchorLinkProps): MediaElement {
+  assertId(props.id);
+  return h("AnchorLink", props);
+}
+
+export const AnchorLink = Connect;
+
+export function EntityHandoff(props: EntityHandoffProps): MediaElement {
+  assertId(props.id);
+  assertId(props.entityId);
+  return h("AnchorLink", { ...props, mode: props.mode ?? "flight" });
+}
 
 export function visual<TData>(
   input: Omit<VisualDefinition<TData>, "kind">,
@@ -96,6 +122,21 @@ export function transformSceneBounds(
     height: Math.max(...ps.map((p) => p.y)) - y,
   };
 }
+function transformAnchor(matrix: SceneMatrix, anchor: VisualAnchor): VisualAnchor {
+  const angle = (anchor.angle ?? 0) * (Math.PI / 180);
+  return {
+    ...transformScenePoint(matrix, anchor),
+    angle: Math.atan2(
+      matrix.b * Math.cos(angle) + matrix.d * Math.sin(angle),
+      matrix.a * Math.cos(angle) + matrix.c * Math.sin(angle),
+    ) * (180 / Math.PI),
+    ...(anchor.bounds ? { bounds: transformSceneBounds(matrix, anchor.bounds) } : {}),
+    ...(anchor.baselineY !== undefined
+      ? { baselineY: transformScenePoint(matrix, { x: anchor.x, y: anchor.baselineY }).y }
+      : {}),
+  };
+}
+
 const translate = (x: number, y: number): SceneMatrix => ({
   ...IDENTITY_MATRIX,
   e: x,
@@ -104,8 +145,6 @@ const translate = (x: number, y: number): SceneMatrix => ({
 const matrixText = (m: SceneMatrix) =>
   `matrix(${m.a} ${m.b} ${m.c} ${m.d} ${m.e} ${m.f})`;
 const ascii = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
-const qualify = (scope: string, id: string) =>
-  `${scope}/${encodeURIComponent(id)}`;
 const DEFAULT_PROJECTION: SceneProjection = {
   x: [1, 0],
   y: [0, 1],
@@ -120,10 +159,6 @@ function positive(n: number, name: string): number {
   finite(n, name);
   if (n <= 0) throw new TypeError(`${name} must be positive`);
   return n;
-}
-function assertId(id: string): void {
-  if (typeof id !== "string" || !id || id.trim() !== id)
-    throw new TypeError("Scene identities must be nonempty trimmed strings");
 }
 function bounds(b: SceneBounds): SceneBounds {
   finite(b.x, "bounds.x");
@@ -179,7 +214,7 @@ function childrenFlat(children: readonly MediaChild[]): MediaElement[] {
     if (Array.isArray(c)) out.push(...childrenFlat(c));
     else if (isMediaElement(c)) out.push(c);
     else if (c !== null && c !== undefined && typeof c !== "boolean")
-      throw new TypeError("Scene children must be Instance nodes");
+      throw new TypeError("Scene children must be Instance or AnchorLink nodes");
   }
   return out;
 }
@@ -201,47 +236,11 @@ function childrenFlatLoose(cs: readonly MediaChild[]): MediaElement[] {
   return out;
 }
 
-function semanticNode(
-  id: string,
-  semantic: MediaSemantic = {},
-  parentId: string | null = null,
-): SceneNodeSnapshot {
-  const actions = [...new Set(semantic.actions ?? [])];
-  for (const a of actions)
-    if (!/^[A-Za-z0-9][A-Za-z0-9._:-]*$/.test(a))
-      throw new TypeError(`Invalid scene action ${a}`);
-  return {
-    id,
-    kind: semantic.kind ?? "instance",
-    role: semantic.role ?? null,
-    label: semantic.label ?? null,
-    state: semantic.state ?? null,
-    space: semantic.space ?? "world",
-    parentId,
-    childIds: [],
-    tags: [...(semantic.tags ?? [])],
-    actions,
-    visible: true,
-    opacity: 1,
-    transform: {},
-    animation: null,
-    properties: {},
-    metadata: { ...(semantic.metadata ?? {}) },
-  };
-}
-function semanticAttrs(node: SceneNodeSnapshot): Record<string, unknown> {
-  return {
-    "data-si-node": node.id,
-    ...(node.actions.length
-      ? { "data-si-actions": node.actions.join(" ") }
-      : {}),
-  };
-}
-
 /** Scope known SVG resource references; Html interiors remain explicitly opaque. */
 function namespaceArt(tree: MediaNode, scope: string): MediaNode {
   const ids = new Map<string, string>();
   const prefix = `si_${[...scope].map((c) => c.codePointAt(0)!.toString(16)).join("_")}_`;
+  tree = scopeVectorRefs(tree, prefix);
   const gather = (n: MediaNode) => {
     if (typeof n.props.id === "string")
       ids.set(n.props.id, prefix + n.props.id);
@@ -272,11 +271,14 @@ function namespaceArt(tree: MediaNode, scope: string): MediaNode {
     for (const [k, v] of Object.entries(props)) {
       if (k === "id" && typeof v === "string") props[k] = ids.get(v) ?? v;
       else if (
-        (k === "mask" || k === "clip" || k === "filter") &&
-        typeof v === "string"
+        typeof v === "string" &&
+        (k === "mask" || k === "clip" || k === "filter" ||
+          ((k === "fill" || k === "stroke") && v.includes("url(")))
       )
         props[k] = v.includes("url(") ? refs(v) : (ids.get(v) ?? v);
-      else if (k === "html" && typeof v === "string") props[k] = refs(v);
+      else if ((k === "html" || k === "style") && typeof v === "string") props[k] = refs(v);
+      else if (k === "style" && v && typeof v === "object" && !Array.isArray(v))
+        props[k] = Object.fromEntries(Object.entries(v).map(([key, value]) => [key, typeof value === "string" ? refs(value) : value]));
       else if (
         (k === "href" || k === "xlink:href") &&
         typeof v === "string" &&
@@ -296,27 +298,6 @@ function namespaceArt(tree: MediaNode, scope: string): MediaNode {
     return { ...n, props, children: mapChildren(n.children, walk) };
   };
   return walk(tree);
-}
-function mapChild(c: MediaChild, fn: (n: MediaNode) => MediaNode): MediaChild {
-  return Array.isArray(c) ? mapChildren(c, fn) : isMediaElement(c) ? fn(c) : c;
-}
-// Read array elements directly: serialization never delegates to caller methods or species.
-function mapChildren(
-  children: readonly MediaChild[],
-  fn: (n: MediaNode) => MediaNode,
-): readonly MediaChild[] {
-  let changed: MediaChild[] | undefined;
-  for (let index = 0; index < children.length; index++) {
-    const child = children[index],
-      next = mapChild(child, fn);
-    if (!changed && next !== child) {
-      changed = [];
-      for (let before = 0; before < index; before++)
-        changed.push(children[before]);
-    }
-    if (changed) changed.push(next);
-  }
-  return changed ?? children;
 }
 /** Vector parts paint natively; layout parts use an explicit SVG foreignObject. */
 function paintContent(content: MediaNode, b: SceneBounds): MediaNode {
@@ -347,45 +328,6 @@ function paintContent(content: MediaNode, b: SceneBounds): MediaNode {
   );
 }
 
-export interface ResolveSceneOptions {
-  readonly prefix?: string;
-  readonly runtime?: SceneRuntimeInput;
-  /** Observes each resolved paint occurrence in the same order as the authored scene. */
-  readonly onPaintPart?: (part: ResolvedVisualPart, content: MediaNode, bounds: SceneBounds, opacity: number) => void;
-}
-/** Resolve once into an ordinary tree and a packet describing that exact tree. */
-export function resolveSceneTree(
-  tree: MediaNode,
-  options: ResolveSceneOptions = {},
-): MediaNode {
-  if (tree.type === "Instance")
-    throw new TypeError("Instance must be placed inside Scene");
-  if (tree.type === "Scene") {
-    if (!tree.sceneResolver)
-      throw new TypeError("Use Scene() to create an authored spatial scene");
-    return tree.sceneResolver(options);
-  }
-  const children = mapChildren(tree.children, (n) =>
-    resolveSceneTree(n, options),
-  );
-  const sem = tree.props.semantic;
-  const props =
-    sem && typeof tree.props["data-si-node"] !== "string"
-      ? {
-          ...tree.props,
-          ...semanticAttrs(
-            semanticNode(
-              qualify(options.prefix ?? "media", sem.id ?? tree.props.id ?? ""),
-              sem,
-            ),
-          ),
-        }
-      : tree.props;
-  if (sem) assertId(sem.id ?? tree.props.id ?? "");
-  return props === tree.props && children === tree.children
-    ? tree
-    : { ...tree, props, children };
-}
 interface Draft {
   props: InstanceProps<unknown>;
   frame: VisualFrame;
@@ -419,10 +361,15 @@ function resolveSpatialScene(
         label: p.semantic?.label ?? p.id,
       }),
     ];
+  const links: (AnchorLinkProps | EntityHandoffProps)[] = [];
   for (const el of childrenFlat(tree.children)) {
+    if (el.type === "AnchorLink") {
+      links.push(el.props as unknown as AnchorLinkProps);
+      continue;
+    }
     if (el.type !== "Instance")
       throw new TypeError(
-        "Scene children must be Instance nodes; put screen layout beside Scene",
+        "Scene children must be Instance or AnchorLink nodes; put screen layout beside Scene",
       );
     const ip = el.props as unknown as InstanceProps<unknown>;
     assertId(ip.id);
@@ -449,6 +396,8 @@ function resolveSpatialScene(
       finite(a.x, "anchor.x");
       finite(a.y, "anchor.y");
       finite(a.angle ?? 0, "anchor.angle");
+      if (a.bounds) bounds(a.bounds);
+      if (a.baselineY !== undefined) finite(a.baselineY, "anchor.baselineY");
     }
     const node = semanticNode(
       id,
@@ -594,54 +543,42 @@ function resolveSpatialScene(
     else partsByDraft.set(part.draft, [part]);
   }
   const inputCamera = { ...p.camera, ...options.runtime?.camera };
-  let zoom = positive(inputCamera.zoom ?? 1, "camera.zoom"),
-    cx = finite(inputCamera.x ?? 0, "camera.x"),
-    cy = finite(inputCamera.y ?? 0, "camera.y");
-  if (inputCamera.follow)
-    throw new TypeError(
-      "Use an explicit camera position or fit target; follow has no implicit spatial clock",
-    );
+  const instance = (id: string) => entries.get(id) ?? qualifiedEntries.get(id);
+  const anchorRef = (ref: AnchorReference) => {
+    const draft = instance(ref.instance);
+    const anchor = draft?.frame.anchors && Object.hasOwn(draft.frame.anchors, ref.anchor)
+      ? draft.frame.anchors[ref.anchor]
+      : undefined;
+    return { draft, anchor };
+  };
+  const targetBounds = (target: string | AnchorReference, mode: "focus" | "fit"): SceneBounds | undefined => {
+    if (typeof target === "string") {
+      const d = instance(target);
+      if (d?.node.visible && d.node.space === "world") {
+        return d.frame.bounds
+          ? transformSceneBounds(d.matrix!, d.frame.bounds)
+          : union(partsByDraft.get(d)!.map((part) => part.bounds));
+      }
+      if (d) return undefined;
+      const split = target.lastIndexOf("/");
+      if (split < 1) return undefined;
+      target = { instance: target.slice(0, split), anchor: target.slice(split + 1) };
+    }
+    const { draft, anchor } = anchorRef(target);
+    if (!draft?.node.visible || draft.node.space !== "world" || !anchor) return undefined;
+    const box = mode === "fit" && anchor.bounds
+      ? anchor.bounds
+      : { x: anchor.x, y: anchor.y, width: 0, height: 0 };
+    return transformSceneBounds(draft.matrix!, box);
+  };
+  const resolved = resolveCamera(inputCamera, p, targetBounds);
+  const cm = cameraMatrix(resolved);
   const fit = inputCamera.fit;
-  const targets = fit
-    ? "targets" in fit
-      ? fit.targets
-      : [fit.target]
-    : undefined;
-  if (targets) {
-    if (!targets.length) throw new TypeError("Camera fit requires targets");
-    const wanted = targets.map((id) => {
-      const d = entries.get(id) ?? qualifiedEntries.get(id);
-      if (!d || d.node.space === "screen" || !d.node.visible)
-        throw new TypeError(`Camera fit target unavailable: ${id}`);
-      return d.frame.bounds
-        ? transformSceneBounds(d.matrix!, d.frame.bounds)
-        : union(partsByDraft.get(d)!.map((x) => x.bounds));
-    });
-    const b = union(wanted),
-      padding = finite(fit?.padding ?? 0, "fit.padding");
-    if (padding < 0 || p.width <= 2 * padding || p.height <= 2 * padding)
-      throw new TypeError("Camera fit padding leaves no viewport");
-    const rot = localMatrix({ rotate: inputCamera.rotation ?? 0 }),
-      rb = transformSceneBounds(rot, b);
-    zoom = Math.min(
-      (p.width - 2 * padding) / positive(rb.width, "fit.width"),
-      (p.height - 2 * padding) / positive(rb.height, "fit.height"),
-    );
-    cx = b.x + b.width / 2;
-    cy = b.y + b.height / 2;
-  }
-  const cm = targets
-    ? multiplySceneMatrices(
-        translate(p.width / 2, p.height / 2),
-        multiplySceneMatrices(
-          localMatrix({ scale: zoom, rotate: inputCamera.rotation ?? 0 }),
-          translate(-cx, -cy),
-        ),
-      )
-    : multiplySceneMatrices(
-        localMatrix({ scale: zoom, rotate: inputCamera.rotation ?? 0 }),
-        translate(-cx, -cy),
-      );
+  const targets = fit?.targets ?? (fit ? [fit.target] : undefined);
+  const framing = inputCamera.focus ? [inputCamera.focus.target] : targets;
+  const framedBounds = framing && union(framing.map(target =>
+    typeof target === "object" && "width" in target ? target : targetBounds(target, inputCamera.focus ? "focus" : "fit")!,
+  ));
   const instances: ResolvedVisualInstance[] = [];
   for (const d of entries.values()) {
     const mat =
@@ -659,14 +596,9 @@ function resolveSpatialScene(
               ),
             ),
         );
-    const anchors: Record<string, VisualAnchor> = {};
-    for (const [name, a] of Object.entries(d.frame.anchors ?? {})) {
-      const point = transformScenePoint(mat, a),
-        r = ((a.angle ?? 0) * Math.PI) / 180;
-      const dx = mat.a * Math.cos(r) + mat.c * Math.sin(r),
-        dy = mat.b * Math.cos(r) + mat.d * Math.sin(r);
-      anchors[name] = { ...point, angle: (Math.atan2(dy, dx) * 180) / Math.PI };
-    }
+    const anchors = Object.fromEntries(
+      Object.entries(d.frame.anchors ?? {}).map(([name, anchor]) => [name, transformAnchor(mat, anchor)]),
+    );
     const binding = validateSubjectBinding(d.props);
     instances.push({
       id: d.id,
@@ -769,6 +701,61 @@ function resolveSpatialScene(
       ),
     );
   }
+  const linkIds = new Set(entries.keys());
+  for (const link of links) {
+    if (linkIds.has(link.id)) throw new TypeError(`Duplicate scene identity ${link.id}`);
+    linkIds.add(link.id);
+    const from = anchorRef(link.from);
+    const to = anchorRef(link.to);
+    if (!from.draft || !from.anchor)
+      throw new TypeError(`AnchorLink ${link.id} source unavailable: ${link.from.instance}/${link.from.anchor}`);
+    if (!to.draft || !to.anchor)
+      throw new TypeError(`AnchorLink ${link.id} destination unavailable: ${link.to.instance}/${link.to.anchor}`);
+    const id = qualify(scope, link.id);
+    const visible = from.draft.node.visible && to.draft.node.visible;
+    const mode = link.mode ?? "arc";
+    if (mode !== "arc" && mode !== "flight") throw new TypeError(`Invalid AnchorLink mode: ${mode}`);
+    const entity = "entityId" in link ? link : undefined;
+    const node = semanticNode(id, {
+      kind: entity ? "entity-handoff" : "anchor-link",
+      space: "screen",
+      metadata: {
+        from: from.draft.id, fromAnchor: link.from.anchor,
+        to: to.draft.id, toAnchor: link.to.anchor, mode,
+        ...(entity ? { entityId: entity.entityId } : {}),
+      },
+    }, scope);
+    nodes.push({ ...node, visible });
+    if (!visible) continue;
+    const a = instancesById.get(from.draft.id)!.anchors[link.from.anchor]!;
+    const b = instancesById.get(to.draft.id)!.anchors[link.to.anchor]!;
+    const progress = Math.max(0, Math.min(1, finite(link.progress ?? 1, "AnchorLink progress")));
+    const bend = finite(link.curvature ?? 0.25, "AnchorLink curvature");
+    const strokeWidth = positive(link.strokeWidth ?? 2, "AnchorLink strokeWidth");
+    const color = link.color ?? "currentColor";
+    const control = { x: (a.x + b.x) / 2 - (b.y - a.y) * bend, y: (a.y + b.y) / 2 + (b.x - a.x) * bend };
+    const q = 1 - progress;
+    let shape: MediaNode;
+    if (mode === "flight") {
+      const x = q * q * a.x + 2 * q * progress * control.x + progress * progress * b.x;
+      const y = q * q * a.y + 2 * q * progress * control.y + progress * progress * b.y;
+      if (entity?.artwork) {
+        const artwork = resolveSceneTree(entity.artwork, { prefix: id });
+        if (artwork.type !== "VectorGroup")
+          throw new TypeError("EntityHandoff artwork must be a native VectorGroup");
+        shape = h("VectorGroup", { transform: matrixText(translate(x, y)) }, namespaceArt(artwork, id));
+      } else {
+        shape = h("circle", { cx: x, cy: y, r: strokeWidth * 2, fill: color });
+      }
+    } else {
+      shape = h("path", {
+        d: `M${a.x} ${a.y}Q${control.x} ${control.y} ${b.x} ${b.y}`,
+        fill: "none", stroke: color, "stroke-width": strokeWidth,
+        ...(progress < 1 ? { pathLength: 1, "stroke-dasharray": 1, "stroke-dashoffset": q } : {}),
+      });
+    }
+    paint.push(h("VectorGroup", { ...semanticAttrs(node), "pointer-events": "none" }, shape));
+  }
   // Explicit hit targets are painted last, while invisible nodes never intercept.
   for (const d of entries.values()) {
     const hit = d.props.semantic?.hit;
@@ -840,17 +827,18 @@ function resolveSpatialScene(
     nodes: updatedNodes,
     states: {},
     camera: {
-      x: cx,
-      y: cy,
-      zoom,
-      rotation: inputCamera.rotation ?? 0,
-      fit: targets
-        ? {
-            target: targets.join(","),
-            ...(fit?.padding !== undefined ? { padding: fit.padding } : {}),
-          }
-        : null,
+      x: framedBounds ? framedBounds.x + framedBounds.width / 2 : inputCamera.x ?? 0,
+      y: framedBounds ? framedBounds.y + framedBounds.height / 2 : inputCamera.y ?? 0,
+      zoom: resolved.zoom,
+      rotation: resolved.rotation,
+      fit: fit && targets?.every((target) => typeof target === "string")
+        ? { target: targets.join(","), ...(fit.padding !== undefined ? { padding: fit.padding } : {}) }
+        : fit ?? null,
       follow: null,
+      ...(inputCamera.focus !== undefined ? { focus: inputCamera.focus } : {}),
+      ...(inputCamera.clampTo ? { clampTo: inputCamera.clampTo } : {}),
+      ...(inputCamera.align ? { align: inputCamera.align } : {}),
+      ...(inputCamera.maxZoom !== undefined ? { maxZoom: inputCamera.maxZoom } : {}),
     },
     instances,
     parts,
@@ -958,23 +946,7 @@ export function placeSceneSnapshot(
         : {}),
       bounds: transformSceneBounds(placement, instance.bounds),
       anchors: Object.fromEntries(
-        Object.entries(instance.anchors).map(([name, anchor]) => {
-          const point = transformScenePoint(placement, anchor);
-          const r = ((anchor.angle ?? 0) * Math.PI) / 180;
-          return [
-            name,
-            {
-              ...point,
-              angle:
-                (Math.atan2(
-                  placement.b * Math.cos(r) + placement.d * Math.sin(r),
-                  placement.a * Math.cos(r) + placement.c * Math.sin(r),
-                ) *
-                  180) /
-                Math.PI,
-            },
-          ];
-        }),
+        Object.entries(instance.anchors).map(([name, anchor]) => [name, transformAnchor(placement, anchor)]),
       ),
     })),
     parts: snapshot.parts.map((part) => ({

@@ -63,6 +63,36 @@ function createSandboxedNativeRuntime() {
 }
 
 describe("cross-OS .superimg DisplayList conformance", () => {
+  it("samples ctx.time, ctx.state, and ctx.report in a fresh native artifact", () => {
+    const tmp = mkdtempSync(join(tmpdir(), "superimg-cross-os-state-"));
+    const outDir = join(tmp, "state.superimg");
+    try {
+      const source = join(import.meta.dirname, "fixtures", "native-state.media.ts");
+      const stdout = execFileSync(process.execPath,
+        [CLI_ENTRY, "compile", source, "--target", "native", "-o", outDir, "--json"],
+        { cwd: REPO_ROOT, encoding: "utf8" });
+      expect(JSON.parse(stdout)).toMatchObject({ ok: true, nativePortable: true });
+
+      const runtime = createSandboxedNativeRuntime();
+      const loaded = runtime.loadArtifact({
+        programCode: readFileSync(join(outDir, "program.mjs"), "utf8"),
+        media: JSON.parse(readFileSync(join(outDir, "media.json"), "utf8")),
+        job: JSON.parse(readFileSync(join(outDir, "job.json"), "utf8")),
+      });
+      try {
+        expect(runtime.sampleArtifact(loaded.id, { frame: 3 })).toMatchObject({
+          ops: expect.arrayContaining([
+            expect.objectContaining({ id: "sample", lines: [expect.objectContaining({ text: "3:6" })] }),
+          ]),
+        });
+      } finally {
+        runtime.disposeArtifact(loaded.id);
+      }
+    } finally {
+      rmSync(tmp, { recursive: true, force: true });
+    }
+  }, 30_000);
+
   it("compiles hello-world.media.ts with --target native and matches DisplayList v1 across Node V8 and Swift JavaScriptCore", () => {
     const tmp = mkdtempSync(join(tmpdir(), "superimg-cross-os-"));
     const outDir = join(tmp, "hello-world.superimg");

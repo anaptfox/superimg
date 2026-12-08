@@ -21,17 +21,19 @@ import type { SceneNodeId, SceneTransform, SceneAnimation, SceneNodeStatePatch, 
 export type { SceneNodeId, SceneTransform, SceneAnimation, SceneNodeStatePatch, SceneNodeDefinition, SceneFadeInOptions, ScenePulseOptions, SceneOperation, SceneCameraPatch, SceneCameraSnapshot, SceneStateDefinition, SceneStateInput, SceneNodeSnapshot, SceneSnapshot, SceneQuery, SceneSnapshotOptions, SceneRuntimeInput, SceneStyleRendererInput, SceneStyleRenderer, SceneNodeBinding, SceneCameraAuthoring, SceneAuthoring, SceneSemanticValue } from "@superimg/types";
 
 /** Ordered explainer journey owned by the interactive package. */
-export interface SceneGuide {
+export interface SceneGuide<TData = Record<string, unknown>> {
   readonly id: string;
-  readonly steps: readonly SceneGuideStep[];
+  readonly steps: readonly SceneGuideStep<TData>[];
 }
 
-export interface SceneGuideStep {
+export interface SceneGuideStep<TData = Record<string, unknown>> {
   readonly id: string;
   readonly label: string;
   readonly note?: string;
   readonly scene: SceneRuntimeInput;
-  readonly duration: string;
+  readonly duration: string | { readonly durationSeconds: number };
+  readonly data?: Partial<TData>;
+  readonly prompt?: string;
   readonly focusNodeId?: string;
 }
 
@@ -40,6 +42,8 @@ export interface GuideCheckpoint {
   readonly stepId: string;
   readonly label: string;
   readonly note?: string;
+  readonly prompt?: string;
+  readonly data?: unknown;
   readonly scene: SceneRuntimeInput;
   readonly focusNodeId?: string;
   readonly startFrame: number;
@@ -73,6 +77,8 @@ export interface MediaIRGuideStep {
 
 export interface SceneActionEvent {
   readonly action: string;
+  readonly trigger: "click" | "hover-enter" | "hover-leave" | "focus" | "blur" | "scrub";
+  readonly progress?: number;
   readonly nodeId: string;
   readonly frame: number;
   /** Identity of the accepted mounted render that declared this action. */
@@ -95,7 +101,7 @@ export interface InteractiveDefinition<TData = JsonObject> {
   readonly mediaCapabilities?: MediaCapabilities;
   /** Composition-owned live projection factory; the guide remains deterministic for offline export. */
   createCompositionRuntime(): InteractiveCompositionRuntime;
-  guide: SceneGuide;
+  guide: SceneGuide<TData>;
   /**
    * Authored canvas. Offline export + discovery use this size.
    * When omitted, hosts fall back to 1920×1080 (`INTERACTIVE_DEFAULT_SIZE`).
@@ -107,7 +113,7 @@ export interface InteractiveDefinition<TData = JsonObject> {
 }
 
 export interface DefineInteractiveInput<TData = JsonObject> {
-  guide: SceneGuide;
+  guide: SceneGuide<TData>;
   /**
    * Authored canvas for offline export and discovery inventory.
    * Defaults to 1920×1080 when omitted — do not assume the old video size.

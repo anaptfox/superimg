@@ -1,7 +1,10 @@
-import { defineConfig } from "tsdown";
+import { defineConfig, type UserConfig } from "tsdown";
 import { cliAlwaysBundle, cliNeverBundle } from "../../tooling/build-config/bundle-deps.ts";
-export default defineConfig({
-  platform: "node", format: ["esm"], dts: { resolve: true }, hash: false,
+const optionalSdk = /^@foxworth\/(?:boundary|sigil)(?:\/|$)/;
+const externals = [...cliNeverBundle, "node-av", "chokidar", /^@foxworth\/superimg(?:\/|$)/, /^@modelcontextprotocol\//];
+
+const main: UserConfig = {
+  platform: "node", format: ["esm"], dts: { resolve: true, entry: ["src/*.ts", "!src/plugins.ts", "!src/daemon.ts"] }, hash: false,
   outExtensions: () => ({ js: ".js", dts: ".d.ts" }),
   entry: {
     "index": "src/index.ts",
@@ -21,7 +24,12 @@ export default defineConfig({
     "thumbnail": "src/thumbnail.ts",
     "narration": "src/narration.ts",
     "transcription": "src/transcription.ts",
-    "media-preparation": "src/media-preparation.ts"
+    "media-preparation": "src/media-preparation.ts",
+    "plugins": "src/plugins.ts",
+    "config": "src/config.ts",
+    "daemon": "src/daemon.ts",
+    "export": "src/export.ts",
+    "takes": "src/takes.ts"
   },
   plugins: [{
     name: "superimg-shared-runtime-kernel",
@@ -32,6 +40,32 @@ export default defineConfig({
       },
     },
   }],
-  deps: { alwaysBundle: cliAlwaysBundle, neverBundle: [...cliNeverBundle, "node-av", /^@foxworth\/superimg(?:\/|$)/] },
+  deps: {
+    alwaysBundle: cliAlwaysBundle,
+    neverBundle: externals,
+    // Direct Node config accepts plugin descriptors. Carry their structural
+    // types so a plain Node application can check its config with no SDK installed.
+    dts: {
+      alwaysBundle: [...cliAlwaysBundle, optionalSdk],
+      neverBundle: [
+        ...externals.filter((rule) => typeof rule === "string" || !(rule.test("@foxworth/boundary") || rule.test("@foxworth/sigil"))),
+        /^zod(?:\/|$)/,
+      ],
+    },
+  },
   outputOptions: { chunkFileNames: "chunks/[name].js" },
-});
+};
+
+export default defineConfig([
+  main,
+  {
+    ...main,
+    name: "sdk-types",
+    entry: { daemon: "src/daemon.ts", plugins: "src/plugins.ts" },
+    outDir: "dist/sdk-types",
+    dts: { dtsOnly: true, resolve: true },
+    // Keep the peer SDK's nominal identities when these integrations exchange
+    // contracts, schema handles and registrations with the host application.
+    deps: { alwaysBundle: cliAlwaysBundle, neverBundle: externals },
+  },
+]);

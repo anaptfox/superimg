@@ -1,4 +1,12 @@
 import { createHash } from "node:crypto";
+import { resolve as resolvePath } from "node:path";
+import {
+  DEFAULT_CHECK_CACHE_RELATIVE_PATH,
+  hashSourceGraphDetailed,
+  loadCheckDiskCache,
+  saveCheckDiskCache,
+  type SourceGraphHashEntry,
+} from "@superimg/node";
 import {
   probeDirectorPhases,
   resolveRuntimeTemplateInfo,
@@ -31,7 +39,10 @@ import type {
 import {
   MEDIA_INTERACTION_IDS,
   MediaInteractionError,
+  type MediaProjectCheckBatchEntryResult,
+  type MediaProjectCheckBatchItemResult,
   type MediaSourceCheckInteractionInput,
+  type MediaSourceCheckTimingsMs,
   type MediaSourceInspectInteractionInput,
   type MediaExportInteractionInput,
   type MediaInteractionHandlers,
@@ -151,6 +162,48 @@ export function createNodeMediaInteractionMount<Context>(
   const narration = createNodeNarrationService(options.narration);
   const execution = (context: Context): NodeMediaExecutionOptions =>
     options.executionOptions?.(context) ?? {};
+  // Session-scoped compiled module cache keyed by templatePath + OXC graphHash.
+  const compiledCache = new Map<string, { graphHash: string; compiled: CompiledNodeMediaSource }>();
+
+  async function compileCached(
+    source: ResolvedMediaSource,
+    opts: Readonly<{
+      preparedSource?: CompiledNodeMediaSource;
+      signal?: AbortSignal;
+      graph?: SourceGraphHashEntry;
+    }>,
+  ): Promise<{ compiled: CompiledNodeMediaSource; graphHash?: string; hashMs: number; compileMs: number }> {
+    if (opts.preparedSource !== undefined) {
+      return { compiled: opts.preparedSource, hashMs: 0, compileMs: 0 };
+    }
+    const hashStart = performance.now();
+    let graph = opts.graph;
+    if (graph === undefined) {
+      try {
+        const map = await hashSourceGraphDetailed(projectRoot, [source.relativePath]);
+        graph = map.get(source.relativePath);
+      } catch { /* A graph that could not be computed is compiled without caching. */ }
+    }
+    const graphHash = graph?.cacheable === false ? undefined : graph?.graphHash;
+    const hashMs = Math.round((performance.now() - hashStart) * 100) / 100;
+    if (graphHash !== undefined) {
+      const hit = compiledCache.get(source.templatePath);
+      if (hit && hit.graphHash === graphHash) {
+        return { compiled: hit.compiled, graphHash, hashMs, compileMs: 0 };
+      }
+    }
+    const compileStart = performance.now();
+    const compiled = await compileNodeMediaSource(projectRoot, source, {
+      ...(opts.signal === undefined ? {} : { signal: opts.signal }),
+      ...(sourceAnalysis === undefined ? {} : { sourceAnalysis }),
+      ...(options.authoringFacades === undefined ? {} : { authoringFacades: options.authoringFacades }),
+    });
+    const compileMs = Math.round((performance.now() - compileStart) * 100) / 100;
+    if (graphHash !== undefined) {
+      compiledCache.set(source.templatePath, { graphHash, compiled });
+    }
+    return { compiled, ...(graphHash === undefined ? {} : { graphHash }), hashMs, compileMs };
+  }
 
   async function narrationEffect<T>(work: () => Promise<T>): Promise<T> {
     try { return await work(); }
@@ -193,37 +246,283 @@ export function createNodeMediaInteractionMount<Context>(
       }));
       return { ...result, target: { ...input.target } };
     },
-    discover() {
-      return discoverProject(projectRoot, sourceAnalysis);
+    async discover() {
+      const { loadProjectConfig } = await import("@superimg/node/config");
+      const loaded = await loadProjectConfig(projectRoot);
+      const discoverOpts = {
+        ...(loaded.config.mediaDir ? { mediaDir: loaded.config.mediaDir } : {}),
+        ...(loaded.config.ignore ? { ignore: loaded.config.ignore } : {}),
+      };
+      return discoverProject(projectRoot, sourceAnalysis, discoverOpts);
+    },
+    async checkBatch({ input, context }) {
+      const batchStart = performance.now();
+      const interaction = execution(context);
+      const signal = boundedSignal(interaction);
+      throwIfAborted(signal);
+
+      const defaultRenderedLayout = input.renderedLayout === true;
+      const defaultCraft = input.craft === true;
+      const concurrency = Math.max(
+        1,
+        Math.min(
+          32,
+          input.concurrency ?? (defaultRenderedLayout ? 4 : 8),
+        ),
+      );
+
+      // Compute all source graph hashes up front in one fast OXC pass.
+      const hashStart = performance.now();
+      const uniqueSources = [...new Set(input.sources.map((item) => item.source))];
+      const graphOptions = input.cacheSalt === undefined ? {} : { salt: input.cacheSalt };
+      // One unresolvable source must not disable graph hashing for the rest.
+      const graphHashes = await hashSourceGraphDetailed(projectRoot, uniqueSources, graphOptions).catch(async () => {
+        const merged = new Map<string, SourceGraphHashEntry>();
+        for (const requested of uniqueSources) {
+          const one = await hashSourceGraphDetailed(projectRoot, [requested], graphOptions).catch(() => undefined);
+          const entry = one?.get(requested);
+          if (entry) merged.set(requested, entry);
+        }
+        return merged;
+      });
+      const hashMs = Math.round((performance.now() - hashStart) * 100) / 100;
+
+      const cachePath = input.cache === true
+        ? resolvePath(projectRoot, DEFAULT_CHECK_CACHE_RELATIVE_PATH)
+        : typeof input.cache === "string"
+          ? resolvePath(projectRoot, input.cache)
+          : undefined;
+      const diskCache = cachePath ? loadCheckDiskCache<MediaProjectCheckBatchItemResult>(cachePath) : undefined;
+      let cacheDirty = false;
+
+      const results = new Array<MediaProjectCheckBatchItemResult>(input.sources.length);
+      let nextIndex = 0;
+
+      const runWorker = async (): Promise<void> => {
+        while (true) {
+          throwIfAborted(signal);
+          const idx = nextIndex++;
+          if (idx >= input.sources.length) return;
+          const item = input.sources[idx]!;
+          const itemStart = performance.now();
+          const snapshotDigest = item.snapshot?.snapshotDigest;
+          const identity = {
+            index: idx,
+            requested: item.source,
+            ...(snapshotDigest === undefined ? {} : { snapshotDigest }),
+          };
+          let source: ReturnType<typeof resolveMediaSource>;
+          try {
+            source = resolveMediaSource(projectRoot, item.source);
+          } catch (error) {
+            results[idx] = batchItemFailure(identity, item.source, item.source, error, itemStart);
+            continue;
+          }
+          const renderedLayout = item.renderedLayout ?? defaultRenderedLayout;
+          const craft = item.craft ?? defaultCraft;
+          const at = item.at ?? "auto";
+          const graph = graphHashes.get(item.source);
+          const graphHash = graph?.cacheable === false ? undefined : graph?.graphHash;
+          const cacheKey = graphHash
+            ? JSON.stringify([
+                source.relativePath,
+                renderedLayout,
+                craft,
+                at,
+                item.variantId ?? null,
+                item.editionId ?? null,
+                item.entryId ?? null,
+                item.entryIds ?? null,
+                snapshotDigest ?? null,
+                item.data === undefined
+                  ? null
+                  : createHash("sha256").update(canonicalJson(item.data)).digest("hex"),
+                input.cacheSalt ?? null,
+              ])
+            : undefined;
+
+          if (diskCache && cacheKey && graphHash) {
+            const cachedEntry = diskCache.entries[cacheKey];
+            if (cachedEntry && cachedEntry.graphHash === graphHash) {
+              results[idx] = Object.freeze({
+                ...cachedEntry.result,
+                ...identity,
+                cached: true,
+                timingsMs: { hash: 0, total: Math.round((performance.now() - itemStart) * 100) / 100 },
+              });
+              continue;
+            }
+          }
+
+          try {
+
+          const { compiled, compileMs } = await compileCached(source, {
+            ...(signal === undefined ? {} : { signal }),
+            ...(graph === undefined ? {} : { graph }),
+          });
+          const prepared = await prepareNodeMediaAnalysis(projectRoot, source, {
+            preparedSource: compiled,
+            ...(item.snapshot === undefined ? {} : { snapshot: item.snapshot }),
+            ...(signal === undefined ? {} : { signal }),
+            ...(sourceAnalysis === undefined ? {} : { sourceAnalysis }),
+            ...(options.authoringFacades === undefined ? {} : { authoringFacades: options.authoringFacades }),
+          });
+
+          const checkStart = performance.now();
+          const entryTargets = item.entryIds && item.entryIds.length > 0
+            ? item.entryIds
+            : [item.entryId];
+          const allFindings: RuntimeFinding[] = [];
+          const coverages: NonNullable<CheckReport["coverage"]>[] = [];
+          const entries: MediaProjectCheckBatchEntryResult[] = [];
+          let ok = true;
+          let programDigest: string | null = null;
+
+          for (const entryId of entryTargets) {
+            const report = mergeSourceCheckFindings(
+              await check(
+                options.runtime,
+                prepared.value,
+                checkOptions(
+                  {
+                    source: item.source,
+                    ...(item.data === undefined ? {} : { data: item.data }),
+                    ...(entryId === undefined ? {} : { entryId }),
+                    ...(item.variantId === undefined ? {} : { variantId: item.variantId }),
+                    ...(item.editionId === undefined ? {} : { editionId: item.editionId }),
+                    ...(item.snapshot === undefined ? {} : { snapshot: item.snapshot }),
+                    at,
+                    renderedLayout,
+                    craft,
+                  },
+                  signal,
+                ),
+              ),
+              prepared.compiled.sourceText,
+              prepared.value,
+            );
+            ok = ok && report.ok;
+            programDigest ??= report.programDigest;
+            allFindings.push(...report.findings);
+            if (report.coverage) coverages.push(report.coverage);
+            if (entryId !== undefined) {
+              entries.push(Object.freeze({
+                entryId,
+                ok: report.ok,
+                programDigest: report.programDigest,
+                findings: report.findings,
+                ...(report.coverage ? { coverage: report.coverage } : {}),
+              }));
+            }
+          }
+
+          const checkElapsedMs = Math.round((performance.now() - checkStart) * 100) / 100;
+          const totalMs = Math.round((performance.now() - itemStart) * 100) / 100;
+          const timingsMs: MediaSourceCheckTimingsMs = {
+            compile: compileMs,
+            ...(renderedLayout ? { browserLayout: checkElapsedMs } : { staticCheck: checkElapsedMs }),
+            total: totalMs,
+          };
+          const mergedCoverage = coverages.length === 1
+            ? coverages[0]
+            : coverages.length > 1
+              ? {
+                  samples: coverages.flatMap((c) => [...c.samples]),
+                  checks: coverages.flatMap((c) => [...c.checks]),
+                  geometry: coverages.reduce(
+                    (sum, c) => ({
+                      sourceEstimatedNodes: sum.sourceEstimatedNodes + c.geometry.sourceEstimatedNodes,
+                      fontMeasuredNodes: sum.fontMeasuredNodes + c.geometry.fontMeasuredNodes,
+                      browserMeasuredNodes: sum.browserMeasuredNodes + c.geometry.browserMeasuredNodes,
+                      opaqueRegions: sum.opaqueRegions + c.geometry.opaqueRegions,
+                      browserOpaqueRegions: sum.browserOpaqueRegions + (c.geometry.browserOpaqueRegions ?? 0),
+                    }),
+                    { sourceEstimatedNodes: 0, fontMeasuredNodes: 0, browserMeasuredNodes: 0, opaqueRegions: 0, browserOpaqueRegions: 0 },
+                  ),
+                  unsupported: [...new Set(coverages.flatMap((c) => [...c.unsupported]))],
+                  ...(coverages.some((c) => c.approximateFonts?.length)
+                    ? { approximateFonts: [...new Set(coverages.flatMap((c) => c.approximateFonts ?? []))] }
+                    : {}),
+                  ...(coverages.some((c) => (c.unverifiedTextPaintNodes ?? 0) > 0)
+                    ? { unverifiedTextPaintNodes: coverages.reduce((sum, c) => sum + (c.unverifiedTextPaintNodes ?? 0), 0) }
+                    : {}),
+                  visual: "unreviewed" as const,
+                }
+              : undefined;
+
+          // Environment failures (no Chromium, crashed layout) describe this machine, not the source.
+          const cacheable = graphHash !== undefined
+            && !allFindings.some((finding) => ENVIRONMENT_FINDING_CODES.has(finding.code));
+          const itemResult: MediaProjectCheckBatchItemResult = Object.freeze({
+            ...identity,
+            sourceId: source.sourceId,
+            relativePath: source.relativePath,
+            ok,
+            programDigest,
+            programHash: programHash(prepared.compiled),
+            ...(graphHash === undefined ? {} : { graphHash }),
+            cached: false,
+            cacheable,
+            findings: allFindings,
+            ...(mergedCoverage === undefined ? {} : { coverage: mergedCoverage }),
+            ...(entries.length === 0 ? {} : { entries: Object.freeze(entries) }),
+            timingsMs,
+          });
+          results[idx] = itemResult;
+
+          if (diskCache && cacheKey && graphHash && cacheable) {
+            diskCache.entries[cacheKey] = { graphHash, result: itemResult };
+            cacheDirty = true;
+          }
+          } catch (error) {
+            if (signal?.aborted) throw error;
+            results[idx] = batchItemFailure(identity, source.sourceId, source.relativePath, error, itemStart);
+          }
+        }
+      };
+
+      const workerCount = Math.min(concurrency, Math.max(1, input.sources.length));
+      await Promise.all(Array.from({ length: workerCount }, () => runWorker()));
+      if (diskCache && cachePath && cacheDirty) {
+        saveCheckDiskCache(cachePath, diskCache);
+      }
+
+      return Object.freeze({
+        schemaVersion: 0,
+        kind: "media-project-check-batch",
+        ok: results.every((r) => r.ok),
+        results,
+        timingsMs: {
+          hash: hashMs,
+          total: Math.round((performance.now() - batchStart) * 100) / 100,
+        },
+      });
     },
     async describe({ input, context }) {
       const interaction = execution(context);
       throwIfAborted(interaction.signal);
       const source = resolveMediaSource(projectRoot, input.source);
-      const loaded = await compileNodeMediaSource(
-        projectRoot,
-        source,
-        {
-          ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
-          ...(interaction.signal === undefined ? {} : { signal: interaction.signal }),
-          ...(sourceAnalysis === undefined
-            ? {}
-            : { sourceAnalysis }),
-          ...(options.authoringFacades === undefined
-            ? {}
-            : { authoringFacades: options.authoringFacades }),
-        },
-      );
+      const { compiled: loaded } = await compileCached(source, {
+        ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
+        ...(interaction.signal === undefined ? {} : { signal: interaction.signal }),
+      });
       throwIfAborted(interaction.signal);
       return describeSource(source, loaded);
     },
     async check({ input, context }) {
+      const totalStart = performance.now();
       const interaction = execution(context);
       const signal = boundedSignal(interaction);
       throwIfAborted(signal);
       const source = resolveMediaSource(projectRoot, input.source);
+      const { compiled, hashMs, compileMs } = interaction.preparedValue !== undefined
+        ? { compiled: interaction.preparedValue, hashMs: 0, compileMs: 0 }
+        : await compileCached(source, {
+            ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
+            ...(signal === undefined ? {} : { signal }),
+          });
       const prepared = await prepareNodeMediaAnalysis(projectRoot, source, {
-        ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
+        preparedSource: compiled,
         ...(interaction.preparedValue === undefined ? {} : { loaded: interaction.preparedValue }),
         ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
         ...(signal === undefined ? {} : { signal }),
@@ -234,11 +533,14 @@ export function createNodeMediaInteractionMount<Context>(
           ? {}
           : { authoringFacades: options.authoringFacades }),
       });
+      const checkStart = performance.now();
       const report = mergeSourceCheckFindings(
         await check(options.runtime, prepared.value, checkOptions(input, signal), interaction.preparedReport),
         prepared.compiled.sourceText,
         prepared.value,
       );
+      const checkElapsedMs = Math.round((performance.now() - checkStart) * 100) / 100;
+      const totalMs = Math.round((performance.now() - totalStart) * 100) / 100;
       return Object.freeze({
         schemaVersion: 0,
         kind: "media-source-check",
@@ -246,6 +548,12 @@ export function createNodeMediaInteractionMount<Context>(
         relativePath: source.relativePath,
         programHash: programHash(prepared.compiled),
         report,
+        timingsMs: {
+          hash: hashMs,
+          compile: compileMs,
+          ...(input.renderedLayout === true ? { browserLayout: checkElapsedMs } : { staticCheck: checkElapsedMs }),
+          total: totalMs,
+        },
       });
     },
     async inspect({ input, context }) {
@@ -253,8 +561,14 @@ export function createNodeMediaInteractionMount<Context>(
       const signal = boundedSignal(interaction);
       throwIfAborted(signal);
       const source = resolveMediaSource(projectRoot, input.source);
+      const { compiled } = interaction.preparedValue !== undefined
+        ? { compiled: interaction.preparedValue }
+        : await compileCached(source, {
+            ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
+            ...(signal === undefined ? {} : { signal }),
+          });
       const prepared = await prepareNodeMediaAnalysis(projectRoot, source, {
-        ...(interaction.preparedSource === undefined ? {} : { preparedSource: interaction.preparedSource }),
+        preparedSource: compiled,
         ...(interaction.preparedValue === undefined ? {} : { loaded: interaction.preparedValue }),
         ...(input.snapshot === undefined ? {} : { snapshot: input.snapshot }),
         ...(signal === undefined ? {} : { signal }),
@@ -427,19 +741,52 @@ export function createNodeMediaInteractionMount<Context>(
   });
 }
 
+/** Key-order-independent JSON so `{a,b}` and `{b,a}` share one cache entry. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  const record = value as Record<string, unknown>;
+  return `{${Object.keys(record).sort().filter((key) => record[key] !== undefined).map((key) => `${JSON.stringify(key)}:${canonicalJson(record[key])}`).join(",")}}`;
+}
+
+const ENVIRONMENT_FINDING_CODES: ReadonlySet<string> = new Set(["BROWSER_NOT_INSTALLED", "RENDERED_LAYOUT_FAILED"]);
+
+function batchItemFailure(
+  identity: Readonly<{ index: number; requested: string; snapshotDigest?: string }>,
+  sourceId: string,
+  relativePath: string,
+  cause: unknown,
+  itemStart: number,
+): MediaProjectCheckBatchItemResult {
+  return Object.freeze({
+    ...identity,
+    sourceId,
+    relativePath,
+    ok: false,
+    programDigest: null,
+    cached: false,
+    cacheable: false,
+    findings: [],
+    error: Object.freeze({
+      code: errorCode(cause) ?? "SOURCE_CHECK_FAILED",
+      message: cause instanceof Error ? cause.message : String(cause),
+    }),
+    timingsMs: { total: Math.round((performance.now() - itemStart) * 100) / 100 },
+  });
+}
+
 function discoverProject(
   projectRoot: string,
   sourceAnalysis?: MediaSourceAnalysisOptions,
+  options?: import("./discovery.js").DiscoverMediaOptions,
 ): MediaProjectDiscovery {
   return Object.freeze({
     schemaVersion: 0,
     kind: "media-project-discovery",
-    sources: discoverMediaSources(projectRoot).map((source) => {
+    sources: discoverMediaSources(projectRoot, options).map((source) => {
       const descriptor = analyzeMediaSource(
         readMediaSource({
           templatePath: source.entrypoint,
-          relativePath: source.relativePath,
-          sourceId: source.name,
         }),
         source.entrypoint,
         sourceAnalysis,

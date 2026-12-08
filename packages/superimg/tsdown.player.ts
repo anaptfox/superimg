@@ -12,7 +12,6 @@ export default defineConfig({
   clean: true,
   entry: {
     player: "src/index.player.ts",
-    "player/dom": "src/index.player-dom.ts",
   },
   define: sharedDefine,
   deps: platformDeps,

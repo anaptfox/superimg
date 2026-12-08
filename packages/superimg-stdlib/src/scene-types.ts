@@ -57,6 +57,7 @@ export interface SceneNodeDefinition {
    * no arbitrary template scripts. Serialized as `data-si-actions`.
    */
   actions?: readonly string[];
+  hit?: SceneHitRegion;
   initial?: SceneNodeStatePatch;
   metadata?: JsonObject;
 }
@@ -94,22 +95,19 @@ export type SceneOperation =
       readonly value: SceneNodeStatePatch;
     };
 
-export interface SceneCameraPatch {
-  x?: number;
-  y?: number;
-  zoom?: number;
-  rotation?: number;
-  fit?: { target: SceneNodeId; padding?: number } | null;
-  follow?: { target: SceneNodeId } | null;
-}
+export type SceneCameraPatch = Camera;
 
 export interface SceneCameraSnapshot {
   readonly x: number;
   readonly y: number;
   readonly zoom: number;
   readonly rotation: number;
-  readonly fit: Readonly<{ target: SceneNodeId; padding?: number }> | null;
+  readonly fit: CameraFit | null;
   readonly follow: Readonly<{ target: SceneNodeId }> | null;
+  readonly focus?: Camera["focus"];
+  readonly clampTo?: SceneBounds;
+  readonly align?: CameraAlignment;
+  readonly maxZoom?: number;
 }
 
 export interface SceneStateDefinition {
@@ -139,6 +137,8 @@ export interface SceneNodeSnapshot {
   readonly tags: readonly string[];
   /** Declared host actions (empty when none). */
   readonly actions: readonly string[];
+  readonly hit?: SceneHitRegion;
+  readonly origin?: MediaOriginRef;
   readonly visible: boolean;
   readonly opacity: number;
   readonly transform: Readonly<SceneTransform>;
@@ -221,8 +221,10 @@ export interface SceneCameraAuthoring {
   pan(x: number, y: number): SceneCameraAuthoring;
   zoom(value: number): SceneCameraAuthoring;
   rotate(value: number): SceneCameraAuthoring;
+  focus(target: CameraTarget, options?: { zoom?: number }): SceneCameraAuthoring;
+  clearFocus(): SceneCameraAuthoring;
   fit(
-    target: SceneNodeId,
+    target: CameraTarget,
     options?: { padding?: number },
   ): SceneCameraAuthoring;
   follow(target: SceneNodeId): SceneCameraAuthoring;
@@ -299,6 +301,9 @@ export interface SceneMatrix {
 }
 export interface VisualAnchor extends ScenePoint {
   readonly angle?: number;
+  readonly bounds?: SceneBounds;
+  /** Local baseline ordinate, projected at the anchor's local x coordinate. */
+  readonly baselineY?: number;
 }
 export interface VisualPart {
   readonly id: string;
@@ -348,16 +353,63 @@ export interface SceneProjection {
   readonly z: readonly [number, number];
   readonly depth?: readonly [number, number, number];
 }
-export interface SpatialCamera {
-  readonly x?: number;
-  readonly y?: number;
-  readonly zoom?: number;
-  readonly rotation?: number;
-  readonly fit?: {
-    readonly targets: readonly string[];
-    readonly padding?: number;
-  };
+export interface AnchorReference {
+  readonly instance: string;
+  readonly anchor: string;
 }
+
+export type CameraTarget = SceneNodeId | AnchorReference | SceneBounds;
+
+export type CameraFit =
+  | { readonly target: CameraTarget; readonly targets?: never; padding?: number }
+  | { readonly targets: readonly CameraTarget[]; readonly target?: never; padding?: number };
+
+export interface CameraAlignment extends ScenePoint {
+  readonly unit?: "fraction" | "px";
+}
+
+export interface Camera {
+  x?: number;
+  y?: number;
+  zoom?: number;
+  rotation?: number;
+  focus?: { readonly target: CameraTarget; readonly zoom?: number } | null;
+  fit?: CameraFit | null;
+  follow?: { readonly target: SceneNodeId } | null;
+  /** World bounds governing the viewport offset. */
+  clampTo?: SceneBounds;
+  /** Viewport alignment. Defaults to a fractional position at its center. */
+  align?: CameraAlignment;
+  maxZoom?: number;
+}
+
+export type SpatialCamera = Camera;
+
+export interface ResolvedCamera {
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+  readonly rotation: number;
+}
+
+export interface AnchorLinkProps {
+  readonly id: string;
+  readonly from: AnchorReference;
+  readonly to: AnchorReference;
+  readonly mode?: "arc" | "flight";
+  readonly progress?: number;
+  readonly color?: string;
+  readonly strokeWidth?: number;
+  /** Signed bend as a fraction of the distance between endpoints. */
+  readonly curvature?: number;
+}
+
+export interface EntityHandoffProps extends AnchorLinkProps {
+  readonly entityId: string;
+  /** Optional native vector artwork whose origin travels between the anchors. */
+  readonly artwork?: MediaNode;
+}
+
 export interface SpatialSceneProps {
   readonly semantic?: Omit<MediaSemantic, "id">;
   readonly id: string;
@@ -370,12 +422,21 @@ export interface SpatialSceneProps {
 export type SceneHitRegion =
   | ({ readonly kind: "rect" } & SceneBounds)
   | ({ readonly kind: "circle"; readonly radius: number } & ScenePoint);
+export interface MediaOriginRef {
+  readonly file: string;
+  readonly line?: number;
+  readonly column?: number;
+  readonly path?: string;
+  readonly blockId?: string;
+}
+
 export interface MediaSemantic extends Omit<
   SceneNodeDefinition,
   "id" | "initial"
 > {
   readonly id?: string;
   readonly hit?: SceneHitRegion;
+  readonly origin?: MediaOriginRef;
 }
 export interface ResolvedVisualPart {
   readonly id: string;

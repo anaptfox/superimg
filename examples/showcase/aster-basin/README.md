@@ -73,8 +73,8 @@ portable Inter bytes from the shared material resources.
 ```sh
 env npm_config_manage_package_manager_versions=false pnpm exec vitest run examples/showcase/aster-basin/model.test.ts
 just cli check examples/showcase/aster-basin/aster-basin.media.ts --craft --json
-just cli inspect examples/showcase/aster-basin/aster-basin.media.ts --review --review-clips --json
-just cli inspect examples/showcase/aster-basin/aster-basin.media.ts --at 23.894s --png
+just cli inspect report examples/showcase/aster-basin/aster-basin.media.ts --review --review-clips --json
+just cli inspect still examples/showcase/aster-basin/aster-basin.media.ts --at 23.894s
 just cli export examples/showcase/aster-basin/aster-basin.media.ts --for 3840x2160.mp4
 ```
 

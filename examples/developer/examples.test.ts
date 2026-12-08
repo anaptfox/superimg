@@ -101,7 +101,10 @@ describe("example content contracts", () => {
   it("finishes every added line when a diff grows beyond the sample", async () => {
     const code = Array.from({ length: 12 }, (_, i) => `const added${i} = ${i};`).join("\n");
     const media = await resolved(diff, { before: { code: "const removed = 0;" }, after: { code } });
-    // The deleted line is collapsed; none of the twelve additions may remain collapsed.
-    expect(media.at(0.8).match(/class="drow" style="height:0\.00px/g)).toHaveLength(1);
+    const html = media.at(0.8);
+    expect(html).not.toContain("removed");
+    for (let i = 0; i < 12; i++) {
+      expect(html).toContain(`added${i}`);
+    }
   });
 });

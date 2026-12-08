@@ -1,4 +1,5 @@
-import { image, arrange, Frame, Fill, Text } from "@foxworth/superimg";
+import { image, Frame, Fill, Text } from "@foxworth/superimg";
+import { arrange } from "@foxworth/superimg/arrange";
 
 const PAPER = "#E7E1D4";
 const INK = "#1C1E22";

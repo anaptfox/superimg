@@ -1,10 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
-import { together, time, image, visual, Vector, vector, Scene, Instance } from "@foxworth/superimg";
+import { image, Vector, vector } from "@foxworth/superimg";
+import { together, time } from "@foxworth/superimg/compose";
+import { visual, Scene, Instance } from "@foxworth/superimg/scene";
 import { createDomPlayer } from "@foxworth/superimg/player";
-import { present, type ProgramActionEvent } from "@foxworth/superimg/player/program";
+import { type ProgramActionEvent } from "@foxworth/superimg/player";
+import { present } from "@foxworth/superimg/compose";
 import { resolveMediaIR } from "@superimg/core/ir";
-import type { SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneSnapshot } from "@foxworth/superimg/interactive";
 import live from "./scene-process-live.media";
 
 const size = { width: 1280, height: 360 };

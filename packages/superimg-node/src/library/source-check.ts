@@ -1,9 +1,19 @@
-import { dirname } from "node:path";
+import { dirname, resolve } from "node:path";
 import { critiqueTemplate, renderTemplateFrame } from "@superimg/core/testing";
 import { scanSourceFootguns, stageBackground, analyzeTechnicalSequence, mergeTechnicalFindings, mergeTechnicalScopes, technicalRuntimeFindings, type TechnicalFrame } from "@superimg/core/validation";
-import { check as runtimeCheck, render as runtimeRender, prepareRuntimeReport, type PreparedRuntimeReport } from "@superimg/core/runtime";
+import { check as runtimeCheck, createRuntime, render as runtimeRender, prepareRuntimeReport, type PreparedRuntimeReport } from "@superimg/core/runtime";
 import { lintMediaIR } from "@superimg/core/ir";
 import type { CheckReport as RuntimeCheckReport, ExportableMedia, JsonObject, Runtime, RuntimeFinding, RuntimeTechnicalCoverage } from "@superimg/types";
+import type { SuperImgProjectConfig } from "../config/index.js";
+import { createNodeRuntimeAdapter } from "../runtime/adapter.js";
+import {
+  evaluateAudioLoudness,
+  measureEncodedAudioLoudness,
+  type AudioLoudnessFinding,
+  type AudioLoudnessMetrics,
+} from "../runtime/audio-loudness.js";
+import { firstDeclaredLocalAudioPath } from "./assets.js";
+import { loadCascadingConfig } from "./config-loader.js";
 import { scrapeHtmlSemantics } from "./html-semantics.js";
 import { parseAtList, resolveAtSample, type AtSample } from "./review-clock.js";
 import { createPreparedStdlibForTemplate, parseDuration, textMeasurerForDeclarations, walkMediaTree } from "@superimg/core";
@@ -13,7 +23,8 @@ import { checkLoopSeam, checkLoopSeamVisual, meanPixelDelta, renderLoopBoundary,
 import { scanPlateAssetIssues, type SemanticTreeNode } from "./tree-check.js";
 import { findProjectRoot } from "./find-project-root.js";
 import { applyDestinationTarget } from "./for-target.js";
-import type { LoadedNodeMediaValue } from "./source.js";
+import { analyzeColdReadFrame, type ColdReadMetrics } from "./qa-strip.js";
+import { loadNodeMediaValue, type LoadedNodeMediaValue } from "./source.js";
 const profileStage = async <T>(_stage: string, work: () => Promise<T>): Promise<T> => work();
 export const CHECK_SCHEMA_VERSION = 0 as const;
 
@@ -119,6 +130,14 @@ export interface CheckReport {
   };
   /** Canonical value-runtime report; CLI fields above are presentation detail. */
   runtime: RuntimeCheckReport;
+  /** Optional Frame 0 cold-read luminance/contrast analysis when `coldRead: true`. */
+  coldRead?: ColdReadMetrics;
+  /** Optional native BS.1770-4 audio loudness metrics & findings when `includeAudioLoudness: true`. */
+  audioLoudness?: {
+    readonly file: string;
+    readonly metrics: AudioLoudnessMetrics;
+    readonly findings: readonly AudioLoudnessFinding[];
+  };
 }
 
 export interface CheckRuntimeContext {
@@ -713,29 +732,154 @@ async function readRuntimeBytes(
 }
 
 
-/** Check one already-loaded source; selection and data are explicit and providers are not run. */
-export async function checkNodeSource(input: Readonly<{
-  runtime: Runtime;
-  loaded: LoadedNodeMediaValue;
-  data?: Record<string, unknown>;
-  entryId?: string;
-  variantId?: string;
-  editionId?: string;
-  samples?: readonly AtSample[];
-  renderedLayout?: boolean;
-  craft?: boolean;
-  craftStrict?: boolean;
-  signal?: AbortSignal;
-  projectRoot?: string;
-}>) {
-  const at = input.samples?.map(sample => sample.kind === "frame" ? `${sample.frame}f` : sample.kind === "progress" ? String(sample.progress) : `${sample.seconds}s`).join(",");
-  return checkPreparedSource(input.loaded.source.templatePath, {
-    ...(at === undefined ? {} : { at }),
-    ...(input.entryId === undefined ? {} : { selectedEntry: input.entryId }),
-    ...(input.variantId === undefined ? {} : { variant: input.variantId }),
-    ...(input.editionId === undefined ? {} : { edition: input.editionId }),
-    ...(input.renderedLayout === undefined ? {} : { renderedLayout: input.renderedLayout }),
-    ...(input.craft === undefined ? {} : { craft: input.craft }),
-    ...(input.craftStrict === undefined ? {} : { craftStrict: input.craftStrict }),
-  }, { runtime: input.runtime, loaded: input.loaded, ...(input.data === undefined ? {} : { dataOverride: input.data }), ...(input.projectRoot === undefined ? {} : { projectRoot: input.projectRoot }), ...(input.signal === undefined ? {} : { signal: input.signal }) });
+export interface CheckNodeSourceInput {
+  /** Optional warm Runtime; when omitted (with `source`), one is created and disposed automatically. */
+  readonly runtime?: Runtime;
+  /** Already-loaded media value (mutually optional with `source`). */
+  readonly loaded?: LoadedNodeMediaValue;
+  /** Route ID, slug, or file path to compile & check when `loaded` is not supplied. */
+  readonly source?: string;
+  /** Project root (required when using `source` without `loaded`). */
+  readonly projectRoot?: string;
+  /** In-memory project config (skips reading `superimg.config.*` from disk). */
+  readonly projectConfig?: SuperImgProjectConfig;
+  /** Destination ID or `WIDTHxHEIGHT`. */
+  readonly for?: string;
+  readonly data?: Record<string, unknown>;
+  readonly entryId?: string;
+  readonly variantId?: string;
+  readonly editionId?: string;
+  readonly samples?: readonly AtSample[];
+  readonly renderedLayout?: boolean;
+  readonly craft?: boolean;
+  readonly craftStrict?: boolean;
+  /** Rasterize Frame 0 and evaluate 180px greyscale cold-read readability. */
+  readonly coldRead?: boolean;
+  /** Run native BS.1770-4 loudness verification on `audioFile` or the first declared local audio clip. */
+  readonly includeAudioLoudness?: boolean;
+  /** Explicit audio or rendered movie file to measure when `includeAudioLoudness` is enabled. */
+  readonly audioFile?: string;
+  readonly signal?: AbortSignal;
+}
+
+/** Check one media source (already-loaded or loaded in-process with optional in-memory `projectConfig`, `coldRead`, and `includeAudioLoudness`). */
+export async function checkNodeSource(input: CheckNodeSourceInput): Promise<CheckReport> {
+  const ownRuntime = input.runtime === undefined;
+  const runtime = input.runtime ?? createRuntime(createNodeRuntimeAdapter());
+  try {
+    let loaded = input.loaded;
+    const projectRoot = input.projectRoot ?? (loaded ? findProjectRoot(dirname(loaded.source.templatePath)) : undefined);
+    if (!loaded) {
+      if (!input.source) throw new TypeError("checkNodeSource() requires either `loaded` or `source`");
+      const root = projectRoot ?? findProjectRoot(dirname(resolve(input.source)));
+      loaded = await loadNodeMediaValue(root, input.source, {
+        ...(input.projectConfig !== undefined ? { projectConfig: input.projectConfig } : {}),
+        ...(input.signal ? { signal: input.signal } : {}),
+      });
+    }
+    const at = input.samples?.map(sample => sample.kind === "frame" ? `${sample.frame}f` : sample.kind === "progress" ? String(sample.progress) : `${sample.seconds}s`).join(",");
+    const report = await checkPreparedSource(
+      loaded.source.templatePath,
+      {
+        ...(at === undefined ? {} : { at }),
+        ...(input.for === undefined ? {} : { for: input.for }),
+        ...(input.entryId === undefined ? {} : { selectedEntry: input.entryId }),
+        ...(input.variantId === undefined ? {} : { variant: input.variantId }),
+        ...(input.editionId === undefined ? {} : { edition: input.editionId }),
+        ...(input.renderedLayout === undefined ? {} : { renderedLayout: input.renderedLayout }),
+        ...(input.craft === undefined ? {} : { craft: input.craft }),
+        ...(input.craftStrict === undefined ? {} : { craftStrict: input.craftStrict }),
+      },
+      {
+        runtime,
+        loaded,
+        ...(input.data === undefined ? {} : { dataOverride: input.data }),
+        ...(projectRoot === undefined ? {} : { projectRoot }),
+        ...(input.signal === undefined ? {} : { signal: input.signal }),
+      },
+    );
+
+    const extraIssues: CheckIssue[] = [];
+    let coldRead: ColdReadMetrics | undefined;
+    if (input.coldRead && loaded.value.kind !== "interactive") {
+      try {
+        const target = applyDestinationTarget(loaded, input.for, input.editionId);
+        const entryId = input.entryId ?? loaded.snapshot?.entries[0]?.id;
+        const rendered = await runtimeRender(runtime, target.loaded.value as ExportableMedia, {
+          providers: "skip",
+          as: "png",
+          at: "0f",
+          ...(entryId ? { entryId } : {}),
+          ...(input.variantId ? { variantId: input.variantId } : {}),
+          ...(target.edition ? { editionId: target.edition } : {}),
+          ...(input.data ? { data: input.data as JsonObject } : {}),
+          ...(input.signal ? { signal: input.signal } : {}),
+        });
+        coldRead = await analyzeColdReadFrame(await rendered.bytes(), 0);
+        for (const f of coldRead.findings) {
+          extraIssues.push({
+            severity: f.severity,
+            code: f.code,
+            message: f.message,
+            frame: 0,
+            progress: 0,
+            suggestion: f.suggestion,
+            details: { ...f.details },
+          });
+        }
+      } catch (error) {
+        input.signal?.throwIfAborted();
+        extraIssues.push({ severity: "warning", code: "COLD_READ_UNAVAILABLE", message: `Could not capture the cold-read frame: ${String(error)}` });
+      }
+    }
+
+    let audioLoudness: CheckReport["audioLoudness"];
+    if (input.includeAudioLoudness) {
+      const targetFile = input.audioFile
+        ? resolve(input.audioFile)
+        : firstDeclaredLocalAudioPath(loaded.compiled.media?.config?.audio, loaded.source.templatePath);
+      if (targetFile) {
+        try {
+          const metrics = await measureEncodedAudioLoudness(targetFile, input.signal);
+          if (metrics) {
+            const cascading = projectRoot
+              ? await loadCascadingConfig(loaded.source.templatePath, projectRoot)
+              : {};
+            const targets = cascading.audioTargets ?? input.projectConfig?.defaults?.audio;
+            const findings = evaluateAudioLoudness(metrics, {
+              ...(targets ?? {}),
+              ...(report.config.duration > 0 ? { expectedDurationSeconds: report.config.duration } : {}),
+            });
+            audioLoudness = { file: targetFile, metrics, findings };
+            for (const f of findings) {
+              extraIssues.push({
+                severity: f.severity,
+                code: f.code,
+                message: f.message,
+                suggestion: f.suggestion,
+                details: { ...f.details },
+              });
+            }
+          }
+        } catch (error) {
+          input.signal?.throwIfAborted();
+          extraIssues.push({ severity: "warning", code: "AUDIO_LOUDNESS_UNAVAILABLE", message: `Could not measure ${targetFile}: ${String(error)}` });
+        }
+      }
+    }
+
+    if (extraIssues.length === 0 && !coldRead && !audioLoudness) {
+      return report;
+    }
+    const mergedIssues = [...report.issues, ...extraIssues];
+    return {
+      ...report,
+      ok: report.ok && !extraIssues.some((i) => i.severity === "error"),
+      issues: mergedIssues,
+      ...(coldRead ? { coldRead } : {}),
+      ...(audioLoudness ? { audioLoudness } : {}),
+    };
+  } finally {
+    if (ownRuntime) await runtime.dispose();
+  }
 }

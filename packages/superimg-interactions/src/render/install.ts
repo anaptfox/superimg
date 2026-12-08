@@ -1,7 +1,7 @@
 import {
   declaredInteractionError,
   installInteractions,
-  type InstallInteractionsOptions,
+  type ControlRequestContributions,
   type InstallationId,
   type InstalledInteractions,
   type NativeInteractionBinding,
@@ -16,10 +16,7 @@ import { RENDER_DECLARED_ERROR_SCHEMAS, RENDER_INTERACTION_SPECS } from "./schem
 export type InstallRenderInteractionsOptions<Context> = Readonly<{
   installationId: InstallationId;
   realizationIds: RealizationIds;
-  requests?: InstallInteractionsOptions<
-    typeof RENDER_INTERACTION_DEFINITIONS,
-    Context
-  >["requests"];
+  requests?: ControlRequestContributions<typeof RENDER_INTERACTION_DEFINITIONS, Context>;
 }>;
 
 function isDeclaredRenderCode(

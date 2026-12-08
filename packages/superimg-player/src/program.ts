@@ -8,6 +8,31 @@ import type { LoadOptions, LoadResult, PlayerInput } from "./player-types.js";
 import { loadErrorResult, supersededLoadResult } from "./player-load.js";
 import { createPartProjector } from "./program-projector.js";
 
+export type ProgramTransitionPreset =
+  | "none"
+  | "fade"
+  | "blurCrossfade"
+  | "wipe"
+  | "directional"
+  | "materialize";
+
+export interface ProgramTransitionOptions {
+  readonly preset: ProgramTransitionPreset;
+  readonly durationMs?: number;
+  /** Collapse spatial/blur transitions under `prefers-reduced-motion: reduce` (default true). */
+  readonly respectReducedMotion?: boolean;
+}
+
+/** Declarative part-boundary transition presets for `present(player, program, { transitions })`. */
+export const programTransitions = Object.freeze({
+  none: (): ProgramTransitionOptions => ({ preset: "none", durationMs: 0 }),
+  fade: (durationMs = 260): ProgramTransitionOptions => ({ preset: "fade", durationMs }),
+  blurCrossfade: (durationMs = 320): ProgramTransitionOptions => ({ preset: "blurCrossfade", durationMs }),
+  wipe: (durationMs = 300): ProgramTransitionOptions => ({ preset: "wipe", durationMs }),
+  directional: (durationMs = 320): ProgramTransitionOptions => ({ preset: "directional", durationMs }),
+  materialize: (durationMs = 340): ProgramTransitionOptions => ({ preset: "materialize", durationMs }),
+});
+
 export interface ProgramPresentationOptions {
   readonly mode: "manual" | "timeline";
   readonly size: CanvasSize;
@@ -17,6 +42,8 @@ export interface ProgramPresentationOptions {
   /** Keep host asset/font/source bindings when selecting another route. */
   readonly loadOptions?: LoadOptions;
   readonly inspection?: boolean;
+  /** Declarative part-boundary transition played on manual navigation with direction-aware reversal. */
+  readonly transitions?: ProgramTransitionOptions;
   readonly prepare?: (media: PlayerInput, context: ProgramPrepareContext) => ProgramPreparedMedia | Promise<ProgramPreparedMedia>;
 }
 
@@ -55,6 +82,8 @@ export interface ProgramSnapshot {
 export interface ProgramActionEvent {
   readonly path: string;
   readonly action: string;
+  readonly trigger?: "click" | "hover-enter" | "hover-leave" | "focus" | "blur" | "scrub";
+  readonly progress?: number;
   readonly nodeId: string;
   readonly frame: number;
   /** Identity of the mounted render that declared this action. */
@@ -91,7 +120,7 @@ export interface ProgramSession {
 
 export type ProgramPlayer = Pick<DomPlayer, "load" | "update" | "seek" | "getState"> &
   Partial<Pick<DomPlayer, "getPresentation" | "getCompositionSchedule" | "cancelPendingLoad">> &
-  ({ readonly container: HTMLElement } | { readonly hostElement: HTMLElement });
+  ({ readonly container: HTMLElement } | { readonly hostElement?: HTMLElement });
 
 /**
  * Present one retained Program with a host-controlled clock. Manual mode
@@ -179,7 +208,12 @@ export function present(
       interactiveRuntimes.set(path, runtime);
       const binding = { semanticPath, ...(sceneId !== undefined ? { sceneId } : {}), generation, schedule };
       interactiveBindings.set(path, binding);
-      const host = "container" in player ? player.container : player.hostElement;
+      const host = "container" in player && player.container
+        ? player.container
+        : "hostElement" in player
+          ? player.hostElement
+          : undefined;
+      if (!host) continue;
       actionDisposers.push(runtime.attachActions(host, () => player.getPresentation?.().accepted?.frame ?? player.getState().currentFrame, (event) => {
         if (disposed || interactiveBindings.get(path) !== binding) return;
         const shown = player.getPresentation?.();
@@ -191,6 +225,8 @@ export function present(
         if (!node || !visibleActionNode(snapshot, node) || !node.actions.includes(event.action)) return;
         const qualified: ProgramActionEvent = Object.freeze({
           path, action: event.action, nodeId: event.nodeId, frame: accepted.frame,
+          ...(event.trigger !== undefined ? { trigger: event.trigger } : {}),
+          ...(event.progress !== undefined ? { progress: event.progress } : {}),
           presentation: Object.freeze({ generation: shown.generation, revision: accepted.revision, frame: accepted.frame, sceneId: snapshot.sceneId }),
         });
         for (const listener of actionListeners) listener(qualified);
@@ -255,6 +291,8 @@ export function present(
     const normalized = Math.max(0, Math.min(parts.length - 1, index));
     const part = parts[normalized]!;
     if (options.mode === "manual") {
+      const prevIndex = currentIndex;
+      const direction: 1 | -1 = prevIndex >= 0 && normalized < prevIndex ? -1 : 1;
       player.cancelPendingLoad?.();
       const result = await projector!.go(part.id);
       if (disposed || token !== request) return supersededLoadResult();
@@ -265,6 +303,14 @@ export function present(
         const selected = projector!.parts.find((candidate) => candidate.id === part.id);
         bindInteractive(manualInteractiveEntries(selected), player.getCompositionSchedule?.() ?? selected?.media.composition?.schedule);
         await applyManualScopedData(part.id);
+        if (prevIndex >= 0 && prevIndex !== normalized && options.transitions && options.transitions.preset !== "none") {
+          const host = "container" in player && player.container
+            ? player.container
+            : "hostElement" in player
+              ? player.hostElement
+              : undefined;
+          if (host) playPartTransition(host, options.transitions, direction);
+        }
       }
       return result;
     }
@@ -560,4 +606,69 @@ function mergeLoadOptions(base: LoadOptions | undefined, extra: LoadOptions | un
     ...(base.data || extra.data ? { data: { ...base.data, ...extra.data } } : {}),
     ...(base.assets || extra.assets ? { assets: { ...base.assets, ...extra.assets } } : {}),
   };
+}
+
+function prefersReducedMotion(): boolean {
+  return (
+    typeof window !== "undefined" &&
+    typeof window.matchMedia === "function" &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches
+  );
+}
+
+function playPartTransition(
+  host: HTMLElement | null | undefined,
+  transition: ProgramTransitionOptions,
+  direction: 1 | -1,
+): void {
+  if (!host || typeof host.animate !== "function") return;
+  const duration = Math.max(0, transition.durationMs ?? 300);
+  if (duration === 0 || transition.preset === "none") return;
+
+  const reduced = (transition.respectReducedMotion ?? true) && prefersReducedMotion();
+  const preset: ProgramTransitionPreset = reduced ? "fade" : transition.preset;
+  const effectiveDuration = reduced ? Math.min(duration, 160) : duration;
+
+  let keyframes: Keyframe[];
+  switch (preset) {
+    case "fade":
+      keyframes = [{ opacity: 0.25 }, { opacity: 1 }];
+      break;
+    case "blurCrossfade":
+      keyframes = [
+        { opacity: 0.35, filter: "blur(8px)", transform: `scale(${direction > 0 ? 1.015 : 0.985})` },
+        { opacity: 1, filter: "blur(0px)", transform: "scale(1)" },
+      ];
+      break;
+    case "wipe":
+      keyframes = [
+        { clipPath: direction > 0 ? "inset(0 0 0 100%)" : "inset(0 100% 0 0)" },
+        { clipPath: "inset(0 0 0 0)" },
+      ];
+      break;
+    case "directional":
+      keyframes = [
+        { opacity: 0.3, transform: `translate3d(${direction * 36}px, 0, 0)` },
+        { opacity: 1, transform: "translate3d(0, 0, 0)" },
+      ];
+      break;
+    case "materialize":
+      keyframes = [
+        { opacity: 0.2, transform: `translate3d(0, ${direction * 14}px, 0) scale(0.98)` },
+        { opacity: 1, transform: "translate3d(0, 0, 0) scale(1)" },
+      ];
+      break;
+    default:
+      return;
+  }
+
+  try {
+    host.animate(keyframes, {
+      duration: effectiveDuration,
+      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      fill: "none",
+    });
+  } catch {
+    // Gracefully skip if host environment rejects Web Animations keyframes.
+  }
 }

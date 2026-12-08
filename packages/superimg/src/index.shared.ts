@@ -9,6 +9,11 @@ export { isMediaElement } from "@superimg/types";
 export type {
   // Core render context
   RenderContext,
+  FrameTime,
+  FactValue,
+  MediaFacts,
+  ReportFact,
+  FrameState,
   CssViewport,
 
   // Mode types
@@ -76,11 +81,26 @@ export type {
   VideoAssetMeta,
   AudioAssetMeta,
   BackgroundValue,
+  // Audio & Resolve contracts
   AudioValue,
   AudioClip,
   AudioTimeline,
+  AudioMixOptions,
+  AudioRole,
+  AudioSource,
+  ResolvedAudioClip,
+  ResolvedAudioMix,
   ResolvedAudioTimeline,
   BackgroundOptions,
+  ResolveFn,
+  ResolveInput,
+  ResolveResult,
+  ResolveCue,
+  ResolveCueFinding,
+  ResolveBreakdown,
+  ResolveShotBreakdown,
+  ResolveMarker,
+  ResolvePhaseConfig,
 
   // Result types
   LoadResult,
@@ -139,8 +159,13 @@ export type {
   MediaStyleObject,
   MediaMotionValue,
   MediaStyleValue,
+  MediaBlendMode,
   MediaProps,
   MediaAttributes,
+  MediaOriginRef,
+  OutlinePart,
+  OutlineExtractionOptions,
+  SuperImgCapabilities,
   RenderOutput,
 
   FontSource,
@@ -163,20 +188,44 @@ export {
   collection,
   listCollectionEntries,
   googleFont,
+  MEDIA_INPUTS_KIND,
+  input,
+  defineInputs,
+  isMediaInputsDefinition,
+  normalizeInputSchema,
+  resolveInputDefaults,
+  resolveInputValues,
+  validateInputValues,
+  defineLayout,
+  isFolderLayout,
+  isFolderLayoutEntry,
 } from "@superimg/types";
-export { sequence, together, choose, time, rebaseCompositionSources, replaceOccurrence, diffCompositionSchedules } from "@superimg/core/composition";
+export type {
+  FolderLayout,
+  FolderLayoutSpec,
+  FolderLayoutEntry,
+  FolderLayoutContext,
+  FolderLayoutRouteContext,
+  ProjectSafeArea,
+  ProjectAudioTargets,
+  NumberInputField,
+  BooleanInputField,
+  StringInputField,
+  EnumInputField,
+  ColorInputField,
+  TriggerInputField,
+  InputFieldDescriptor,
+  MediaInputSchema,
+  InferInputField,
+  InferInputs,
+  InputValidationIssue,
+  InputValidationResult,
+  MediaInputsDefinition,
+  MediaInputsSpec,
+} from "@superimg/types";
 export { source } from "./source.js";
 export type { SourceInput, SourceFit, SourceImageOptions, SourceVideoOptions } from "./source.js";
-export type { CompositionScheduleDiff, ScheduleRangeChange } from "@superimg/core/composition";
 export { layoutTimeline } from "@superimg/stdlib/layout-timeline";
-export { arrange, ArrangeError } from "@superimg/stdlib/arrange";
-export type {
-  AlignedIntervalsSpec,
-  ArrangeFailure,
-  EvidenceKind,
-  PointWithContextSpec,
-  RegisteredComparisonSpec,
-} from "@superimg/stdlib/arrange";
 
 // Error classes
 export {

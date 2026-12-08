@@ -43,6 +43,23 @@ export type {
 export type AnyTemplateModule<TData = JsonObject> = TemplateModule<TData>;
 
 export {
+  MEDIA_LAYOUT_SYMBOL,
+  MEDIA_LAYOUT_ENTRY_SYMBOL,
+  defineLayout,
+  isFolderLayout,
+  isFolderLayoutEntry,
+} from "./layout.js";
+export type {
+  ProjectSafeArea,
+  ProjectAudioTargets,
+  FolderLayoutRouteContext,
+  FolderLayoutContext,
+  FolderLayoutSpec,
+  FolderLayoutEntry,
+  FolderLayout,
+} from "./layout.js";
+
+export {
   MEDIA_ELEMENT,
   isMediaElement,
   isRenderOutput,
@@ -53,6 +70,7 @@ export type {
   MediaStyleObject,
   MediaMotionValue,
   MediaStyleValue,
+  MediaBlendMode,
   MediaProps,
   MediaAttributes,
   MediaChild,
@@ -68,6 +86,11 @@ export type {
 export type {
   // Render Context
   RenderContext,
+  FrameTime,
+  FactValue,
+  MediaFacts,
+  ReportFact,
+  FrameState,
   Timeline,
   TrackSource,
   CssViewport,
@@ -86,6 +109,8 @@ export type {
   FrameReadinessPolicy,
   TemporalMode,
   ProjectConfig,
+  MotionRuleSeverity,
+  ProjectMotionConfig,
   DeployConfig,
   BaseConfig,
 
@@ -324,6 +349,33 @@ export {
 // Browser session implementation types live in @superimg/media and @superimg/player.
 // =============================================================================
 
+export {
+  MEDIA_INPUTS_KIND,
+  input,
+  defineInputs,
+  isMediaInputsDefinition,
+  normalizeInputSchema,
+  resolveInputDefaults,
+  resolveInputValues,
+  validateInputValues,
+} from "./inputs.js";
+export type {
+  NumberInputField,
+  BooleanInputField,
+  StringInputField,
+  EnumInputField,
+  ColorInputField,
+  TriggerInputField,
+  InputFieldDescriptor,
+  MediaInputSchema,
+  InferInputField,
+  InferInputs,
+  InputValidationIssue,
+  InputValidationResult,
+  MediaInputsDefinition,
+  MediaInputsSpec,
+} from "./inputs.js";
+
 export type { PlayerInput } from "./player.js";
 export { inferTemplateAnimated } from "./player.js";
 
@@ -514,6 +566,7 @@ export type {
   RuntimeRasterFormat,
   RuntimeAnimatedFormat,
   RuntimeOutputFormat,
+  RuntimeAt,
   MediaRuntimeCapabilities,
   InitOptions,
   Runtime,
@@ -569,3 +622,11 @@ export {
 } from "./collection.js";
 
 export type * from "./scene.js";
+export type {
+  OutlinePart,
+  OutlineExtractionOptions,
+  SuperImgCapabilities,
+} from "./outline.js";
+
+export { createFrameTime } from "./frame-time.js";
+export { statefulRenderSource } from "./frame-state.js";

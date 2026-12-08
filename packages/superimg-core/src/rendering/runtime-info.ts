@@ -8,6 +8,7 @@ import type {
 import { inferTemplateAnimated, isGoogleFontDeclaration } from "@superimg/types";
 import { DEFAULT_FPS, DEFAULT_HEIGHT, DEFAULT_WIDTH } from "../shared/constants.js";
 import { parseDuration } from "../shared/utils.js";
+import { computeTotalFrames } from "../shared/frame-clock.js";
 import { scopedCompositionData } from "../composition/scoped-data.js";
 import { fontBytesDataUrl, fontFaceCss, fontMimeType } from "./font-css.js";
 
@@ -92,7 +93,7 @@ export function resolveRuntimeTemplateInfo(
       totalFrames = schedule.totalFrames;
       duration = totalFrames / fps;
     } else {
-      totalFrames = Math.ceil(duration * fps);
+      totalFrames = computeTotalFrames(duration, fps);
     }
   }
 

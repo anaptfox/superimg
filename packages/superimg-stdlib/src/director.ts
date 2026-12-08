@@ -37,8 +37,13 @@ export type {
   ClipOpts,
   DirectorClip,
   NormalizedPhase,
+  MotionRole,
+  EnterVerb,
+  ExitPath,
+  CubicBezierTuple,
+  AppleSpringConfig,
 } from "./director/types.js";
 
 export { layoutPhases } from "./director/phases.js";
-export { mergeMotion } from "./director/style.js";
+export { mergeMotion, composeMotion } from "./director/style.js";
 export { createDirector } from "./director/create-director.js";

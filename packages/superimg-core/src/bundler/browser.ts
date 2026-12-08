@@ -1,6 +1,7 @@
 //! Browser-side template bundling with @rolldown/browser (optional peer)
 
 import { createSuperimgPlugin } from "./plugin.browser.js";
+import { codeModuleSource, codeProjectionOptions, normalizeCodeSource, parseCodeQuery, projectCode } from "./code-module.shared.js";
 import { rethrowBundleFailure } from "./missing-export.js";
 import { templateBundlerInputOptions, TEMPLATE_COMPILER_BEHAVIOR, unresolvedImports } from "./rolldown-log.js";
 import { toTemplateSourceMap } from "./source-map.js";
@@ -76,11 +77,7 @@ function templateRolldownInput() {
     // Virtual FS root for browser WASM (must not fall through to process.cwd()).
     cwd: "/",
     platform: "browser" as const,
-    ...templateBundlerInputOptions({
-      alias: {
-        "@foxworth/superimg/stdlib": "@superimg/stdlib",
-      },
-    }),
+    ...templateBundlerInputOptions({ alias: {} }),
   };
 }
 
@@ -203,9 +200,15 @@ export function initBundler(): Promise<void> {
 /** Bundle template code in the browser using @rolldown/browser. */
 export async function bundleTemplateBrowser(
   code: string,
-  options: { selection?: MediaProgramSelection } = {},
+  options: {
+    selection?: MediaProgramSelection;
+    /** Relative snippet paths and their text, supplied by the browser host. */
+    codeSources?: Readonly<Record<string, string>>;
+  } = {},
 ): Promise<BundledTemplate> {
-  options = { selection: JSON.parse(JSON.stringify(options.selection ?? {})) as MediaProgramSelection };
+  const selection = JSON.parse(JSON.stringify(options.selection ?? {})) as MediaProgramSelection;
+  const snippets = new Map(Object.entries(options.codeSources ?? {}).map(([path, source]) => [path.replace(/^\.\//, ""), source]));
+  const snippetModules = new Map<string, string>();
   assertRawBrowserMediaSource(code);
 
   if (
@@ -224,7 +227,7 @@ export async function bundleTemplateBrowser(
 
   await initBundler();
 
-  const entry = createProgramEntry(virtualId, options.selection);
+  const entry = createProgramEntry(virtualId, selection);
   const input = templateRolldownInput();
   const diagnostics: CompilerDiagnostic[] = [];
   const unresolved = unresolvedImports(file => file === virtualId);
@@ -245,6 +248,28 @@ export async function bundleTemplateBrowser(
           resolveId(id) { return id === virtualId ? id : null; },
           load(id) { return id === virtualId ? code : null; },
         },
+        {
+          name: "superimg-code-source",
+          resolveId(id, importer) {
+            if (snippetModules.has(id)) return id;
+            const query = parseCodeQuery(id);
+            if (!query) return null;
+            if (importer !== virtualId || !query.path.startsWith("./")) {
+              throw new TypeError("Browser code imports must use paths relative to the supplied media entry");
+            }
+            const source = snippets.get(query.path.slice(2));
+            if (source === undefined) {
+              throw new TypeError(`Supply ${JSON.stringify(query.path)} in codeSources or compile this code import before loading it in the browser`);
+            }
+            const virtual = "\0superimg-browser-code:" + id;
+            if (!snippetModules.has(virtual)) {
+              const projection = projectCode(normalizeCodeSource(source), codeProjectionOptions(query.path, query));
+              snippetModules.set(virtual, codeModuleSource(projection.highlighted));
+            }
+            return virtual;
+          },
+          load(id) { return snippetModules.get(id) ?? null; },
+        },
         entry.plugin,
         createSuperimgPlugin(),
       ],
@@ -260,7 +285,7 @@ export async function bundleTemplateBrowser(
       code: chunk.code,
       sourceMap: toTemplateSourceMap(chunk.map || { version: 3, sources: [], mappings: "" }),
       sourceFile: "<browser>", projectionIdentity,
-      inputIdentity: hashBytes(JSON.stringify([projectionIdentity, TEMPLATE_COMPILER_BEHAVIOR, VERSION, options.selection ?? {}])),
+      inputIdentity: hashBytes(JSON.stringify([projectionIdentity, TEMPLATE_COMPILER_BEHAVIOR, VERSION, selection, [...snippetModules].sort()])),
       outputIdentity: hashBytes(chunk.code), diagnostics: Object.freeze(diagnostics),
     };
   } catch (error) {

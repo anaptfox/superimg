@@ -10,7 +10,10 @@ import type { MediaInteractionMount } from "../mount.js";
 export type CreateNodeMediaInteractionSessionOptions<Context> = Omit<
   CreateNodeMediaInteractionMountOptions<Context>,
   "runtime"
->;
+> & Readonly<{
+  /** Reuse Chromium inspection & still pages across calls. Defaults to true for long-lived sessions. */
+  poolStillPages?: boolean;
+}>;
 
 export type NodeMediaInteractionSession<Context> = Readonly<{
   mount: MediaInteractionMount<Context>;
@@ -22,9 +25,10 @@ export type NodeMediaInteractionSession<Context> = Readonly<{
 export async function createNodeMediaInteractionSession<Context>(
   options: CreateNodeMediaInteractionSessionOptions<Context>,
 ): Promise<NodeMediaInteractionSession<Context>> {
-  const runtime = createRuntime(createNodeRuntimeAdapter());
+  const { poolStillPages = true, ...mountOptions } = options;
+  const runtime = createRuntime(createNodeRuntimeAdapter({ poolStillPages }));
   try {
-    const mount = createNodeMediaInteractionMount({ ...options, runtime });
+    const mount = createNodeMediaInteractionMount({ ...mountOptions, runtime });
     let disposal: Promise<void> | undefined;
     return Object.freeze({
       mount,

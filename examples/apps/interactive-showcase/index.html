@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>SuperImg Interactive Showcase Studio</title>
+    <link rel="stylesheet" href="/src/style.css" />
+  </head>
+  <body>
+    <div class="shell">
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot"></span>
+          <h1>SuperImg Interactive Showcase</h1>
+        </div>
+        <nav class="tabs" id="showcase-tabs" aria-label="Showcase pieces"></nav>
+        <div class="aspect-group" id="aspect-buttons" aria-label="Canvas aspect ratio"></div>
+      </header>
+
+      <main class="workspace">
+        <section class="stage-column">
+          <div class="stage-frame">
+            <div id="player" class="player-host"></div>
+          </div>
+          <div class="transport">
+            <button id="btn-play" type="button" class="btn primary">Pause</button>
+            <button id="btn-restart" type="button" class="btn">Restart</button>
+            <input id="scrubber" type="range" min="0" max="1000" value="0" aria-label="Timeline scrubber" />
+            <span id="time-readout" class="mono">0.00s</span>
+            <label class="toggle-inline">
+              <input id="toggle-reduced-motion" type="checkbox" />
+              <span>Reduced motion</span>
+            </label>
+          </div>
+        </section>
+
+        <aside class="inspector">
+          <section class="panel">
+            <h2>Live Inputs</h2>
+            <p class="hint" id="piece-hint"></p>
+            <div id="inputs-form" class="inputs-form"></div>
+          </section>
+
+          <section class="panel">
+            <h2>Entity Hit-Test &amp; Triggers</h2>
+            <div id="hit-readout" class="hit-readout mono">Hover or click an entity on stage…</div>
+            <ul id="event-log" class="event-log mono"></ul>
+          </section>
+        </aside>
+      </main>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

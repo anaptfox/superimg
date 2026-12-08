@@ -3,12 +3,14 @@ package dev.superimg.compose
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.BitmapShader
+import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.LinearGradient
 import android.graphics.Matrix
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PathMeasure
 import android.graphics.PorterDuff
 import android.graphics.PorterDuffXfermode
 import android.graphics.RadialGradient
@@ -467,7 +469,7 @@ public object DisplayListAndroidRenderer {
         val radius = op.radius?.toFloat() ?: 0f
 
         op.fill?.let { fill ->
-            configureFillPaint(paint, fill, rectF)
+            configureFillPaint(paint, fill, rectF, op.feather)
             if (radius > 0f) {
                 canvas.drawRoundRect(rectF, radius, radius, paint)
             } else {
@@ -476,7 +478,7 @@ public object DisplayListAndroidRenderer {
         }
         op.stroke?.let { stroke ->
             if (stroke.width > 0.0) {
-                configureStrokePaint(paint, stroke)
+                configureStrokePaint(paint, stroke, op.feather)
                 if (radius > 0f) {
                     canvas.drawRoundRect(rectF, radius, radius, paint)
                 } else {
@@ -494,12 +496,12 @@ public object DisplayListAndroidRenderer {
             (op.bounds.y + op.bounds.height).toFloat(),
         )
         op.fill?.let { fill ->
-            configureFillPaint(paint, fill, rectF)
+            configureFillPaint(paint, fill, rectF, op.feather)
             canvas.drawOval(rectF, paint)
         }
         op.stroke?.let { stroke ->
             if (stroke.width > 0.0) {
-                configureStrokePaint(paint, stroke)
+                configureStrokePaint(paint, stroke, op.feather)
                 canvas.drawOval(rectF, paint)
             }
         }
@@ -527,13 +529,23 @@ public object DisplayListAndroidRenderer {
             (op.bounds.y + op.bounds.height).toFloat(),
         )
         op.fill?.let { fill ->
-            configureFillPaint(paint, fill, boundsRect)
+            configureFillPaint(paint, fill, boundsRect, op.feather)
             canvas.drawPath(androidPath, paint)
         }
         op.stroke?.let { stroke ->
             if (stroke.width > 0.0) {
-                configureStrokePaint(paint, stroke)
-                canvas.drawPath(androidPath, paint)
+                val trimVisible = configureStrokePaintWithTrim(
+                    paint = paint,
+                    stroke = stroke,
+                    path = androidPath,
+                    feather = op.feather,
+                    trimStart = op.trimStart,
+                    trimEnd = op.trimEnd,
+                    trimOffset = op.trimOffset,
+                )
+                if (trimVisible) {
+                    canvas.drawPath(androidPath, paint)
+                }
             }
         }
     }
@@ -621,11 +633,16 @@ public object DisplayListAndroidRenderer {
         }
     }
 
-    private fun configureFillPaint(paint: Paint, fill: DisplayPaint, bounds: RectF) {
+    private fun configureFillPaint(paint: Paint, fill: DisplayPaint, bounds: RectF, feather: Double? = null) {
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.FILL
         paint.pathEffect = null
+        paint.maskFilter = if (feather != null && feather > 0.0) {
+            BlurMaskFilter(feather.toFloat(), BlurMaskFilter.Blur.NORMAL)
+        } else {
+            null
+        }
 
         when (fill) {
             is DisplayPaint.Solid -> {
@@ -670,11 +687,16 @@ public object DisplayListAndroidRenderer {
         }
     }
 
-    private fun configureStrokePaint(paint: Paint, stroke: DisplayStroke) {
+    private fun configureStrokePaint(paint: Paint, stroke: DisplayStroke, feather: Double? = null) {
         paint.reset()
         paint.isAntiAlias = true
         paint.style = Paint.Style.STROKE
         paint.shader = null
+        paint.maskFilter = if (feather != null && feather > 0.0) {
+            BlurMaskFilter(feather.toFloat(), BlurMaskFilter.Blur.NORMAL)
+        } else {
+            null
+        }
         paint.color = parseHexColorRgba(stroke.color)?.toArgbInt() ?: 0
         paint.strokeWidth = stroke.width.toFloat()
         paint.strokeCap = when (stroke.lineCap) {
@@ -698,6 +720,55 @@ public object DisplayListAndroidRenderer {
         } else {
             paint.pathEffect = null
         }
+    }
+
+    private fun configureStrokePaintWithTrim(
+        paint: Paint,
+        stroke: DisplayStroke,
+        path: Path,
+        feather: Double?,
+        trimStart: Double?,
+        trimEnd: Double?,
+        trimOffset: Double?,
+    ): Boolean {
+        configureStrokePaint(paint, stroke, feather)
+        if (stroke.dashArray != null && stroke.dashArray.isNotEmpty()) return true
+        if (trimStart == null && trimEnd == null && trimOffset == null) return true
+
+        val start = (trimStart ?: 0.0).coerceIn(0.0, 1.0)
+        val end = (trimEnd ?: 1.0).coerceIn(0.0, 1.0)
+        val lo = min(start, end)
+        val hi = max(start, end)
+        val visible = max(0.0, hi - lo)
+        if (visible <= 1e-6) return false
+        if (visible >= 1.0 - 1e-6) return true
+
+        var totalLen = 0.0
+        val measure = PathMeasure(path, false)
+        do {
+            totalLen += measure.length.toDouble()
+        } while (measure.nextContour())
+        if (totalLen <= 0.0) return false
+
+        val offset = trimOffset ?: 0.0
+        val s = (((lo + offset) % 1.0) + 1.0) % 1.0
+        if (s + visible <= 1.0 + 1e-9) {
+            val gap = 2.0
+            val period = visible + gap
+            val dashOffset = if (s <= 1e-9) 0.0 else period - s
+            paint.pathEffect = DashPathEffect(
+                floatArrayOf((visible * totalLen).toFloat(), (gap * totalLen).toFloat()),
+                (dashOffset * totalLen).toFloat(),
+            )
+        } else {
+            val gap = max(0.0, 1.0 - visible)
+            val dashOffset = (((1.0 - s) % 1.0) + 1.0) % 1.0
+            paint.pathEffect = DashPathEffect(
+                floatArrayOf((visible * totalLen).toFloat(), (gap * totalLen).toFloat()),
+                (dashOffset * totalLen).toFloat(),
+            )
+        }
+        return true
     }
 
     private fun applyBlendMode(paint: Paint, mode: DisplayBlendMode) {

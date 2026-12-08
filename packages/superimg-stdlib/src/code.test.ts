@@ -47,7 +47,9 @@ describe("code metadata", () => {
     const themes = getThemes();
     expect(themes).toContain("dark-plus");
     expect(themes).toContain("dracula");
-    expect(themes.length).toBe(5);
+    expect(themes).toContain("tokyo-night");
+    expect(themes).toContain("catppuccin-mocha");
+    expect(themes.length).toBe(16);
   });
 
   it("lists available languages including aliases", () => {

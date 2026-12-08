@@ -6,7 +6,7 @@
  *
  * @example
  * ```ts
- * import { easeOutCubic } from '@foxworth/superimg/stdlib/easing';
+ * import { easeOutCubic } from '@foxworth/superimg/stdlib';
  *
  * const progress = easeOutCubic(0.5); // 0.875
  * ```
@@ -55,6 +55,10 @@ export const EASING_NAMES = [
   "easeInBounce",
   "easeOutBounce",
   "easeInOutBounce",
+  "easeOutUi",
+  "easeInOutUi",
+  "easeDrawer",
+  "easeMaterial",
 ] as const;
 
 export type EasingName = (typeof EASING_NAMES)[number];
@@ -317,3 +321,79 @@ export function easeInOutBounce(t: number): number {
     ? (1 - bounceOut(1 - 2 * x)) / 2
     : (1 + bounceOut(2 * x - 1)) / 2;
 }
+
+// ============================================================================
+// Cubic Bezier & Curated Asymmetric UI Curves
+// ============================================================================
+
+/**
+ * Create a cubic-bezier easing function from CSS-style control points `(x1, y1, x2, y2)`.
+ * Uses safeguarded Newton-Raphson root-finding with bisection fallback.
+ * Input `t` is clamped to [0, 1] and exact at 0 and 1; `y1`/`y2` may exceed [0, 1] for overshoot.
+ */
+export function cubicBezier(
+  x1: number,
+  y1: number,
+  x2: number,
+  y2: number,
+): EasingFn {
+  const cx1 = clamp01(Number.isFinite(x1) ? x1 : 0);
+  const cy1 = Number.isFinite(y1) ? y1 : 0;
+  const cx2 = clamp01(Number.isFinite(x2) ? x2 : 1);
+  const cy2 = Number.isFinite(y2) ? y2 : 1;
+
+  const ax = 1 - 3 * cx2 + 3 * cx1;
+  const bx = 3 * cx2 - 6 * cx1;
+  const cx = 3 * cx1;
+
+  const ay = 1 - 3 * cy2 + 3 * cy1;
+  const by = 3 * cy2 - 6 * cy1;
+  const cy = 3 * cy1;
+
+  const sampleX = (u: number): number => ((ax * u + bx) * u + cx) * u;
+  const sampleY = (u: number): number => ((ay * u + by) * u + cy) * u;
+  const sampleDx = (u: number): number => (3 * ax * u + 2 * bx) * u + cx;
+
+  const isLinear = cx1 === cy1 && cx2 === cy2;
+
+  return (t: number): number => {
+    const x = clamp01(t);
+    if (!(x > 0)) return 0;
+    if (x >= 1) return 1;
+    if (isLinear) return x;
+
+    let lo = 0;
+    let hi = 1;
+    let u = x;
+
+    for (let i = 0; i < 24; i++) {
+      const err = sampleX(u) - x;
+      if (Math.abs(err) < 1e-7) break;
+      if (err < 0) lo = u;
+      else hi = u;
+
+      const dx = sampleDx(u);
+      const next = Math.abs(dx) >= 1e-6 ? u - err / dx : NaN;
+      if (next > lo && next < hi) {
+        u = next;
+      } else {
+        u = 0.5 * (lo + hi);
+      }
+      if (hi - lo < 1e-7) break;
+    }
+
+    return sampleY(u);
+  };
+}
+
+/** Emil Kowalski UI ease-out: crisp immediate response with a long, refined settle. */
+export const easeOutUi: EasingFn = cubicBezier(0.23, 1, 0.32, 1);
+
+/** Emil Kowalski UI ease-in-out: confident asymmetric state transition. */
+export const easeInOutUi: EasingFn = cubicBezier(0.77, 0, 0.175, 1);
+
+/** Apple Vaul/sheet drawer curve: rapid initial lift, cushioned deceleration. */
+export const easeDrawer: EasingFn = cubicBezier(0.32, 0.72, 0, 1);
+
+/** Material emphasized decelerate curve: fast entry, smooth long tail. */
+export const easeMaterial: EasingFn = cubicBezier(0.2, 0, 0, 1);

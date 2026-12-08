@@ -48,11 +48,11 @@ export const SUPERIMG_CLIENT_IMPORTS = [
   "@foxworth/superimg/runtime",
   "@foxworth/superimg/player",
   "@foxworth/superimg/ir",
-  "@foxworth/superimg/react/player",
-  "@foxworth/superimg/interactive/define",
-  "@foxworth/superimg/interactive/player",
-  "@foxworth/superimg/react/interactive",
-  "@foxworth/superimg/player/dom",
+  "@foxworth/superimg/react",
+  "@foxworth/superimg/interactive",
+  "@foxworth/superimg/interactive",
+  "@foxworth/superimg/react",
+  "@foxworth/superimg/player",
   // adapters are listed for fixtures/docs but must not be force-prebundled
   ...SUPERIMG_WORKSPACE_NO_PREBUNDLE,
 ] as const;
@@ -134,7 +134,7 @@ export function superimgViteConfig(
         "@foxworth/superimg/runtime",
         "@foxworth/superimg/player",
         "@foxworth/superimg/ir",
-        "@foxworth/superimg/react/player",
+        "@foxworth/superimg/react",
         ...SUPERIMG_WORKSPACE_NO_PREBUNDLE,
       ],
     };

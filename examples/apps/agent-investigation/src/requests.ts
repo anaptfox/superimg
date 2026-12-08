@@ -1,4 +1,4 @@
-import type { ArrangeRequest } from '@foxworth/superimg/stdlib/arrange';
+import type { ArrangeRequest } from '@foxworth/superimg/arrange';
 import { schedule, type Job } from './model.ts';
 
 export type View = 'timeline' | 'mechanism' | 'compare';

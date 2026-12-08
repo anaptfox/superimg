@@ -14,7 +14,7 @@ export { draw, drawMany } from "./draw";
 export type { DrawResult, DrawOptions, DrawManyOptions } from "./draw";
 export { filter } from "./filter";
 export type { FilterEffect, FilterResult } from "./filter";
-export { morph, arcPoint } from "./morph";
+export { morph, morphPath, arcPoint } from "./morph";
 export type { MorphOptions } from "./morph";
 export { shape } from "./shape";
 export { textPath } from "./textPath";

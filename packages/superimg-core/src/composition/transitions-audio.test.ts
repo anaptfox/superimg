@@ -39,11 +39,11 @@ describe("retained sequence() + time() transitions and root audio", () => {
     });
 
     // Schedule retains transition metadata
-    expect(timed.composition.schedule.leaves[0]?.exit).toMatchObject({ type: "fade", durationFrames: 2 });
-    expect(timed.composition.schedule.leaves[1]?.enter).toMatchObject({ type: "slide-left", durationFrames: 3 });
+    expect(timed.composition?.schedule.leaves[0]?.exit).toMatchObject({ type: "fade", durationFrames: 2 });
+    expect(timed.composition?.schedule.leaves[1]?.enter).toMatchObject({ type: "slide-left", durationFrames: 3 });
 
     // Root audio resolves atScene "b" (starts at 1.0s) + 0.2s = 1.2s
-    const audio = timed.config.audio;
+    const audio = timed.config?.audio;
     expect(audio && typeof audio === "object" && "clips" in audio).toBe(true);
     if (audio && typeof audio === "object" && "clips" in audio) {
       const cue = audio.clips.find((c) => c.id === "cue");

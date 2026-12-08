@@ -9,6 +9,8 @@ import {
 } from "@superimg/stdlib/director";
 import { createRenderContext } from "./create-render-context.js";
 import { parseDuration } from "../shared/utils.js";
+import { computeTotalFrames } from "../shared/frame-clock.js";
+import type { PreparedStdlib } from "../shared/stdlib-capabilities.js";
 
 export type { NormalizedPhase, PhaseConfig };
 
@@ -18,6 +20,7 @@ export interface ProbePhasesOptions {
   width?: number;
   height?: number;
   data?: Record<string, unknown>;
+  preparedStdlib?: PreparedStdlib;
 }
 
 /**
@@ -45,7 +48,7 @@ export function probeDirectorPhases(
   const width = opts.width ?? config?.width ?? 1920;
   const height = opts.height ?? config?.height ?? 1080;
   const composition = "composition" in mod ? mod.composition as RetainedComposition | undefined : undefined;
-  const totalFrames = composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(durationSeconds * fps));
+  const totalFrames = composition?.schedule.totalFrames ?? computeTotalFrames(durationSeconds, fps);
   const data = { ...(mod.sample ?? {}), ...(opts.data ?? {}) };
 
   const baseCtx = createRenderContext(
@@ -55,6 +58,15 @@ export function probeDirectorPhases(
     width,
     height,
     data,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    opts.preparedStdlib,
+    undefined,
+    undefined,
+    config?.temporal === "loop",
   );
 
   let captured: PhaseConfig | null = null;

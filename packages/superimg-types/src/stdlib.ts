@@ -4,15 +4,6 @@ import type * as math from "@superimg/stdlib/math";
 import type * as color from "@superimg/stdlib/color";
 import type * as text from "@superimg/stdlib/text";
 import type * as date from "@superimg/stdlib/date";
-import type {
-  css,
-  fill,
-  center,
-  column,
-  row,
-  ditherNoise,
-  appleGlass,
-} from "@superimg/stdlib/css";
 import type * as responsive from "@superimg/stdlib/responsive";
 import type * as subtitle from "@superimg/stdlib/subtitle";
 import type * as code from "@superimg/stdlib/code";
@@ -21,11 +12,9 @@ import type {
   MotionValue,
   mergeMotion,
 } from "@superimg/stdlib/director";
-import type { carousel, Carousel, CarouselOpts, CarouselItemState } from "@superimg/stdlib/carousel";
-import type { stack, Stack, StackOpts, StackItemState } from "@superimg/stdlib/stack";
 import type { layoutTimeline, LayoutTimelineResult } from "@superimg/stdlib/layout-timeline";
-import type * as backgrounds from "@superimg/stdlib/backgrounds";
-import type { montage } from "@superimg/stdlib/montage";
+import type { onN, exposure } from "@superimg/stdlib/exposure";
+import type { noise, boil } from "@superimg/stdlib/noise";
 import type { spring } from "@superimg/stdlib/spring";
 import type { clamp01 } from "@superimg/stdlib/easing";
 import type { stagger } from "@superimg/stdlib/stagger";
@@ -51,7 +40,6 @@ import type {
 import type * as layout from "@superimg/stdlib/layout";
 import type { oscillate, loop, pingpong, wiggle } from "@superimg/stdlib/oscillate";
 import type * as viz from "@superimg/stdlib/viz";
-import type { revealFx } from "@superimg/stdlib/reveal";
 import type { ready } from "@superimg/stdlib/ready";
 import type { sync as videoSync, ClipSyncOptions, ClipSyncResult } from "@superimg/stdlib/video";
 import type {
@@ -70,19 +58,9 @@ export interface Stdlib {
   color: typeof color;
   text: typeof text;
   date: typeof date;
-  css: typeof css & {
-    fill: typeof fill;
-    center: typeof center;
-    column: typeof column;
-    row: typeof row;
-    ditherNoise: typeof ditherNoise;
-    appleGlass: typeof appleGlass;
-  };
   responsive: typeof responsive;
   subtitle: typeof subtitle;
   code: typeof code;
-  carousel: typeof carousel;
-  stack: typeof stack;
   /** Pure seconds → percent phases + total. Same call in resolve() and render(). */
   layoutTimeline: typeof layoutTimeline;
   video: {
@@ -93,11 +71,12 @@ export interface Stdlib {
     youtube: (opts: MediaYoutubeOptions) => MediaYoutubeResult;
   };
   mergeMotion: typeof mergeMotion;
-  reveal: typeof revealFx;
-  backgrounds: typeof backgrounds;
-  montage: typeof montage;
   createResponsive: typeof responsive.createResponsive;
   spring: typeof spring;
+  onN: typeof onN;
+  exposure: typeof exposure;
+  noise: typeof noise;
+  boil: typeof boil;
   clamp01: typeof clamp01;
   stagger: typeof stagger;
   /** Craft timing: readTime, sceneDuration, msToFraction, … */
@@ -143,19 +122,12 @@ export interface Stdlib {
 }
 
 export type {
-  Carousel,
-  CarouselOpts,
-  CarouselItemState,
-  Stack,
-  StackOpts,
-  StackItemState,
   LayoutTimelineResult,
 };
 
 export type ImageStdlib = Omit<
   Stdlib,
-  "video" | "oscillate" | "loop" | "pingpong" | "wiggle" | "montage" | "backgrounds" | "mergeMotion" | "reveal" | "carousel" | "stack"
-  | "media"
+  "video" | "oscillate" | "loop" | "pingpong" | "wiggle" | "mergeMotion" | "media"
 >;
 
 export type SvgStdlib = ImageStdlib;
@@ -163,5 +135,5 @@ export type SvgStdlib = ImageStdlib;
 export type SvgAnimatedStdlib = ImageStdlib &
   Pick<
     Stdlib,
-    "video" | "media" | "oscillate" | "loop" | "pingpong" | "wiggle" | "mergeMotion" | "carousel" | "stack"
+    "video" | "media" | "oscillate" | "loop" | "pingpong" | "wiggle" | "mergeMotion"
   >;

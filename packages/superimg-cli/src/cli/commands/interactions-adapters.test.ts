@@ -1,13 +1,18 @@
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { googleFont } from "@foxworth/superimg";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+let projectRoot: string;
 
 const mocks = vi.hoisted(() => ({
   createCliMediaInteractionSession: vi.fn(),
   dispatch: vi.fn(),
   dispose: vi.fn(),
-  findProjectRoot: vi.fn(() => "/project"),
-  resolveTemplatePath: vi.fn(() => "/project/card.media.ts"),
-  resolveTemplatePathOrSole: vi.fn(() => "/project/card.media.ts"),
+  findProjectRoot: vi.fn(() => projectRoot),
+  resolveTemplatePath: vi.fn(() => join(projectRoot, "card.media.ts")),
+  resolveTemplatePathOrSole: vi.fn(() => join(projectRoot, "card.media.ts")),
 }));
 
 vi.mock("../utils/media-interactions.js", () => ({
@@ -59,6 +64,7 @@ const description = {
 } as const;
 
 beforeEach(() => {
+  projectRoot = mkdtempSync(join(tmpdir(), "superimg-cli-adapter-"));
   mocks.dispatch.mockReset();
   mocks.dispose.mockReset().mockResolvedValue(undefined);
   mocks.createCliMediaInteractionSession.mockReset().mockReturnValue({
@@ -77,6 +83,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  rmSync(projectRoot, { recursive: true, force: true });
 });
 
 describe("CLI interaction adapters", () => {
@@ -232,7 +239,6 @@ describe("CLI interaction adapters", () => {
       if (request.interactionId === "media.collection.snapshot") return snapshot;
       return exportReceipt;
     });
-    mocks.resolveTemplatePathOrSole.mockReturnValue("/project/card.media.ts");
 
     const result = await exportCommand("card", {
       for: ["youtube"],
@@ -304,7 +310,7 @@ describe("CLI interaction adapters", () => {
       dryRun: true,
       mode: "direct",
       execution: "not-run",
-      path: "/project/output/card.export",
+      path: join(projectRoot, "output/card.export"),
       interaction: {
         programDigest: MEDIA_COMPILED_INTERACTIONS.program.programDigest,
         interactionId: MEDIA_COMPILED_INTERACTIONS.handles.export.interactionId,
@@ -323,6 +329,29 @@ describe("CLI interaction adapters", () => {
     expect(value).not.toHaveProperty("proposal");
     expect(value.interaction.input).not.toHaveProperty("snapshot");
     expect(mocks.dispose).toHaveBeenCalledOnce();
+  });
+
+  it("returns one ordered dry-run report for a glob without acquiring browser slots", async () => {
+    mkdirSync(join(projectRoot, "cards"));
+    for (const name of ["b", "a"]) writeFileSync(join(projectRoot, "cards", name + ".media.ts"), "");
+    mocks.dispatch.mockResolvedValue(description);
+
+    await exportCommand("cards/*", {
+      for: ["1200x630.png"],
+      output: join(projectRoot, "bundles"),
+      concurrency: "2",
+      dryRun: true,
+      json: true,
+    });
+
+    expect(process.stdout.write).toHaveBeenCalledTimes(1);
+    const report = JSON.parse(String(vi.mocked(process.stdout.write).mock.calls[0]?.[0]));
+    expect(report.exports).toMatchObject([
+      { routeId: "cards/a", path: join(projectRoot, "bundles/cards/a.export"), dryRun: true },
+      { routeId: "cards/b", path: join(projectRoot, "bundles/cards/b.export"), dryRun: true },
+    ]);
+    expect(existsSync(join(projectRoot, ".superimg", "locks"))).toBe(false);
+    expect(mocks.dispose).toHaveBeenCalledTimes(2);
   });
 
   it("disposes the explicit value runtime when a direct export fails", async () => {

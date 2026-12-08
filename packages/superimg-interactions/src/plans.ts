@@ -25,7 +25,6 @@ import { MEDIA_COMPILED_INTERACTIONS } from "./compiled.js";
 import { MEDIA_INTERACTION_IDS, type MediaArtifactTarget, type MediaPublicationTarget } from "./contracts.js";
 import { EDIT_COMPILED_INTERACTIONS } from "./edit/compiled.js";
 import { RENDER_COMPILED_INTERACTIONS } from "./render/compiled.js";
-import { SCRIPT_COMPILED_INTERACTIONS } from "./script/compiled.js";
 
 export {
   createPlan,
@@ -44,12 +43,11 @@ export {
   type PreflightReport,
 };
 
-/** Combined handler-free Program across Media, Edit, Render, and Script surfaces. */
+/** Combined handler-free Program across Media, Edit, and Render surfaces. */
 export const SUPERIMG_COMBINED_PROGRAM: Program = composePrograms([
   MEDIA_COMPILED_INTERACTIONS.program,
   EDIT_COMPILED_INTERACTIONS.program,
   RENDER_COMPILED_INTERACTIONS.program,
-  SCRIPT_COMPILED_INTERACTIONS.program,
 ]);
 
 export type MediaCheckPlanOptions = Readonly<{
@@ -255,6 +253,7 @@ export type MediaPlanAnalysis = Readonly<{
   waves: readonly (readonly string[])[];
   requiredSelections: PlanRequiredSelections;
   /** Derived minimal Media Projection when all plan steps belong to the Media Program. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
   requiredMediaProjection?: Projection<any>;
   /** Present when a live Binding or manifest was provided for atomic preflight. */
   preflight?: PreflightReport;
@@ -271,6 +270,7 @@ export function analyzeMediaPlan(
   plan: Plan,
   options: Readonly<{
     program?: Program;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     binding?: ProjectionBinding<any, any> | ProjectionBindingManifest;
   }> = {},
 ): MediaPlanAnalysis {

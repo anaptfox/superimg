@@ -31,7 +31,7 @@ if (fs.existsSync(dir)) {
 
 fs.mkdirSync(dir, { recursive: true });
 
-const media = `import { captionStates, centeredCamera, defineInteractive, focusOn } from "@foxworth/superimg/interactive/define";
+const media = `import { captionStates, centeredCamera, defineInteractive, focusOn } from "@foxworth/superimg/interactive";
 
 const ACTS = ["intro", "hold"] as const;
 
@@ -215,7 +215,7 @@ export const ${name.replace(/-/g, "")}Artwork = defineArtwork({
 `;
 
 const test = `import { describe, expect, it } from "vitest";
-import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive/define";
+import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive";
 import { assertSurfaceCssVarParity } from "../../kit/surface-renderer";
 import { ${name.replace(/-/g, "")}Artwork } from "./artwork";
 import template from "./${name}.media";

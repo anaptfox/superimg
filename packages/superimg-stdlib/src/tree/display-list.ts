@@ -1,8 +1,7 @@
 //! Layout-aware media tree -> canonical cross-OS DisplayList v1 Frame IR.
 
 import { colord } from "colord";
-import { tokenize, type HighlightToken, type ThemeName } from "../code.js";
-import type { SceneMatrix, SpatialSceneSnapshot } from "../scene-types.js";
+import type { MediaOriginRef, SceneMatrix, SpatialSceneSnapshot } from "../scene-types.js";
 import type { TextMeasurer } from "../svg/measure.js";
 import { isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
@@ -10,6 +9,12 @@ import { clampReveal, sliceStringLinesByReveal } from "./lower.js";
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
 import { DEFAULT_TEXT_COLOR } from "./primitives.js";
 import { IDENTITY_MATRIX, multiplySceneMatrices, resolveSceneTree } from "./scene.js";
+import {
+  isStructuredCodeProps,
+  type CodePathOverlay,
+  type CodeRectOverlay,
+  type StructuredCodeProps,
+} from "./structured-code.js";
 import {
   hasPresentFilter,
   isPlainColor,
@@ -83,12 +88,38 @@ export interface DisplayClip {
   radius?: number;
 }
 
+export interface DisplayMask {
+  kind: "path" | "alpha";
+  /** SVG path data in op-bounds-local coordinates (origin at bounds.x, bounds.y). */
+  d: string;
+  fillRule?: "nonzero" | "evenodd";
+}
+
+export interface DisplayShadow {
+  color: string;
+  offsetX: number;
+  offsetY: number;
+  blur: number;
+  inset?: boolean;
+}
+
+export interface DisplayTextRun {
+  text: string;
+  x: number;
+  width: number;
+  color?: string;
+  fontWeight?: number;
+  fontStyle?: "normal" | "italic";
+  fontSize?: number;
+}
+
 export interface DisplayTextLine {
   text: string;
   x: number;
   y: number;
   baselineY: number;
   width: number;
+  runs?: DisplayTextRun[];
 }
 
 export interface DisplayOpBase {
@@ -98,6 +129,18 @@ export interface DisplayOpBase {
   opacity: number;
   blendMode?: DisplayBlendMode;
   clips?: DisplayClip[];
+  /** Optional non-unique semantic entity identifier inherited from the authored tree. */
+  entity?: string;
+  /** Optional non-unique authoring reference (e.g. `"shots/open.md#L12"`). */
+  sourceRef?: string;
+  /** Optional structured authoring provenance for cross-OS SpatialPin & causal diffing. */
+  origin?: MediaOriginRef;
+  /** Optional soft edge feather / Gaussian blur radius in canvas units. */
+  feather?: number;
+  /** Optional DisplayList v1.1 path or alpha mask (in op-bounds-local coordinates). */
+  mask?: DisplayMask;
+  /** Optional DisplayList v1.1 drop shadow. */
+  shadow?: DisplayShadow;
 }
 
 export type DisplayOp =
@@ -106,6 +149,8 @@ export type DisplayOp =
       fill?: DisplayPaint;
       stroke?: DisplayStroke;
       radius?: number;
+      /** When true (CSS box-sizing: border-box), stroke is drawn inside bounds rather than centered on bounds. */
+      borderBox?: boolean;
     })
   | (DisplayOpBase & {
       kind: "ellipse";
@@ -118,6 +163,12 @@ export type DisplayOp =
       fill?: DisplayPaint;
       fillRule?: "nonzero" | "evenodd";
       stroke?: DisplayStroke;
+      /** Normalized stroked path trim start in [0..1]. */
+      trimStart?: number;
+      /** Normalized stroked path trim end in [0..1]. */
+      trimEnd?: number;
+      /** Normalized wrap-around phase offset for path trim. */
+      trimOffset?: number;
     })
   | (DisplayOpBase & {
       kind: "image";
@@ -138,6 +189,13 @@ export type DisplayOp =
       align: "left" | "center" | "right";
       color: string;
       metricsExact: boolean;
+    })
+  | (DisplayOpBase & {
+      kind: "video";
+      asset: string;
+      fit: "cover" | "contain" | "fill";
+      radius?: number;
+      atSeconds?: number;
     });
 
 export interface DisplayAnchor {
@@ -173,9 +231,6 @@ export interface LowerDisplayListOptions {
   strict?: boolean;
 }
 
-const CODE_FONT_SIZE = 14;
-const CODE_LINE_HEIGHT = 1.45;
-const CODE_FONT_FAMILY = "ui-monospace, SFMono-Regular, Menlo, monospace";
 const GROUP_TYPES = new Set(["Frame", "Stack", "Safe", "Spacer"]);
 
 interface InheritedState {
@@ -183,6 +238,12 @@ interface InheritedState {
   opacity: number;
   blendMode?: DisplayBlendMode;
   clips: readonly DisplayClip[];
+  borderOffsetX?: number;
+  borderOffsetY?: number;
+  entity?: string;
+  sourceRef?: string;
+  origin?: MediaOriginRef;
+  feather?: number;
   vectorPaint?: {
     fill?: string;
     fillOpacity?: number;
@@ -459,8 +520,12 @@ function checkPaintIssues(el: MediaElement, paint: ResolvedPaint, state: LowerSt
   }
 }
 
-function boxOf(el: MediaElement): MediaLayout {
-  return el.layout ?? { x: 0, y: 0, width: 0, height: 0 };
+function boxOf(el: MediaElement, inherited?: InheritedState): MediaLayout {
+  const raw = el.layout ?? { x: 0, y: 0, width: 0, height: 0 };
+  const ox = inherited?.borderOffsetX ?? 0;
+  const oy = inherited?.borderOffsetY ?? 0;
+  if (ox === 0 && oy === 0) return raw;
+  return { x: raw.x + ox, y: raw.y + oy, width: raw.width, height: raw.height };
 }
 
 function childText(el: MediaElement): string {
@@ -515,11 +580,78 @@ function baselineOffset(lineBox: number, ascent: number, descent: number): numbe
   return (lineBox - (ascent + descent)) / 2 + ascent;
 }
 
+function extractNodeProvenance(
+  el: MediaElement,
+  inherited: InheritedState,
+): { entity?: string; sourceRef?: string; origin?: MediaOriginRef } {
+  const props = el.props as Record<string, unknown>;
+  const rawEntity =
+    typeof props.entity === "string" && props.entity.trim()
+      ? props.entity.trim()
+      : typeof props["data-si-entity"] === "string" && (props["data-si-entity"] as string).trim()
+        ? (props["data-si-entity"] as string).trim()
+        : inherited.entity;
+  const rawSourceRef =
+    typeof props.sourceRef === "string" && props.sourceRef.trim()
+      ? props.sourceRef.trim()
+      : typeof props["data-si-source-ref"] === "string" && (props["data-si-source-ref"] as string).trim()
+        ? (props["data-si-source-ref"] as string).trim()
+        : inherited.sourceRef;
+  const semantic = props.semantic as { origin?: MediaOriginRef } | undefined;
+  const rawOrigin =
+    semantic && typeof semantic === "object" && semantic.origin && typeof semantic.origin.file === "string"
+      ? semantic.origin
+      : inherited.origin;
+  return {
+    ...(rawEntity ? { entity: rawEntity } : {}),
+    ...(rawSourceRef ? { sourceRef: rawSourceRef } : {}),
+    ...(rawOrigin ? { origin: rawOrigin } : {}),
+  };
+}
+
+function extractNodeMask(el: MediaElement): DisplayMask | undefined {
+  const raw = el.props.mask;
+  if (typeof raw === "string") {
+    const d = raw.trim();
+    return d ? { kind: "path", d } : undefined;
+  }
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const obj = raw as { kind?: unknown; d?: unknown; fillRule?: unknown };
+    const d = typeof obj.d === "string" ? obj.d.trim() : "";
+    if (!d) return undefined;
+    const kind: "path" | "alpha" = obj.kind === "alpha" ? "alpha" : "path";
+    const fillRule = obj.fillRule === "evenodd" ? "evenodd" : obj.fillRule === "nonzero" ? "nonzero" : undefined;
+    return { kind, d, ...(fillRule ? { fillRule } : {}) };
+  }
+  return undefined;
+}
+
+function extractNodeShadow(el: MediaElement): DisplayShadow | undefined {
+  const raw = el.props.shadow;
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return undefined;
+  const obj = raw as { color?: unknown; offsetX?: unknown; offsetY?: unknown; blur?: unknown; inset?: unknown };
+  if (typeof obj.color !== "string") return undefined;
+  const color = normalizeColor(obj.color);
+  if (!color) return undefined;
+  const blur = finite(obj.blur);
+  if (blur === undefined || blur < 0) return undefined;
+  const offsetX = finite(obj.offsetX) ?? 0;
+  const offsetY = finite(obj.offsetY) ?? 0;
+  return {
+    color,
+    offsetX: round4(offsetX),
+    offsetY: round4(offsetY),
+    blur: round4(blur),
+    ...(obj.inset === true ? { inset: true } : {}),
+  };
+}
+
 function buildOpBase(
   id: string,
   bounds: DisplayRect,
   inherited: InheritedState,
   localBlendMode?: DisplayBlendMode,
+  extras?: { mask?: DisplayMask; shadow?: DisplayShadow },
 ): DisplayOpBase {
   const matrix = cleanMatrix(inherited.matrix);
   const blendMode = localBlendMode ?? inherited.blendMode;
@@ -530,6 +662,12 @@ function buildOpBase(
     opacity: round4(clamp01(inherited.opacity)),
     ...(blendMode && blendMode !== "normal" ? { blendMode } : {}),
     ...(inherited.clips.length > 0 ? { clips: [...inherited.clips] } : {}),
+    ...(inherited.entity ? { entity: inherited.entity } : {}),
+    ...(inherited.sourceRef ? { sourceRef: inherited.sourceRef } : {}),
+    ...(inherited.origin ? { origin: inherited.origin } : {}),
+    ...(inherited.feather !== undefined && inherited.feather > 0 ? { feather: round4(inherited.feather) } : {}),
+    ...(extras?.mask ? { mask: extras.mask } : {}),
+    ...(extras?.shadow ? { shadow: extras.shadow } : {}),
   };
 }
 
@@ -567,7 +705,7 @@ function transformClipRect(clip: DisplayClip, matrix: SceneMatrix): DisplayClip 
 }
 
 function deriveNodeState(el: MediaElement, paint: ResolvedPaint, inherited: InheritedState, pushClip: boolean): InheritedState {
-  const box = boxOf(el);
+  const box = boxOf(el, inherited);
   const localOpacity = paint.motion ? paint.motion.opacity : (paint.opacity ?? 1);
   const nextMatrix = paint.motion ? multiplySceneMatrices(inherited.matrix, motionToMatrix(paint.motion, box)) : inherited.matrix;
   const nextOpacity = clamp01(inherited.opacity * clamp01(localOpacity));
@@ -587,11 +725,15 @@ function deriveNodeState(el: MediaElement, paint: ResolvedPaint, inherited: Inhe
         ),
       ]
     : inherited.clips;
+  const provenance = extractNodeProvenance(el, inherited);
   return {
     matrix: nextMatrix,
     opacity: nextOpacity,
     ...(nextBlendMode ? { blendMode: nextBlendMode } : {}),
     clips: nextClips,
+    ...(inherited.borderOffsetX ? { borderOffsetX: inherited.borderOffsetX } : {}),
+    ...(inherited.borderOffsetY ? { borderOffsetY: inherited.borderOffsetY } : {}),
+    ...provenance,
   };
 }
 
@@ -611,11 +753,13 @@ function emitBoxPaint(el: MediaElement, paint: ResolvedPaint, box: MediaLayout, 
   }
   if (!fill && !stroke) return;
   const id = allocId(state, preferredNodeId(el), el.type.toLowerCase());
+  const mask = extractNodeMask(el);
+  const shadow = extractNodeShadow(el);
   state.ops.push({
-    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode)),
+    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode), { mask, shadow }),
     kind: "rect",
     ...(fill ? { fill } : {}),
-    ...(stroke ? { stroke } : {}),
+    ...(stroke ? { stroke, borderBox: true } : {}),
     ...(paint.radius !== undefined && paint.radius > 0 ? { radius: round4(paint.radius) } : {}),
   });
 }
@@ -623,12 +767,18 @@ function emitBoxPaint(el: MediaElement, paint: ResolvedPaint, box: MediaLayout, 
 function emitText(el: MediaElement, state: LowerState, inherited: InheritedState): void {
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
-  const box = boxOf(el);
+  const box = boxOf(el, inherited);
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
 
   const type = typographyForPaint(el, state.canvasWidth);
-  const rawLines = type.lines && type.lines.length > 0 ? type.lines : [childText(el)];
+  const rawRuns = Array.isArray(el.props.runs) && el.props.runs.length > 0
+    ? (el.props.runs as ReadonlyArray<string | { text?: unknown; color?: unknown; weight?: unknown; fontWeight?: unknown; italic?: unknown; fontStyle?: unknown; size?: unknown; fontSize?: unknown }>)
+    : undefined;
+  const runFullText = rawRuns
+    ? rawRuns.map((r) => (typeof r === "string" ? r : typeof r.text === "string" ? r.text : "")).join("")
+    : undefined;
+  const rawLines = type.lines && type.lines.length > 0 ? type.lines : [runFullText ?? childText(el)];
   const reveal = clampReveal(el.props.reveal);
   const linesText = reveal !== undefined && reveal < 1 ? sliceStringLinesByReveal(rawLines, reveal) : rawLines;
   const fontStyle: "normal" | "italic" = el.props.fontStyle === "italic" ? "italic" : "normal";
@@ -646,19 +796,95 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
   const lineBox = type.lineHeight * type.fontSize;
   const bOffset = baselineOffset(lineBox, metrics.ascent, metrics.descent);
 
+  const measureSegment = (
+    seg: string,
+    segSize: number,
+    segWeight: number,
+    segStyle: "normal" | "italic",
+  ): number =>
+    state.measurer
+      ? state.measurer.measure(seg, {
+          fontFamily: type.fontFamily,
+          fontSize: segSize,
+          fontWeight: segWeight,
+          fontStyle: segStyle,
+          ...(type.letterSpacing !== undefined ? { letterSpacing: type.letterSpacing } : {}),
+        }).width
+      : seg.length * segSize * 0.55;
+
   const lines: DisplayTextLine[] = linesText.map((text, index) => {
+    let builtRuns: DisplayTextRun[] | undefined;
+    let computedRunWidth: number | undefined;
+    if (rawRuns && linesText.length === 1 && index === 0) {
+      let remainingChars = reveal !== undefined && reveal < 1 ? Array.from(text).length : Infinity;
+      const tempRuns: Array<{
+        text: string;
+        width: number;
+        color?: string;
+        fontWeight?: number;
+        fontStyle?: "normal" | "italic";
+        fontSize?: number;
+      }> = [];
+      let totalW = 0;
+      for (const r of rawRuns) {
+        if (remainingChars <= 0) break;
+        const rText = typeof r === "string" ? r : typeof r.text === "string" ? r.text : "";
+        if (!rText) continue;
+        const chars = Array.from(rText);
+        const sliced = Number.isFinite(remainingChars) ? chars.slice(0, remainingChars).join("") : rText;
+        remainingChars -= chars.length;
+        if (!sliced) continue;
+        const rColor = typeof r === "object" && typeof r.color === "string" ? normalizeColor(r.color) : undefined;
+        const rWeight = typeof r === "object" ? (finite(r.weight) ?? finite(r.fontWeight)) : undefined;
+        const rStyle: "normal" | "italic" | undefined =
+          typeof r === "object"
+            ? r.italic === true || r.fontStyle === "italic"
+              ? "italic"
+              : r.italic === false || r.fontStyle === "normal"
+                ? "normal"
+                : undefined
+            : undefined;
+        const rSize = typeof r === "object" ? (finite(r.size) ?? finite(r.fontSize)) : undefined;
+        const segW = measureSegment(sliced, rSize ?? type.fontSize, rWeight ?? type.fontWeight, rStyle ?? fontStyle);
+        totalW += segW;
+        tempRuns.push({
+          text: sliced,
+          width: segW,
+          ...(rColor ? { color: rColor } : {}),
+          ...(rWeight !== undefined ? { fontWeight: Math.round(rWeight) } : {}),
+          ...(rStyle ? { fontStyle: rStyle } : {}),
+          ...(rSize !== undefined ? { fontSize: round4(rSize) } : {}),
+        });
+      }
+      computedRunWidth = totalW;
+      const lineX =
+        align === "center"
+          ? box.x + (box.width - totalW) / 2
+          : align === "right"
+            ? box.x + (box.width - totalW)
+            : box.x;
+      let cursorX = lineX;
+      builtRuns = tempRuns.map((tr) => {
+        const out: DisplayTextRun = {
+          text: tr.text,
+          x: round4(cursorX),
+          width: round4(tr.width),
+          ...(tr.color ? { color: tr.color } : {}),
+          ...(tr.fontWeight !== undefined ? { fontWeight: tr.fontWeight } : {}),
+          ...(tr.fontStyle ? { fontStyle: tr.fontStyle } : {}),
+          ...(tr.fontSize !== undefined ? { fontSize: tr.fontSize } : {}),
+        };
+        cursorX += tr.width;
+        return out;
+      });
+    }
+
     const measuredWidth =
-      type.lineWidths?.[index] !== undefined && text === rawLines[index]
-        ? type.lineWidths[index]!
-        : state.measurer
-          ? state.measurer.measure(text, {
-              fontFamily: type.fontFamily,
-              fontSize: type.fontSize,
-              fontWeight: type.fontWeight,
-              fontStyle,
-              ...(type.letterSpacing !== undefined ? { letterSpacing: type.letterSpacing } : {}),
-            }).width
-          : text.length * type.fontSize * 0.55;
+      computedRunWidth !== undefined
+        ? computedRunWidth
+        : type.lineWidths?.[index] !== undefined && text === rawLines[index]
+          ? type.lineWidths[index]!
+          : measureSegment(text, type.fontSize, type.fontWeight, fontStyle);
     const x =
       align === "center"
         ? box.x + (box.width - measuredWidth) / 2
@@ -672,12 +898,14 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
       y: round4(y),
       baselineY: round4(y + bOffset),
       width: round4(measuredWidth),
+      ...(builtRuns && builtRuns.length > 0 ? { runs: builtRuns } : {}),
     };
   });
 
   const id = allocId(state, preferredNodeId(el), "text");
+  const shadow = extractNodeShadow(el);
   state.ops.push({
-    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode)),
+    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode), { shadow }),
     kind: "text",
     lines,
     fontFamily: type.fontFamily,
@@ -695,7 +923,7 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
 function emitImage(el: MediaElement, state: LowerState, inherited: InheritedState): void {
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
-  const box = boxOf(el);
+  const box = boxOf(el, inherited);
   const radius = paint.radius !== undefined && paint.radius > 0 ? paint.radius : undefined;
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
@@ -708,8 +936,10 @@ function emitImage(el: MediaElement, state: LowerState, inherited: InheritedStat
     el.props.fit === "contain" || el.props.fit === "fill" ? el.props.fit : "cover";
   const pixelArt = el.props.pixelArt === true ? true : undefined;
   const id = allocId(state, preferredNodeId(el), "image");
+  const mask = extractNodeMask(el);
+  const shadow = extractNodeShadow(el);
   state.ops.push({
-    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode)),
+    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode), { mask, shadow }),
     kind: "image",
     asset: src,
     fit,
@@ -718,84 +948,343 @@ function emitImage(el: MediaElement, state: LowerState, inherited: InheritedStat
   });
 }
 
-function tokenLines(tokens: readonly HighlightToken[]): HighlightToken[][] {
-  const lines: HighlightToken[][] = [[]];
-  for (const token of tokens) {
-    const parts = token.text.split("\n");
-    parts.forEach((part, index) => {
-      if (index > 0) lines.push([]);
-      if (part) lines[lines.length - 1]!.push({ text: part, color: token.color });
-    });
+function emitVideo(el: MediaElement, state: LowerState, inherited: InheritedState): void {
+  if (typeof el.props.html === "string" && el.props.html.length > 0) {
+    pushIssue(state, el, "UNSUPPORTED_NODE", "Video with raw html is browser-only and cannot be lowered to DisplayList");
+    return;
   }
-  return lines;
+  const paint = resolvePaint(el);
+  checkPaintIssues(el, paint, state);
+  const box = boxOf(el, inherited);
+  const radius = paint.radius !== undefined && paint.radius > 0 ? paint.radius : undefined;
+  const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
+  if (nodeState.opacity <= 0) return;
+  const src = typeof el.props.src === "string" ? el.props.src : "";
+  if (!src) {
+    pushIssue(state, el, "MISSING_VIDEO_SRC", "Video node is missing src");
+    return;
+  }
+  const fit: "cover" | "contain" | "fill" =
+    el.props.fit === "contain" || el.props.fit === "fill" ? el.props.fit : "cover";
+  const atSeconds = finite(el.props.at) ?? finite(el.props.start);
+  const id = allocId(state, preferredNodeId(el), "video");
+  const mask = extractNodeMask(el);
+  const shadow = extractNodeShadow(el);
+  state.ops.push({
+    ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode), { mask, shadow }),
+    kind: "video",
+    asset: src,
+    fit,
+    ...(radius !== undefined ? { radius: round4(radius) } : {}),
+    ...(atSeconds !== undefined ? { atSeconds: round4(atSeconds) } : {}),
+  });
 }
 
 function emitCode(el: MediaElement, state: LowerState, inherited: InheritedState): void {
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
-  const box = boxOf(el);
-  const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
+  const box = boxOf(el, inherited);
+  const nodeState = deriveNodeState(el, paint, inherited, false);
   if (nodeState.opacity <= 0) return;
-  const source = typeof el.props.code === "string" ? el.props.code : childText(el);
-  const theme = (typeof el.props.theme === "string" ? el.props.theme : "dark-plus") as ThemeName;
-  const colored = tokenize(source, theme);
-  const reveal = clampReveal(el.props.reveal);
-  const bg = normalizeColor(colored.background) ?? "#1e1e1e";
-  const fg = normalizeColor(colored.foreground) ?? "#d4d4d4";
+  const blendMode = toDisplayBlendMode(paint.blendMode);
 
-  const bgId = allocId(state, preferredNodeId(el) ? `${preferredNodeId(el)}/bg` : undefined, "code-bg");
+  if (!isStructuredCodeProps(el.props)) {
+    emitBoxPaint(el, paint, box, nodeState, state);
+    return;
+  }
+
+  const props = el.props as StructuredCodeProps & Record<string, unknown>;
+  const bg = normalizeColor(props.background) ?? "#1e1e1e";
+  const fg = normalizeColor(props.foreground) ?? "#d4d4d4";
+  const baseNodeId = preferredNodeId(el);
+
+  const bgId = allocId(state, baseNodeId ? `${baseNodeId}/bg` : undefined, "code-bg");
   let stroke: DisplayStroke | undefined;
   if (paint.border && paint.border.width > 0) {
     const color = normalizeColor(paint.border.color);
     if (color) stroke = { color, width: round4(paint.border.width) };
   }
   state.ops.push({
-    ...buildOpBase(bgId, box, nodeState, toDisplayBlendMode(paint.blendMode)),
+    ...buildOpBase(bgId, box, nodeState, blendMode),
     kind: "rect",
     fill: { kind: "solid", color: bg },
     ...(stroke ? { stroke } : {}),
     ...(paint.radius !== undefined && paint.radius > 0 ? { radius: round4(paint.radius) } : {}),
   });
 
-  const rawTextLines = tokenLines(colored.tokens).map((line, i) => {
-    const body = line.map((t) => t.text).join("");
-    if (el.props.lineNumbers === true) {
-      const gutterWidth = String(source.split("\n").length).length;
-      return `${String(i + 1).padStart(gutterWidth, " ")} ${body}`;
+  const viewportClip = transformClipRect(
+    {
+      x: box.x,
+      y: box.y,
+      width: box.width,
+      height: box.height,
+      ...(paint.radius !== undefined && paint.radius > 0 ? { radius: paint.radius } : {}),
+    },
+    nodeState.matrix,
+  );
+
+  const cam = props.camera;
+  const camX = cam && finite(cam.x) !== undefined ? cam.x! : 0;
+  const camY = cam && finite(cam.y) !== undefined ? cam.y! : 0;
+  const camZoom = cam && finite(cam.zoom) !== undefined ? cam.zoom! : 1;
+  const hasCamera = cam !== undefined && (camX !== 0 || camY !== 0 || camZoom !== 1);
+  const cameraMatrix: SceneMatrix = hasCamera
+    ? { a: camZoom, b: 0, c: 0, d: camZoom, e: box.x + camX, f: box.y + camY }
+    : IDENTITY_MATRIX;
+  const childState: InheritedState = {
+    ...nodeState,
+    matrix: multiplySceneMatrices(nodeState.matrix, cameraMatrix),
+    clips: [...nodeState.clips, viewportClip],
+  };
+
+  const pad = resolvePad(props.pad);
+  const originX = (hasCamera ? 0 : box.x) + pad.left;
+  const originY = (hasCamera ? 0 : box.y) + pad.top;
+
+  const fontSize = finite(props.fontSize) ?? 14;
+  const lineHeight = finite(props.lineHeight) ?? 1.45;
+  const fontWeight = Math.round(finite(props.fontWeight) ?? 400);
+  const cellWidth = finite(props.cellWidth) ?? fontSize * 0.6;
+  const lineBox = lineHeight * fontSize;
+  const metrics = verticalMetrics(state, props.fontFamily, fontSize, fontWeight, "normal", undefined);
+  const bOffset = baselineOffset(lineBox, metrics.ascent, metrics.descent);
+  const metricsExact = Boolean(state.measurer);
+
+  const measureWidth = (text: string, weight: number, style: "normal" | "italic"): number =>
+    state.measurer
+      ? state.measurer.measure(text, {
+          fontFamily: props.fontFamily,
+          fontSize,
+          fontWeight: weight,
+          fontStyle: style,
+        }).width
+      : Array.from(text).length * cellWidth;
+
+  const emitOverlayRect = (r: CodeRectOverlay, layer: "under" | "over"): void => {
+    const opOpacity = clamp01(childState.opacity * clamp01(r.opacity ?? 1));
+    if (opOpacity <= 0) return;
+    const opState: InheritedState = { ...childState, opacity: opOpacity };
+    const rx = originX + r.x;
+    const ry = originY + r.y;
+    const rw = Math.max(0, r.width);
+    const rh = Math.max(0, r.height);
+    const fillColor = r.fill ? normalizeColor(r.fill) : undefined;
+    const strokeColor = r.stroke ? normalizeColor(r.stroke) : undefined;
+    if (fillColor || strokeColor) {
+      const rid = allocId(state, r.id ? `${baseNodeId ?? "code"}/${r.id}` : undefined, `code-${layer}-rect`);
+      state.ops.push({
+        ...buildOpBase(rid, { x: rx, y: ry, width: rw, height: rh }, opState, blendMode),
+        kind: "rect",
+        ...(fillColor ? { fill: { kind: "solid", color: fillColor } } : {}),
+        ...(strokeColor ? { stroke: { color: strokeColor, width: round4(r.strokeWidth ?? 1) } } : {}),
+        ...(r.radius !== undefined && r.radius > 0 ? { radius: round4(r.radius) } : {}),
+      });
     }
-    return body;
-  });
-  const linesText = reveal !== undefined && reveal < 1 ? sliceStringLinesByReveal(rawTextLines, reveal) : rawTextLines;
-  const pad = resolvePad(el.props.pad);
-  const advance = CODE_LINE_HEIGHT * CODE_FONT_SIZE;
-  const metrics = verticalMetrics(state, CODE_FONT_FAMILY, CODE_FONT_SIZE, 400, "normal", undefined);
-  const bOffset = baselineOffset(advance, metrics.ascent, metrics.descent);
-  const x = box.x + pad.left;
-  const y0 = box.y + pad.top;
-  const lines: DisplayTextLine[] = linesText.map((text, i) => {
-    const y = y0 + i * advance;
-    return {
-      text,
-      x: round4(x),
-      y: round4(y),
-      baselineY: round4(y + bOffset),
-      width: round4(text.length * CODE_FONT_SIZE * 0.6),
+    if (r.borderLeft && r.borderLeft.width > 0) {
+      const bColor = normalizeColor(r.borderLeft.color);
+      if (bColor) {
+        const bid = allocId(state, undefined, `code-${layer}-border`);
+        state.ops.push({
+          ...buildOpBase(bid, { x: rx, y: ry, width: r.borderLeft.width, height: rh }, opState, blendMode),
+          kind: "rect",
+          fill: { kind: "solid", color: bColor },
+        });
+      }
+    }
+  };
+
+  const emitOverlayPath = (p: CodePathOverlay, layer: "under" | "over"): void => {
+    const d = p.d.trim();
+    if (!d) return;
+    const opOpacity = clamp01(childState.opacity * clamp01(p.opacity ?? 1));
+    if (opOpacity <= 0) return;
+    const fillColor = p.fill ? normalizeColor(p.fill) : undefined;
+    const strokeColor = p.stroke ? normalizeColor(p.stroke) : undefined;
+    if (!fillColor && !strokeColor) return;
+    const opState: InheritedState = {
+      ...childState,
+      matrix:
+        originX !== 0 || originY !== 0
+          ? multiplySceneMatrices(childState.matrix, { a: 1, b: 0, c: 0, d: 1, e: originX, f: originY })
+          : childState.matrix,
+      opacity: opOpacity,
     };
-  });
-  const textId = allocId(state, preferredNodeId(el) ? `${preferredNodeId(el)}/text` : undefined, "code-text");
-  state.ops.push({
-    ...buildOpBase(textId, { x, y: y0, width: Math.max(0, box.width - pad.left - pad.right), height: Math.max(0, box.height - pad.top - pad.bottom) }, nodeState, toDisplayBlendMode(paint.blendMode)),
-    kind: "text",
-    lines,
-    fontFamily: CODE_FONT_FAMILY,
-    fontSize: CODE_FONT_SIZE,
-    fontWeight: 400,
-    fontStyle: "normal",
-    lineHeight: CODE_LINE_HEIGHT,
-    align: "left",
-    color: fg,
-    metricsExact: false,
-  });
+    const pid = allocId(state, undefined, `code-${layer}-path`);
+    state.ops.push({
+      ...buildOpBase(
+        pid,
+        { x: 0, y: 0, width: props.contentWidth ?? box.width, height: props.contentHeight ?? box.height },
+        opState,
+        blendMode,
+      ),
+      kind: "path",
+      d,
+      ...(fillColor ? { fill: { kind: "solid", color: fillColor } } : {}),
+      ...(strokeColor ? { stroke: { color: strokeColor, width: round4(p.strokeWidth ?? 1) } } : {}),
+    });
+  };
+
+  const allRects = props.rects ?? [];
+  for (const r of allRects) {
+    if (r.layer !== "over") emitOverlayRect(r, "under");
+  }
+  const allPaths = props.paths ?? [];
+  for (const p of allPaths) {
+    if (p.layer !== "over") emitOverlayPath(p, "under");
+  }
+
+  if (props.gutter) {
+    const gutterWidth = finite(props.gutter.width) ?? 0;
+    const gutterFallbackColor = normalizeColor(props.gutter.color) ?? fg;
+    for (const cell of props.gutter.cells) {
+      if (!cell.text) continue;
+      const cellOpacity = clamp01(childState.opacity * clamp01(cell.opacity ?? props.gutter.opacity ?? 1));
+      if (cellOpacity <= 0) continue;
+      const cellColor = (cell.color ? normalizeColor(cell.color) : undefined) ?? gutterFallbackColor;
+      const cellY = originY + cell.y;
+      const cellW = Math.max(gutterWidth, measureWidth(cell.text, fontWeight, "normal"));
+      const gid = allocId(state, undefined, "code-gutter");
+      state.ops.push({
+        ...buildOpBase(gid, { x: originX, y: cellY, width: cellW, height: lineBox }, { ...childState, opacity: cellOpacity }, blendMode),
+        kind: "text",
+        lines: [{
+          text: cell.text,
+          x: round4(originX),
+          y: round4(cellY),
+          baselineY: round4(cellY + bOffset),
+          width: round4(measureWidth(cell.text, fontWeight, "normal")),
+        }],
+        fontFamily: props.fontFamily,
+        fontSize: round4(fontSize),
+        fontWeight,
+        fontStyle: "normal",
+        lineHeight: round4(lineHeight),
+        align: "left",
+        color: cellColor,
+        metricsExact,
+      });
+    }
+  }
+
+  if (props.tokens && props.tokens.length > 0) {
+    for (const tok of props.tokens) {
+      const tokOpacity = clamp01(childState.opacity * clamp01(tok.opacity ?? 1));
+      if (tokOpacity <= 0) continue;
+      const px = originX + tok.x;
+      const py = originY + tok.y;
+      const tokWeight = tok.bold ? 700 : fontWeight;
+      const tokStyle: "normal" | "italic" = tok.italic ? "italic" : "normal";
+      const tokW = measureWidth(tok.text, tokWeight, tokStyle);
+      const tx = tok.tx ?? 0;
+      const ty = tok.ty ?? 0;
+      const scale = tok.scale ?? 1;
+      let tokMatrix = childState.matrix;
+      if (tx !== 0 || ty !== 0 || Math.abs(scale - 1) > 1e-4) {
+        const localFlip: SceneMatrix = {
+          a: scale,
+          b: 0,
+          c: 0,
+          d: scale,
+          e: px + tx - px * scale,
+          f: py + ty - py * scale,
+        };
+        tokMatrix = multiplySceneMatrices(childState.matrix, localFlip);
+      }
+      const tokState: InheritedState = { ...childState, matrix: tokMatrix, opacity: tokOpacity };
+
+      if (tok.background) {
+        const bgColor = normalizeColor(tok.background);
+        if (bgColor) {
+          const tbgId = allocId(state, undefined, "code-tok-bg");
+          state.ops.push({
+            ...buildOpBase(tbgId, { x: px, y: py, width: tokW, height: lineBox }, tokState, blendMode),
+            kind: "rect",
+            fill: { kind: "solid", color: bgColor },
+          });
+        }
+      }
+      if (!tok.text) continue;
+      const tokColor = (tok.color ? normalizeColor(tok.color) : undefined) ?? fg;
+      const tid = allocId(state, `${baseNodeId ?? "code"}/tok/${tok.id}`, "code-tok");
+      state.ops.push({
+        ...buildOpBase(tid, { x: px, y: py, width: tokW, height: lineBox }, tokState, blendMode),
+        kind: "text",
+        lines: [{
+          text: tok.text,
+          x: round4(px),
+          y: round4(py),
+          baselineY: round4(py + bOffset),
+          width: round4(tokW),
+        }],
+        fontFamily: props.fontFamily,
+        fontSize: round4(fontSize),
+        fontWeight: tokWeight,
+        fontStyle: tokStyle,
+        lineHeight: round4(lineHeight),
+        align: "left",
+        color: tokColor,
+        metricsExact,
+      });
+    }
+  } else if (props.lines && props.lines.length > 0) {
+    const gutterW = finite(props.gutter?.width) ?? 0;
+    for (const line of props.lines) {
+      const lineOpacity = clamp01(childState.opacity * clamp01(line.opacity ?? 1));
+      if (lineOpacity <= 0) continue;
+      let cursorX = originX + gutterW;
+      const lineY = originY + line.y;
+      for (const run of line.runs) {
+        const runWeight = run.bold ? 700 : fontWeight;
+        const runStyle: "normal" | "italic" = run.italic ? "italic" : "normal";
+        const runW = measureWidth(run.text, runWeight, runStyle);
+        const runOpacity = clamp01(lineOpacity * clamp01(run.opacity ?? 1));
+        if (runOpacity > 0) {
+          if (run.background) {
+            const bgColor = normalizeColor(run.background);
+            if (bgColor) {
+              const rbgId = allocId(state, undefined, "code-run-bg");
+              state.ops.push({
+                ...buildOpBase(rbgId, { x: cursorX, y: lineY, width: runW, height: lineBox }, { ...childState, opacity: runOpacity }, blendMode),
+                kind: "rect",
+                fill: { kind: "solid", color: bgColor },
+              });
+            }
+          }
+          if (/\S/.test(run.text)) {
+            const runColor = (run.color ? normalizeColor(run.color) : undefined) ?? fg;
+            const rid = allocId(state, undefined, "code-run");
+            state.ops.push({
+              ...buildOpBase(rid, { x: cursorX, y: lineY, width: runW, height: lineBox }, { ...childState, opacity: runOpacity }, blendMode),
+              kind: "text",
+              lines: [{
+                text: run.text,
+                x: round4(cursorX),
+                y: round4(lineY),
+                baselineY: round4(lineY + bOffset),
+                width: round4(runW),
+              }],
+              fontFamily: props.fontFamily,
+              fontSize: round4(fontSize),
+              fontWeight: runWeight,
+              fontStyle: runStyle,
+              lineHeight: round4(lineHeight),
+              align: "left",
+              color: runColor,
+              metricsExact,
+            });
+          }
+        }
+        cursorX += runW;
+      }
+    }
+  }
+
+  for (const r of allRects) {
+    if (r.layer === "over") emitOverlayRect(r, "over");
+  }
+  for (const p of allPaths) {
+    if (p.layer === "over") emitOverlayPath(p, "over");
+  }
 }
 
 // --- Vector traversal & defs resolution ---
@@ -1092,11 +1581,17 @@ function emitVectorNode(
     el.props.blendMode === "overlay"
       ? el.props.blendMode
       : inherited.blendMode;
+  const provenance = extractNodeProvenance(el, inherited);
+  const localFeather = finite(el.props.feather);
+  const nextFeather =
+    localFeather !== undefined && localFeather > 0 ? localFeather : inherited.feather;
   const nodeState: InheritedState = {
     matrix: nextMatrix,
     opacity: nextOpacity,
     ...(nextBlendMode ? { blendMode: nextBlendMode } : {}),
     clips: nextClips,
+    ...provenance,
+    ...(nextFeather !== undefined && nextFeather > 0 ? { feather: nextFeather } : {}),
     vectorPaint: nextVectorPaint,
   };
   const partId = preferredNodeId(el) ?? fallbackId;
@@ -1231,6 +1726,12 @@ function emitVectorNode(
     const stroke = resolveVectorStroke(el, inherited);
     if (!fill && !stroke) return;
     const fillRule = el.props.fillRule === "evenodd" || el.props["fill-rule"] === "evenodd" ? "evenodd" : undefined;
+    const rawTrimStart = finite(el.props.trimStart);
+    const rawTrimEnd = finite(el.props.trimEnd);
+    const rawTrimOffset = finite(el.props.trimOffset);
+    const trimStart = rawTrimStart !== undefined ? round4(clamp01(rawTrimStart)) : undefined;
+    const trimEnd = rawTrimEnd !== undefined ? round4(clamp01(rawTrimEnd)) : undefined;
+    const trimOffset = rawTrimOffset !== undefined ? round4(rawTrimOffset) : undefined;
     const bounds = el.layout ?? { x: 0, y: 0, width: state.canvasWidth, height: state.canvasWidth };
     const id = allocId(state, partId, "path");
     state.ops.push({
@@ -1240,11 +1741,14 @@ function emitVectorNode(
       ...(fill ? { fill } : {}),
       ...(fillRule ? { fillRule } : {}),
       ...(stroke ? { stroke } : {}),
+      ...(trimStart !== undefined ? { trimStart } : {}),
+      ...(trimEnd !== undefined ? { trimEnd } : {}),
+      ...(trimOffset !== undefined ? { trimOffset } : {}),
     });
     return;
   }
 
-  if (el.type === "image" || el.type === "Image") {
+  if (el.type === "VectorImage" || el.type === "image" || el.type === "Image") {
     const asset =
       typeof el.props.href === "string"
         ? el.props.href
@@ -1262,11 +1766,11 @@ function emitVectorNode(
         ? el.props.fit
         : par === "none"
           ? "fill"
-          : par.includes("meet")
+          : (!par && el.type === "VectorImage") || par.includes("meet")
             ? "contain"
             : "cover";
     const pixelArt =
-      el.props.pixelArt === true || el.props["image-rendering"] === "pixelated" ? true : undefined;
+      el.props.pixelArt === true || el.props.imageRendering === "pixelated" || el.props["image-rendering"] === "pixelated" ? true : undefined;
     const id = allocId(state, partId, "image");
     state.ops.push({
       ...buildOpBase(id, { x, y, width, height }, nodeState),
@@ -1328,7 +1832,7 @@ function emitVectorNode(
 function emitVectorRoot(el: MediaElement, state: LowerState, inherited: InheritedState): void {
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
-  const box = boxOf(el);
+  const box = boxOf(el, inherited);
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
 
@@ -1351,8 +1855,12 @@ function emitVectorRoot(el: MediaElement, state: LowerState, inherited: Inherite
 }
 
 function emitNode(el: MediaElement, state: LowerState, inherited: InheritedState): void {
-  if (el.type === "Html" || el.type === "Video" || el.type === "Plate" || el.type === "foreignObject") {
+  if (el.type === "Html" || el.type === "Plate" || el.type === "foreignObject") {
     pushIssue(state, el, "UNSUPPORTED_NODE", `${el.type} is browser-only and cannot be lowered to DisplayList`);
+    return;
+  }
+  if (el.type === "Video") {
+    emitVideo(el, state, inherited);
     return;
   }
   const className = [el.props.class, el.props.className].filter(
@@ -1381,7 +1889,7 @@ function emitNode(el: MediaElement, state: LowerState, inherited: InheritedState
 
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
-  const box = boxOf(el);
+  const box = boxOf(el, inherited);
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
 
@@ -1389,8 +1897,17 @@ function emitNode(el: MediaElement, state: LowerState, inherited: InheritedState
     emitBoxPaint(el, paint, box, nodeState, state);
   }
 
+  const borderInset = paint.border && paint.border.width > 0 ? paint.border.width : 0;
+  const childState: InheritedState = borderInset > 0
+    ? {
+        ...nodeState,
+        borderOffsetX: (nodeState.borderOffsetX ?? 0) + borderInset,
+        borderOffsetY: (nodeState.borderOffsetY ?? 0) + borderInset,
+      }
+    : nodeState;
+
   for (const child of el.children) {
-    if (isMediaElement(child)) emitNode(child, state, nodeState);
+    if (isMediaElement(child)) emitNode(child, state, childState);
   }
 }
 

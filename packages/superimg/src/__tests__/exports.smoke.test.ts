@@ -4,7 +4,8 @@
 // Keep their imports outside happy-dom's browser URL environment.
 import { describe, it, expect } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { collectSourceImports } from "@superimg/build-config/scan-imports";
@@ -17,33 +18,35 @@ const pkg = JSON.parse(
 
 /** Built artifacts that must be importable in Node after `pnpm run build`. */
 const distEntrypoints = [
-  ["charts", "charts.js"],
   ["index", "index.js"],
+  ["stdlib", "stdlib.js"],
+  ["compose", "compose.js"],
+  ["scene", "scene.js"],
+  ["charts", "charts.js"],
+  ["arrange", "arrange.js"],
+  ["code", "code.js"],
+  ["destinations", "destinations.js"],
+  ["transcript", "transcript.js"],
+  ["review", "review.js"],
+  ["ir", "ir.js"],
   ["runtime.node", "runtime.node.js"],
   ["runtime.browser", "runtime.browser.js"],
-  ["browser-export", "browser-export.js"],
   ["runtime.edge", "runtime.edge.js"],
   ["runtime/html", "runtime/html.js"],
-  ["player", "player.js"],
-  ["player/program", "player/program.js"],
-  ["composition/prepare", "composition/prepare.js"],
-  ["destinations", "destinations.js"],
-  ["interactive/define", "interactive/define.js"],
-  ["interactive/player", "interactive/player.js"],
-  ["react/interactive", "react/interactive.js"],
-  ["player/dom", "player/dom.js"],
-  ["ir", "ir.js"],
+  ["browser-export", "browser-export.js"],
   ["bundler-browser", "bundler-browser.js"],
+  ["player", "player.js"],
+  ["interactive", "interactive.js"],
+  ["inspection", "inspection.js"],
   ["react/index", "react/index.js"],
   ["react/react-server", "react/react-server.js"],
-  ["react/player", "react/player.js"],
   ["react/compile", "react/compile.js"],
-  ["react/session", "react/session.js"],
-  ["stdlib/code", "stdlib/code.js"],
-  ["stdlib/easing", "stdlib/easing.js"],
-  ["stdlib/math", "stdlib/math.js"],
-  ["stdlib/text", "stdlib/text.js"],
-  ["transcript", "transcript.js"],
+  ["frameworks/next", "frameworks/next.js"],
+  ["frameworks/next.react-server", "frameworks/next.react-server.js"],
+  ["frameworks/astro", "frameworks/astro.js"],
+  ["frameworks/react-router", "frameworks/react-router.js"],
+  ["frameworks/tanstack-start", "frameworks/tanstack-start.js"],
+  ["frameworks/docusaurus", "frameworks/docusaurus.js"],
 ] as const;
 
 function walkRelativeGraph(entryRel: string, seen = new Set<string>()): Set<string> {
@@ -127,6 +130,48 @@ describe("built dist entrypoints load", () => {
     ).not.toThrow();
   });
 
+  it("typechecks bundled dist declarations for MediaChild / MediaNode assignability", () => {
+    const dir = mkdtempSync(join(tmpdir(), "superimg-dts-consumer-"));
+    try {
+      const rootDts = join(distRoot, "index.js");
+      const codeDts = join(distRoot, "code.js");
+      const consumerFile = join(dir, "consumer.ts");
+      writeFileSync(
+        consumerFile,
+        [
+          `import { Frame, Vector, vector, type MediaChild, type MediaNode } from ${JSON.stringify(rootDts)};`,
+          `import { Code } from ${JSON.stringify(codeDts)};`,
+          `const c: MediaChild = vector.rect({ width: 10, height: 10 });`,
+          `const g: MediaNode = vector.group({ blendMode: "darken" }, c, vector.circle({ cx: 5, cy: 5, r: 4 }));`,
+          `const v: MediaNode = Vector({ width: 100, height: 100 }, g);`,
+          `const k: MediaChild = Code({ code: "const x = 1;", blendMode: "multiply" });`,
+          `export const root: MediaNode = Frame({ width: 100, height: 100, blendMode: "screen" }, v, k);`,
+        ].join("\n"),
+        "utf8",
+      );
+      const repoRoot = resolve(__dirname, "..", "..", "..", "..");
+      const tscBin = join(repoRoot, "node_modules", ".bin", "tsc");
+      execFileSync(
+        tscBin,
+        [
+          "--noEmit",
+          "--strict",
+          "--target",
+          "ES2022",
+          "--module",
+          "NodeNext",
+          "--moduleResolution",
+          "NodeNext",
+          "--skipLibCheck",
+          consumerFile,
+        ],
+        { cwd: dir, stdio: "pipe", encoding: "utf8" },
+      );
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
 });
 
 describe("clean-break public runtime surfaces", () => {
@@ -149,34 +194,56 @@ describe("clean-break public runtime surfaces", () => {
     expect(mod.getDestination("youtube").id).toBe("youtube");
   });
 
-  it("separates interactive authoring, framework-neutral playback and React", async () => {
-    const [define, player, react, dom] = await Promise.all([
-      import(pathToFileURL(join(distRoot, "interactive/define.js")).href),
-      import(pathToFileURL(join(distRoot, "interactive/player.js")).href),
-      import(pathToFileURL(join(distRoot, "react/interactive.js")).href),
-      import(pathToFileURL(join(distRoot, "player/dom.js")).href),
+  it("exposes unified stdlib barrel and authoring primitives", async () => {
+    const [root, stdlib, scene, compose] = await Promise.all([
+      import(pathToFileURL(join(distRoot, "index.js")).href),
+      import(pathToFileURL(join(distRoot, "stdlib.js")).href),
+      import(pathToFileURL(join(distRoot, "scene.js")).href),
+      import(pathToFileURL(join(distRoot, "compose.js")).href),
     ]);
-    expect(define.defineInteractive).toBeTypeOf("function");
-    expect(define).not.toHaveProperty("createInteractivePlayer");
-    expect(define).not.toHaveProperty("InteractivePlayer");
-    expect(player.createInteractivePlayer).toBeTypeOf("function");
-    expect(player).not.toHaveProperty("defineInteractive");
-    expect(player).not.toHaveProperty("InteractivePlayer");
+    expect(root.svgFragment).toBeTypeOf("function");
+    expect(stdlib.span).toBeTypeOf("function");
+    expect(stdlib.env).toBeTypeOf("function");
+    expect(stdlib.seededRandom).toBeTypeOf("function");
+    expect(stdlib.clamp).toBeTypeOf("function");
+    expect(stdlib.easeOutCubic).toBeTypeOf("function");
+    expect(stdlib.mix).toBeTypeOf("function");
+    expect(stdlib.onN).toBeTypeOf("function");
+    expect(stdlib.getSafeBox).toBeTypeOf("function");
+    expect(scene.visual).toBeTypeOf("function");
+    expect(scene.Scene).toBeTypeOf("function");
+    expect(scene.Instance).toBeTypeOf("function");
+    expect(compose.sequence).toBeTypeOf("function");
+    expect(compose.time).toBeTypeOf("function");
+    expect(compose.present).toBeTypeOf("function");
+    expect(compose.prepareProgram).toBeTypeOf("function");
+  });
+
+  it("separates framework-neutral playback, interactive runtime, and React", async () => {
+    const [interactive, react, player] = await Promise.all([
+      import(pathToFileURL(join(distRoot, "interactive.js")).href),
+      import(pathToFileURL(join(distRoot, "react/index.js")).href),
+      import(pathToFileURL(join(distRoot, "player.js")).href),
+    ]);
+    expect(interactive.defineInteractive).toBeTypeOf("function");
+    expect(interactive.study).toBeTypeOf("function");
+    expect(interactive.createInteractivePlayer).toBeTypeOf("function");
+    expect(interactive).not.toHaveProperty("InteractivePlayer");
     expect(react.InteractivePlayer).toBeTypeOf("function");
-    expect(dom.createDomPlayer).toBeTypeOf("function");
-    expect(dom).not.toHaveProperty("Player");
-    expect(pkg.exports).not.toHaveProperty("./interactive");
+    expect(react.Player).toBeTypeOf("function");
+    expect(react.MediaFrame).toBeTypeOf("function");
+    expect(player.createDomPlayer).toBeTypeOf("function");
+    expect(player.Player).toBeTypeOf("function");
+    expect(player.mountMediaScrubber).toBeTypeOf("function");
+    expect(player.renderMediaFrameHtml).toBeTypeOf("function");
   });
 
   it("keeps authoring and framework-neutral entry graphs free of React", () => {
-    for (const entry of ["interactive/define.js", "interactive/player.js", "player/dom.js"]) {
+    for (const entry of ["index.js", "stdlib.js", "interactive.js", "player.js"]) {
       const graph = walkRelativeGraph(entry);
       const imports = [...graph].flatMap((file) => collectSourceImports(readFileSync(join(distRoot, file), "utf8")));
       expect(imports.filter((specifier) => /^(?:react|react-dom)(?:\/|$)/.test(specifier))).toEqual([]);
     }
-    const authoring = [...walkRelativeGraph("interactive/define.js")]
-      .map((file) => readFileSync(join(distRoot, file), "utf8")).join("\n");
-    expect(authoring).not.toMatch(/class (?:InteractivePlayerController|InteractiveSceneController|Player|MediaSession)\b/);
   });
 
   it("separates runtime values and passive playback", async () => {
@@ -190,14 +257,12 @@ describe("clean-break public runtime surfaces", () => {
   });
 
   it("keeps React source compilation behind its opt-in subpath", async () => {
-    const [react, player, compile] = await Promise.all([
+    const [react, compile] = await Promise.all([
       import(pathToFileURL(join(distRoot, "react/index.js")).href),
-      import(pathToFileURL(join(distRoot, "react/player.js")).href),
       import(pathToFileURL(join(distRoot, "react/compile.js")).href),
     ]);
 
-    expect("Player" in react).toBe(false);
-    expect(player.Player).toBeTypeOf("function");
+    expect(react.Player).toBeTypeOf("function");
     expect("CompilingPlayer" in react).toBe(false);
     expect("useCompiler" in react).toBe(false);
     expect("useCompiledMedia" in react).toBe(false);
@@ -208,27 +273,39 @@ describe("clean-break public runtime surfaces", () => {
 });
 
 describe("package.json exports map", () => {
-  it("declares primary subpaths", () => {
+  it("declares consolidated v0.2 primary and framework subpaths", () => {
     const keys = Object.keys(pkg.exports);
-    expect(keys).toContain(".");
-    expect(keys).toContain("./runtime");
-    expect(keys).toContain("./runtime/html");
-    expect(keys).not.toContain("./operations");
-    expect(keys).toContain("./player");
-    expect(keys).not.toContain("./player/deck");
-    expect(keys).toContain("./player/program");
-    expect(keys).toContain("./composition/prepare");
-    expect(keys).toContain("./destinations");
-    expect(keys).not.toContain("./interactive");
-    expect(keys).toContain("./interactive/define");
-    expect(keys).toContain("./interactive/player");
-    expect(keys).toContain("./react/interactive");
-    expect(keys).toContain("./player/dom");
-    expect(keys).toContain("./ir");
-    expect(keys).toContain("./react");
-    expect(keys).toContain("./react/player");
-    expect(keys).toContain("./react/compile");
-    expect(keys).toContain("./react/session");
+    for (const required of [
+      ".",
+      "./stdlib",
+      "./compose",
+      "./scene",
+      "./charts",
+      "./arrange",
+      "./code",
+      "./destinations",
+      "./transcript",
+      "./review",
+      "./ir",
+      "./runtime",
+      "./runtime/html",
+      "./runtime/edge-raster",
+      "./player",
+      "./interactive",
+      "./inspection",
+      "./inspection/boundary",
+      "./browser-export",
+      "./react",
+      "./react/compile",
+      "./vite",
+      "./next",
+      "./astro",
+      "./react-router",
+      "./tanstack-start",
+      "./docusaurus",
+    ]) {
+      expect(keys).toContain(required);
+    }
     for (const removed of [
       "./define",
       "./node",
@@ -241,7 +318,24 @@ describe("package.json exports map", () => {
       "./export",
       "./runtime-web",
       "./react/export",
+      "./react/player",
+      "./react/interactive",
+      "./react/session",
+      "./player/dom",
+      "./player/scrubber",
+      "./player/program",
+      "./player/deck",
+      "./composition/prepare",
+      "./interactive/define",
+      "./interactive/player",
+      "./runtime/describe",
+      "./stdlib/math",
+      "./stdlib/easing",
+      "./stdlib/text",
+      "./stdlib/code",
+      "./stdlib/arrange",
       "./stdlib/cue",
+      "./operations",
     ]) {
       expect(keys).not.toContain(removed);
     }

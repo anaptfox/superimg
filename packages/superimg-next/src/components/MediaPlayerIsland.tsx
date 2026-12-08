@@ -13,7 +13,7 @@ import {
   type LoadResult,
   type PlayerInput,
   type PlayerProps,
-} from "@foxworth/superimg/react/player";
+} from "@foxworth/superimg/react";
 
 export type MediaPlayerIslandProps = {
   /** RSC-safe props from createServerPayload / toClientProps. */

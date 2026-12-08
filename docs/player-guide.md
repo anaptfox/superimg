@@ -17,7 +17,7 @@ await player.seek({ frame: 12 });
 React:
 
 ```tsx
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import launch from "./launch.media";
 
 export function LaunchPreview() {
@@ -25,7 +25,7 @@ export function LaunchPreview() {
 }
 ```
 
-It does not expose semantic scene queries, guides, actions, or hit targets. Those belong to `InteractivePlayer` from `@foxworth/superimg/react/interactive`.
+It does not expose semantic scene queries, guides, actions, or hit targets. Those belong to `InteractivePlayer` from `@foxworth/superimg/react` and `defineInteractive` from `@foxworth/superimg/interactive`.
 
 Collections remain a server-side export concept. Local preview resolves the collection once and sends only the selected entry to the passive Player.
 
@@ -42,7 +42,7 @@ Programs retain their own timing. The host owns navigation controls and policy.
 
 ```ts
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 import { story } from "./story.js";
 
 const player = new Player({ container: "#stage", playbackMode: "once" });

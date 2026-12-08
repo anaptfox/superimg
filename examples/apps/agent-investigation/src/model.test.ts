@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { arrange } from '@foxworth/superimg/stdlib/arrange';
+import { arrange } from '@foxworth/superimg/arrange';
 import { schedule } from './model.ts';
 import { makeRequest, type View } from './requests.ts';
 import { makeMedia } from './investigation.media.ts';

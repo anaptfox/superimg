@@ -2,7 +2,7 @@ import { createElement, useEffect, useImperativeHandle, type ReactNode } from "r
 import { act, cleanup, fireEvent, render, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { InteractivePlayerProps, InteractivePlayerRef } from "../../../../superimg-interactive/src/InteractivePlayer.js";
-import type { SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneSnapshot } from "@foxworth/superimg/interactive";
 import type { Artwork } from "../../../../../apps/scene-studio/src/kit/artwork.js";
 
 const harness = vi.hoisted(() => ({
@@ -19,7 +19,7 @@ vi.mock("react", async importOriginal => ({
   ViewTransition: ({ children }: { children: ReactNode }) => children,
 }));
 
-vi.mock("@foxworth/superimg/react/interactive", () => ({
+vi.mock("@foxworth/superimg/react", () => ({
   InteractivePlayer: (props: InteractivePlayerProps<Record<string, unknown>>) => {
     harness.props = props;
     useImperativeHandle(props.ref, () => ({

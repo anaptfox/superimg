@@ -4,9 +4,11 @@ import {
   attachInteractiveActions,
   defineInteractive,
   lowerInteractiveDefinition,
+  recordPath,
   resolveInteractiveClock,
 } from "./definition.js";
 import { createInteractiveSceneAuthoring } from "./semantic.js";
+import { defineStateMachine } from "./define.js";
 import { Frame, Html, Text, Scene, Instance, visual, h } from "@superimg/stdlib/tree";
 import { lower } from "@superimg/stdlib/tree/lower";
 
@@ -189,7 +191,7 @@ describe("defineInteractive", () => {
     };
     const target = { closest: (selector: string) => selector === "[data-si-node][data-si-actions]" ? node : null };
     clickHandler?.({ target } as unknown as Event);
-    expect(actions).toEqual([{ action: "accept", nodeId: "accept", frame: 12 }]);
+    expect(actions).toEqual([{ action: "accept", trigger: "click", nodeId: "accept", frame: 12 }]);
     dispose();
     Object.assign(globalThis, { HTMLIFrameElement: priorIframeClass });
   });
@@ -248,6 +250,111 @@ describe("defineInteractive", () => {
     expect((authoredRoot.children[0] as typeof stable).children).toBe(stable.children);
     expect(lower(output)).not.toContain('data-si-scene-id="world"');
     expect(runtime.getInteractiveSnapshot().nodes.map(node => node.id)).toContain("world/actor");
+  });
+
+  it("recordPath() compiles an interactive definition + parameter/step keyframes into a deterministic VideoDefinition", () => {
+    const explainer = defineInteractive<{ count: number; mode: string }>({
+      size: { width: 640, height: 360 },
+      sample: { count: 1, mode: "intro" },
+      guide: {
+        id: "explainer",
+        steps: [
+          { id: "start", label: "Start", duration: "1s", scene: {}, data: { mode: "start" } },
+          { id: "deep", label: "Deep", duration: "1s", scene: {}, data: { mode: "deep" } },
+        ],
+      },
+      render(ctx) {
+        return Frame(
+          { width: ctx.width, height: ctx.height },
+          Text({ id: "readout", entity: "readout" }, `${ctx.data.mode}:${ctx.data.count}`),
+        );
+      },
+    });
+
+    const recorded = recordPath(
+      explainer,
+      [
+        { atSeconds: 0, data: { count: 1 } },
+        { atSeconds: 1.5, step: "deep", data: { count: 42 } },
+      ],
+      { durationSeconds: 3, fps: 30 },
+    );
+
+    expect(recorded.kind).toBe("media");
+    expect(recorded.media).toBe("video");
+    expect(recorded.config?.duration).toBe("3s");
+
+    const frame0 = lower(
+      recorded.render({
+        sceneId: "scene",
+        timeline: { frame: 0, seconds: 0 },
+        width: 640,
+        height: 360,
+        data: { count: 1, mode: "intro" },
+      } as RenderContext<{ count: number; mode: string }>),
+    );
+    expect(frame0).toContain("start:1");
+
+    const frameLate = lower(
+      recorded.render({
+        sceneId: "scene",
+        timeline: { frame: 60, seconds: 2.0 },
+        width: 640,
+        height: 360,
+        data: { count: 1, mode: "intro" },
+      } as RenderContext<{ count: number; mode: string }>),
+    );
+    expect(frameLate).toContain("deep:42");
+
+    expect(() =>
+      recordPath(explainer, [{ atSeconds: 0, step: "nonexistent" }]),
+    ).toThrow(/unknown guide step/i);
+  });
+
+  it("recordPath() drives a pure stateMachine() through scripted trigger keyframes", () => {
+    const rigMachine = defineStateMachine({
+      id: "pet",
+      initial: "idle",
+      states: {
+        idle: { scale: 1.0, mood: "calm" },
+        puff: { scale: 1.5, mood: "puffed" },
+      },
+      transitions: [
+        { from: "idle", to: "puff", trigger: "puff", duration: 0.4, easing: "linear" },
+      ],
+    });
+
+    const rig = defineInteractive<{ scale: number; mood: string }>({
+      size: { width: 400, height: 300 },
+      sample: { scale: 1, mood: "calm" },
+      guide: {
+        id: "rig",
+        steps: [{ id: "main", label: "Main", duration: "2s", scene: {} }],
+      },
+      render(ctx) {
+        return Frame(
+          { width: ctx.width, height: ctx.height },
+          Text({ id: "pose" }, `${ctx.data.mood}:${Number(ctx.data.scale).toFixed(2)}`),
+        );
+      },
+    });
+
+    const recorded = recordPath(
+      rig,
+      [{ atSeconds: 0.5, trigger: "puff" }],
+      { durationSeconds: 2, fps: 30, stateMachine: rigMachine },
+    );
+
+    const mid = lower(
+      recorded.render({
+        sceneId: "scene",
+        timeline: { frame: 21, seconds: 0.7 },
+        width: 400,
+        height: 300,
+        data: { scale: 1, mood: "calm" },
+      } as RenderContext<{ scale: number; mood: string }>),
+    );
+    expect(mid).toContain("puffed:1.25");
   });
 
 });

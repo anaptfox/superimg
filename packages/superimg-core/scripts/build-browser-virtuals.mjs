@@ -33,6 +33,7 @@ const typesEntry = join(pkgRoot, "..", "superimg-types", "dist", "index.js");
 const interactiveSrc = join(pkgRoot, "..", "superimg-interactive", "src");
 const interactiveEntry = join(interactiveSrc, "define.ts");
 const runtimeEntry = join(srcDir, "template-runtime.ts");
+const composeEntry = join(srcDir, "composition.ts");
 
 function requireFile(path, label) {
   if (!existsSync(path)) {
@@ -66,13 +67,10 @@ function gatherFiles(dir, exts = [".ts", ".js"]) {
 export function computeSourceHash() {
   const files = [
     runtimeEntry,
+    composeEntry,
     typesEntry,
     ...gatherFiles(interactiveSrc),
-    join(stdlibDist, "code.js"),
-    join(stdlibDist, "cue", "index.js"),
-    join(stdlibDist, "text.js"),
-    ...gatherFiles(join(stdlibDist, "charts")),
-    ...gatherFiles(join(stdlibDist, "chunks")),
+    ...gatherFiles(stdlibDist, [".js"]),
     join(__dirname, "build-browser-virtuals.mjs"),
     ...gatherFiles(join(srcDir, "composition")),
     ...gatherFiles(join(srcDir, "shared")),
@@ -136,9 +134,14 @@ export { define, defineConfig, video, image, svg, ogImage, collection } from ${J
 
 async function main() {
   requireFile(runtimeEntry, "template-runtime.ts");
+  requireFile(composeEntry, "composition.ts");
   requireFile(typesEntry, "@superimg/types dist");
   requireFile(interactiveEntry, "@superimg/interactive authoring source");
+  requireFile(join(stdlibDist, "index.js"), "stdlib index.js");
+  requireFile(join(stdlibDist, "arrange", "index.js"), "stdlib arrange");
+  requireFile(join(stdlibDist, "tree", "index.js"), "stdlib tree");
   requireFile(join(stdlibDist, "code.js"), "stdlib code.js");
+  requireFile(join(stdlibDist, "code", "index.js"), "stdlib code/index.js");
   requireFile(join(stdlibDist, "cue", "index.js"), "stdlib cue");
   requireFile(join(stdlibDist, "text.js"), "stdlib text.js");
   requireFile(join(stdlibDist, "charts", "index.js"), "stdlib charts");
@@ -147,18 +150,40 @@ async function main() {
 
   const sourceHash = computeSourceHash();
 
-  const [runtimeCode, defineCode, interactiveCode, chartsCode] = await Promise.all([
+  const [
+    runtimeCode,
+    defineCode,
+    interactiveCode,
+    composeCode,
+    stdlibBarrelCode,
+    arrangeCode,
+    sceneCode,
+    chartsCode,
+    stdlibCode,
+    codeStudioCode,
+  ] = await Promise.all([
     bundleEntry(runtimeEntry, "template-runtime"),
     bundleDefineOnly(),
     bundleEntry(interactiveEntry, "interactive authoring"),
+    bundleEntry(composeEntry, "composition authoring"),
+    bundleEntry(join(stdlibDist, "index.js"), "stdlib barrel"),
+    bundleEntry(join(stdlibDist, "arrange", "index.js"), "arrange"),
+    bundleEntry(join(stdlibDist, "tree", "index.js"), "scene"),
     bundleEntry(join(stdlibDist, "charts", "index.js"), "charts"),
+    bundleEntry(join(stdlibDist, "code.js"), "stdlib code"),
+    bundleEntry(join(stdlibDist, "code", "index.js"), "code studio"),
   ]);
 
   const modules = {
     "\0superimg-virtual": runtimeCode,
     "\0superimg-define": defineCode,
     "\0superimg-interactive": interactiveCode,
-    "\0stdlib-code": readFileSync(join(stdlibDist, "code.js"), "utf8"),
+    "\0superimg-compose": composeCode,
+    "\0stdlib-barrel": stdlibBarrelCode,
+    "\0stdlib-arrange": arrangeCode,
+    "\0stdlib-scene": sceneCode,
+    "\0stdlib-code": stdlibCode,
+    "\0stdlib-code-studio": codeStudioCode,
     "\0stdlib-cue": readFileSync(join(stdlibDist, "cue", "index.js"), "utf8"),
     "\0stdlib-text": readFileSync(join(stdlibDist, "text.js"), "utf8"),
     "\0stdlib-charts": chartsCode,

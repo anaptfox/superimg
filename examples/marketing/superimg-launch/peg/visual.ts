@@ -1,7 +1,8 @@
 // Peg as one reusable shared visual. Every Peg in the film (the performer and
 // the printed Pegs in the campaign kit) is an Instance of this definition, so
 // there is one character source and one painter.
-import { Image, visual } from "@foxworth/superimg";
+import { Image } from "@foxworth/superimg";
+import { visual } from "@foxworth/superimg/scene";
 import type { Box } from "./art";
 
 export type PegLook = {

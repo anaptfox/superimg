@@ -1,4 +1,4 @@
-import { sequence } from "@foxworth/superimg";
+import { sequence } from "@foxworth/superimg/compose";
 import demo from "./parts/demo.media.js";
 import opener from "./parts/opener.media.js";
 import result from "./parts/result.media.js";

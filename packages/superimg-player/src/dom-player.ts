@@ -12,11 +12,16 @@ import type {
   CanvasSize,
   CompositionSchedule,
   DriveSource,
+  MediaInputSchema,
+  MediaInputsSpec,
   PlaybackMode,
   ResolveBreakdown,
   ResolveCueFinding,
+  SuperImgCapabilities,
 } from "@superimg/types";
+import { normalizeInputSchema, resolveInputValues } from "@superimg/types";
 import type { PlayerAudioController } from "./player-audio.js";
+import { browserPlayerCapabilities, hitTestStage, queryStageEntityBounds } from "./player-stage-query.js";
 import {
   loadErrorResult,
   openPlayerSession,
@@ -25,11 +30,14 @@ import {
   supersededLoadResult,
 } from "./player-load.js";
 import { LatestLoadTransaction } from "./load-transaction.js";
+import { LatestSeekQueue } from "./seek-queue.js";
 import { assertAcceptedSeek, PlayerNotReadyError, toRenderedPayload } from "./player-types.js";
 import type {
   LoadOptions,
   LoadResult,
+  PlayerEntityBound,
   PlayerEvents,
+  PlayerHitMatch,
   PlayerInput,
   PlayerUpdate,
   PlayerPresentation,
@@ -49,23 +57,62 @@ export interface DomPlayerOptions {
   muted?: boolean;
   /** Initial WebAudio master volume 0..1 (default `1`). */
   volume?: number;
+  /**
+   * Reduced-motion preference forwarded to template render contexts.
+   * `"auto"` (default) tracks `window.matchMedia("(prefers-reduced-motion: reduce)")` in browser
+   * and defaults to `false` in SSR/Node. Pass a boolean to override.
+   */
+  reducedMotion?: boolean | "auto";
 }
 
 export type DomPlayerEvents = Omit<PlayerEvents, "checkpoint">;
+
+export interface RecordedPlayerKeyframe {
+  readonly atSeconds: number;
+  readonly data?: Record<string, unknown>;
+  readonly trigger?: string;
+}
 
 export interface DomPlayer {
   readonly container: HTMLElement;
   readonly store: RuntimeStore;
   readonly isMuted: boolean;
   readonly volume: number;
+  readonly capabilities: SuperImgCapabilities;
   load(input: PlayerInput, options?: LoadOptions): Promise<LoadResult>;
   update(update: PlayerUpdate): Promise<void>;
   play(): void;
   pause(): void;
   togglePlayPause(): void;
   seek(to: { frame: number } | { progress: number } | { seconds: number }): Promise<void>;
+  /** Serialized latest-wins seek for scrubbing/take switching without superseded rejections. */
+  seekLatest(to: { frame: number } | { progress: number } | { seconds: number }): Promise<void>;
   setMuted(muted: boolean): void;
   setVolume(volume: number): void;
+  /** Return the declared ViewModel `inputs` schema of the loaded media (if any). */
+  getInputSchema(): MediaInputSchema | null;
+  /** Return the current live input/data values bound to the mounted stage. */
+  getInputs(): Readonly<Record<string, unknown>>;
+  /** Live-update a single typed ViewModel input without tearing down the stage. */
+  setInput(key: string, value: unknown): Promise<void>;
+  /** Live-update multiple typed ViewModel inputs without tearing down the stage. */
+  setInputs(patch: Readonly<Record<string, unknown>>): Promise<void>;
+  /** Fire a named ViewModel `trigger` input (incrementing its monotonic fire count) and re-render. */
+  fireTrigger(key: string): Promise<number>;
+  /** Toggle or restore reduced-motion mode live and re-render the current frame. */
+  setReducedMotion(mode: boolean | "auto"): void;
+  /** Hit-test normalized `[0..1]` stage coordinates against annotated entities/origins (innermost first). */
+  hitTest(normX: number, normY: number): readonly PlayerHitMatch[];
+  /** Return normalized `[0..1]` bounds of all annotated entities/origins on the mounted stage. */
+  getEntityBounds(): readonly PlayerEntityBound[];
+  /** Listen for pointer clicks on an authored `entity` (or `"*"` for any entity); returns unsubscribe fn. */
+  onEntityClick(entity: string, handler: (match: PlayerHitMatch, event: MouseEvent) => void): () => void;
+  /** Bind clicks on an authored `entity` directly to a ViewModel `trigger` input; returns unsubscribe fn. */
+  bindEntityTrigger(entity: string, triggerKey: string): () => void;
+  /** Begin recording live `setInput` / `setInputs` / `fireTrigger` calls as `recordPath()` keyframes. */
+  startRecordingPath(): void;
+  /** Stop recording and return captured keyframes sorted chronologically. */
+  stopRecordingPath(): readonly RecordedPlayerKeyframe[];
   getState(): RuntimeState;
   getPresentation(): PlayerPresentation;
   getPerformance(): PlayerPerformanceSnapshot | null;
@@ -109,15 +156,56 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
   };
   let resolvedCueFindings: readonly ResolveCueFinding[] = [];
   let resolvedBreakdown: ResolveBreakdown | null = null;
+  let currentInputSchema: MediaInputSchema | null = null;
+  let currentInputs: Record<string, unknown> = {};
+  let recordingPath = false;
+  let recordedKeyframes: RecordedPlayerKeyframe[] = [];
   let audioController: PlayerAudioController | null = null;
   const audioEnabled = options.audio ?? true;
   let audioMuted = options.muted ?? false;
   let audioVolume = Math.max(0, Math.min(1, options.volume ?? 1));
   const loadTransaction = new LatestLoadTransaction();
+  const seekQueue = new LatestSeekQueue<{ frame: number } | { progress: number } | { seconds: number }>();
   let playbackMode = options.playbackMode ?? "once";
   const explicitPlaybackMode = options.playbackMode !== undefined;
   const listeners = new Set<() => void>();
   let events: Partial<{ [K in keyof DomPlayerEvents]: Set<DomPlayerEvents[K]> }> = {};
+  const entityClickHandlers = new Set<{ entity: string; handler: (match: PlayerHitMatch, event: MouseEvent) => void }>();
+  const handleContainerClick = (event: MouseEvent): void => {
+    if (disposed || entityClickHandlers.size === 0) return;
+    const rect = container.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const normX = (event.clientX - rect.left) / rect.width;
+    const normY = (event.clientY - rect.top) / rect.height;
+    const matches = hitTestStage(stage, normX, normY);
+    if (matches.length === 0) return;
+    for (const entry of entityClickHandlers) {
+      const hit = entry.entity === "*"
+        ? matches[0]
+        : matches.find((m) => m.entity === entry.entity);
+      if (hit) entry.handler(hit, event);
+    }
+  };
+  let clickAttached = false;
+  const syncClickAttachment = (): void => {
+    const needed = !disposed && entityClickHandlers.size > 0;
+    if (needed && !clickAttached) {
+      container.addEventListener("click", handleContainerClick);
+      clickAttached = true;
+    } else if (!needed && clickAttached) {
+      container.removeEventListener("click", handleContainerClick);
+      clickAttached = false;
+    }
+  };
+
+  const reducedMotionController = createReducedMotionController(
+    options.reducedMotion,
+    () => {
+      if (!disposed && session && session.getState().isReady) {
+        void session.renderFrame(session.getState().currentFrame).catch(() => undefined);
+      }
+    },
+  );
 
   const requireSession = (operation: string): MediaSession => {
     if (disposed || !session) throw new PlayerNotReadyError(operation);
@@ -210,8 +298,16 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     store,
     get isMuted() { return audioMuted; },
     get volume() { return audioVolume; },
+    get capabilities() { return browserPlayerCapabilities(audioEnabled); },
     async load(input, loadOptions = {}) {
       if (disposed) throw new Error("DomPlayer is disposed");
+      const prevSession = session;
+      const prevState = prevSession?.getState();
+      const preserveSeconds =
+        loadOptions.preserveTime && prevSession && prevState && prevState.fps > 0
+          ? prevState.currentFrame / prevState.fps
+          : null;
+      const preservePlaying = Boolean(loadOptions.preserveTime && prevState?.isPlaying);
       const outcome = await loadTransaction.run({
         prepare: async (scope) => {
           let candidate: MediaSession | null = null;
@@ -231,7 +327,13 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
             nextPlaybackMode = temporal === "loop" ? "loop" : "once";
           }
           candidate = await openPlayerSession(
-            prepared,
+            {
+              ...prepared,
+              sessionInput: attachReducedMotionCarrier(
+                prepared.sessionInput,
+                reducedMotionController.get,
+              ),
+            },
             loadOptions,
             loadOptions.playerMode ?? options.playerMode ?? "render-only",
             nextPlaybackMode,
@@ -256,6 +358,10 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
           void ready.catch(() => undefined);
           await candidate.mount(candidateStage);
           await ready;
+          if (preserveSeconds !== null && preserveSeconds > 0 && initialState.duration > 0) {
+            const clampedSeconds = Math.min(preserveSeconds, initialState.duration);
+            await candidate.seekTimeSeconds(clampedSeconds);
+          }
           disposeCandidateEvents();
           let nextAudioController: PlayerAudioController | null = null;
           const authoredAudio = (prepared.sessionInput as { config?: { audio?: AudioValue } })?.config?.audio;
@@ -297,10 +403,23 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
           resolveCues = next.resolveCues;
           resolvedCueFindings = next.prepared.cueFindings ? Object.freeze([...next.prepared.cueFindings]) : [];
           resolvedBreakdown = next.prepared.breakdown ?? null;
+          const rawInputsSpec = (next.prepared.sessionInput as { inputs?: MediaInputsSpec }).inputs;
+          currentInputSchema = rawInputsSpec ? normalizeInputSchema(rawInputsSpec) : null;
+          const initialData = {
+            ...((next.prepared.sessionInput as { sample?: Record<string, unknown> }).sample ?? {}),
+            ...(loadOptions.data ?? {}),
+          };
+          currentInputs = currentInputSchema
+            ? { ...resolveInputValues(currentInputSchema, initialData) }
+            : initialData;
           stage = next.stage;
           playbackMode = next.playbackMode;
           wireSession(session);
           applyHostAspectRatio(container, next.initialState.width, next.initialState.height);
+          if (preservePlaying) {
+            session.play();
+            audioController?.play(currentSeconds(session));
+          }
           emitState();
           emit("presentation", getPresentation());
           for (const event of next.buffered) {
@@ -340,8 +459,48 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
         next.height = next.size.height;
         delete next.size;
       }
+      if (next.data) {
+        currentInputs = currentInputSchema
+          ? { ...resolveInputValues(currentInputSchema, { ...currentInputs, ...next.data }) }
+          : { ...currentInputs, ...next.data };
+        next.data = { ...currentInputs };
+      }
       await current.update(next);
       if (size && session === current) options.size = size;
+    },
+    getInputSchema: () => currentInputSchema,
+    getInputs: () => Object.freeze({ ...currentInputs }),
+    async setInput(key, value) {
+      await this.setInputs({ [key]: value });
+    },
+    async setInputs(patch) {
+      const current = requireSession("setInputs");
+      currentInputs = currentInputSchema
+        ? { ...resolveInputValues(currentInputSchema, { ...currentInputs, ...patch }) }
+        : { ...currentInputs, ...patch };
+      if (recordingPath) {
+        recordedKeyframes.push({
+          atSeconds: Number(currentSeconds(current).toFixed(4)),
+          data: { ...patch },
+        });
+      }
+      await current.update({ data: { ...currentInputs } });
+    },
+    async fireTrigger(key) {
+      const current = requireSession("fireTrigger");
+      const prev = typeof currentInputs[key] === "number" && Number.isFinite(currentInputs[key] as number)
+        ? (currentInputs[key] as number)
+        : 0;
+      const nextCount = prev + 1;
+      currentInputs = { ...currentInputs, [key]: nextCount };
+      if (recordingPath) {
+        recordedKeyframes.push({
+          atSeconds: Number(currentSeconds(current).toFixed(4)),
+          trigger: key,
+        });
+      }
+      await current.update({ data: { ...currentInputs } });
+      return nextCount;
     },
     play: () => {
       const current = requireSession("play");
@@ -367,6 +526,19 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
       const state = current.getState();
       if (state.fps > 0) audioController?.seek(result.frame / state.fps, state.isPlaying);
     },
+    seekLatest(to) {
+      requireSession("seekLatest");
+      return seekQueue.enqueue(to, async (target) => {
+        if (disposed || !session) return;
+        const current = session;
+        const result = "frame" in target ? await current.seekFrame(target.frame)
+          : "seconds" in target ? await current.seekTimeSeconds(target.seconds)
+            : await current.seekProgress(target.progress);
+        assertAcceptedSeek(result, "frame" in target ? target.frame : undefined);
+        const state = current.getState();
+        if (state.fps > 0) audioController?.seek(result.frame / state.fps, state.isPlaying);
+      });
+    },
     setMuted(muted) {
       audioMuted = muted;
       audioController?.setMuted(muted);
@@ -374,6 +546,45 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     setVolume(volume) {
       audioVolume = Math.max(0, Math.min(1, volume));
       audioController?.setVolume(audioVolume);
+    },
+    setReducedMotion(mode) {
+      reducedMotionController.setMode(mode);
+    },
+    hitTest(normX, normY) {
+      return hitTestStage(stage, normX, normY);
+    },
+    getEntityBounds() {
+      return queryStageEntityBounds(stage);
+    },
+    onEntityClick(entity, handler) {
+      const entry = { entity, handler };
+      entityClickHandlers.add(entry);
+      syncClickAttachment();
+      return () => {
+        entityClickHandlers.delete(entry);
+        syncClickAttachment();
+      };
+    },
+    bindEntityTrigger(entity, triggerKey) {
+      return this.onEntityClick(entity, () => {
+        void this.fireTrigger(triggerKey).catch(() => undefined);
+      });
+    },
+    startRecordingPath() {
+      recordingPath = true;
+      recordedKeyframes = [];
+      if (session) {
+        recordedKeyframes.push({
+          atSeconds: Number(currentSeconds(session).toFixed(4)),
+          data: { ...currentInputs },
+        });
+      }
+    },
+    stopRecordingPath() {
+      recordingPath = false;
+      const out = [...recordedKeyframes].sort((a, b) => a.atSeconds - b.atSeconds);
+      recordedKeyframes = [];
+      return out;
     },
     getState: () => requireSession("getState").getState(),
     getPresentation,
@@ -417,6 +628,8 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
       disposed = true;
       generation++;
       loadTransaction.invalidate();
+      seekQueue.clear();
+      reducedMotionController.dispose();
       audioController?.dispose();
       audioController = null;
       clearSessionWiring();
@@ -431,6 +644,8 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
       emit("presentation", getPresentation());
       listeners.clear();
       events = {};
+      entityClickHandlers.clear();
+      syncClickAttachment();
     },
   };
 }
@@ -466,4 +681,67 @@ function applyHostAspectRatio(container: HTMLElement, width?: number, height?: n
   container.setAttribute("data-superimg-stage", "1");
   container.setAttribute("data-superimg-width", String(width));
   container.setAttribute("data-superimg-height", String(height));
+}
+
+const REDUCED_MOTION_SYMBOL = Symbol.for("superimg.reducedMotion");
+
+function attachReducedMotionCarrier(
+  input: PlayerInput,
+  getReducedMotion: () => boolean,
+): PlayerInput {
+  const carrier = Object.create(input) as PlayerInput;
+  Object.defineProperty(carrier, REDUCED_MOTION_SYMBOL, {
+    value: getReducedMotion,
+    enumerable: false,
+    configurable: true,
+  });
+  return carrier;
+}
+
+function createReducedMotionController(
+  initialMode: boolean | "auto" | undefined,
+  onChange: () => void,
+): { get: () => boolean; setMode: (mode: boolean | "auto") => void; dispose: () => void } {
+  const mql =
+    typeof window !== "undefined" && typeof window.matchMedia === "function"
+      ? window.matchMedia("(prefers-reduced-motion: reduce)")
+      : null;
+  let mode: boolean | "auto" = initialMode ?? "auto";
+  let current = typeof mode === "boolean" ? mode : Boolean(mql?.matches);
+  const handleChange = (event: MediaQueryListEvent) => {
+    if (mode !== "auto") return;
+    const next = Boolean(event.matches);
+    if (next === current) return;
+    current = next;
+    onChange();
+  };
+  let disposeListener: () => void = () => undefined;
+  const attachListener = () => {
+    disposeListener();
+    disposeListener = () => undefined;
+    if (mode !== "auto" || !mql) return;
+    if (typeof mql.addEventListener === "function") {
+      mql.addEventListener("change", handleChange);
+      disposeListener = () => mql.removeEventListener("change", handleChange);
+    } else if (typeof mql.addListener === "function") {
+      mql.addListener(handleChange);
+      disposeListener = () => mql.removeListener(handleChange);
+    }
+  };
+  attachListener();
+  return {
+    get: () => current,
+    setMode(nextMode) {
+      mode = nextMode;
+      const next = typeof nextMode === "boolean" ? nextMode : Boolean(mql?.matches);
+      attachListener();
+      if (next !== current) {
+        current = next;
+        onChange();
+      }
+    },
+    dispose() {
+      disposeListener();
+    },
+  };
 }

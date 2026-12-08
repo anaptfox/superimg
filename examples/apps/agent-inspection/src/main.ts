@@ -1,6 +1,6 @@
 import "./style.css";
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 import { createPreviewInspection, type PreviewSnapshot } from "@foxworth/superimg/inspection";
 import { createPreviewInteractionMount } from "@foxworth/superimg/inspection/boundary";
 import { isWebMcpAvailable, registerWebMcpBinding, webMcpTools } from "@foxworth/boundary/webmcp";

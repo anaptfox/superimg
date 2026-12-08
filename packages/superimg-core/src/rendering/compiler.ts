@@ -85,8 +85,13 @@ export function compileTemplate(input: string | TemplateBundle): CompileResult {
         ? def.animated
         : animated,
     render: def.render,
+    ...(def.facts !== undefined ? { facts: def.facts } : {}),
     ...(def.config !== undefined ? { config: def.config } : {}),
     ...(def.sample !== undefined ? { sample: def.sample } : {}),
+    ...(def.inputs !== undefined ? { inputs: def.inputs } : {}),
+    ...(def.stateMachine !== undefined
+      ? { stateMachine: def.stateMachine }
+      : {}),
     ...(def.editions !== undefined ? { editions: def.editions } : {}),
     ...(def.variants !== undefined ? { variants: def.variants } : {}),
     ...(def.poster !== undefined ? { poster: def.poster } : {}),

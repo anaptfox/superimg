@@ -16,7 +16,7 @@ or export.
 ```sh
 pnpm install --frozen-lockfile
 just cli check examples/showcase/recurring-subjects-3d/recurring-subjects-3d.media.ts
-just cli inspect examples/showcase/recurring-subjects-3d/recurring-subjects-3d.media.ts --review --review-clips
+just cli inspect report examples/showcase/recurring-subjects-3d/recurring-subjects-3d.media.ts --review --review-clips
 just cli export examples/showcase/recurring-subjects-3d/recurring-subjects-3d.media.ts --for 1280x720.mp4 --for instagram-square
 ```
 

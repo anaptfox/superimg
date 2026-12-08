@@ -167,6 +167,7 @@ describe("media compiled interactions", () => {
       MEDIA_INTERACTION_IDS.export,
       MEDIA_INTERACTION_IDS.narrationPrepare,
       MEDIA_INTERACTION_IDS.narrationReview,
+      MEDIA_INTERACTION_IDS.checkBatch,
       MEDIA_INTERACTION_IDS.discover,
       MEDIA_INTERACTION_IDS.check,
       MEDIA_INTERACTION_IDS.describe,

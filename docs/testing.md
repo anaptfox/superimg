@@ -17,7 +17,7 @@ Start with deterministic checks:
 
 ```bash
 superimg check path/to/media.media.ts
-superimg inspect path/to/media.media.ts
+superimg inspect report path/to/media.media.ts
 ```
 
 For collections, `check` validates the complete entry snapshot. Repeat `--entry` to restrict it. Provider failures, timeouts, invalid JSON values, duplicate/path-unsafe ids, nested collections, and interactive collections fail during preflight.
@@ -27,7 +27,7 @@ superimg check episodes --entry introduction
 superimg export episodes --entry introduction --for youtube
 ```
 
-Interactive scene checks are exported only from `@foxworth/superimg/interactive/define`.
+Interactive scene checks are exported from `@foxworth/superimg/interactive`.
 
 Coverage floors live in each package `vitest.config.ts`. Package-wide: stdlib 75% statements / 65% branches, core 50% / 45%. **New product files** (tree primitives, `tree-check`, Chromium preflight) must stay at **90% statements**. Do not raise the package floor to chase old heuristic files (`motion-critique`).
 

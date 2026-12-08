@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { InteractiveGuideController } from "./guide-controller.js";
+import { InteractiveGuideController, layoutInteractiveGuide } from "./guide-controller.js";
 
 const guide = {
   id: "lesson",
@@ -33,6 +33,13 @@ describe("InteractiveGuideController", () => {
     expect(seekFrame).toHaveBeenCalledWith(30);
     expect(controller.currentStep?.stepId).toBe("two");
     expect(changes).toEqual([["two", 1]]);
+  });
+
+  it("retains step data and prompts and resolves tape duration", () => {
+    const layout = layoutInteractiveGuide({ id: "tape", steps: [
+      { id: "demo", label: "Demo", scene: {}, duration: { durationSeconds: 1.5 }, data: { value: 3 }, note: "Read", prompt: "Try it" },
+    ] }, 1.5, 30);
+    expect(layout.checkpoints[0]).toMatchObject({ data: { value: 3 }, note: "Read", prompt: "Try it", durationSeconds: 1.5, endFrame: 45 });
   });
 
   it("fails explicit navigation to an unknown step", async () => {

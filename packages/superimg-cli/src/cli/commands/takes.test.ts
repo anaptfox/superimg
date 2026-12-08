@@ -2,7 +2,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { recordFeedback, recordTake } from "../takes/store.js";
+import { recordFeedback, recordTake } from "@foxworth/superimg-node/takes";
 import { takesDiffCommand, takesFeedbackCommand, takesFromCommand, takesListCommand, takesRestoreCommand, takesShowCommand } from "./takes.js";
 
 const roots: string[] = [];
@@ -50,6 +50,20 @@ describe("takes commands", () => {
     expect(parsed.takes[0]?.id).toBe(take.id);
     expect(parsed.takes[0]?.good).toEqual(["landing"]);
     expect(parsed.takes[0]?.bad).toEqual(["late title"]);
+  });
+
+  it("reads and edits a take in the configured state directory", async () => {
+    const root = tempDir();
+    const media = join(root, "film.media.ts");
+    writeFileSync(join(root, "package.json"), "{}");
+    writeFileSync(join(root, "superimg.config.json"), JSON.stringify({ stateDir: ".review" }));
+    writeFileSync(media, "program");
+    const take = recordTake({ mediaDir: root, mediaFile: media, stateDir: ".review", sources: [{ path: media, bytes: text("program") }] });
+    const stdout = captureStdout();
+    await takesFeedbackCommand(take.id, { media, label: "first", json: true });
+    expect(JSON.parse(stdout.text()).take).toMatchObject({
+      label: "first", directory: join(root, ".review", "takes", take.id),
+    });
   });
 
   it("appends feedback that a later same-content record keeps", async () => {
@@ -135,92 +149,7 @@ describe("takes commands", () => {
     await expect(takesListCommand(media)).rejects.toThrow(/scratch/);
   });
 
-  it("captures film({ score }) via describe and restores modified or deleted score files", async () => {
-    // Inside the package so `@foxworth/superimg/film` resolves when the media compiles.
-    const dir = mkdtempSync(join(process.cwd(), ".takes-score-"));
-    roots.push(dir);
-    writeFileSync(join(dir, "package.json"), JSON.stringify({ name: "score-take-test", version: "1.0.0" }));
-    const media = join(dir, "film.media.ts");
-    const score = join(dir, "score.wav");
-    const v1Score = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x11, 0x22, 0x33, 0x44]);
-    const v2Score = new Uint8Array([0x52, 0x49, 0x46, 0x46, 0x99, 0x88, 0x77, 0x66]);
-    writeFileSync(score, v1Score);
-    writeFileSync(join(dir, "story.script.md"), [
-      "# Score Take",
-      "",
-      "```shot id=open hold=2.0",
-      "Mira opens the scene.",
-      "```",
-      "",
-    ].join("\n"));
-    writeFileSync(media, [
-      `import { film, cast, r } from "@foxworth/superimg/film";`,
-      `import script from "./story.script.md";`,
-      `const mira = cast("mira", { draw: () => [r(0, 0, 12, 12, "#e2e8f0")] });`,
-      `export default film({`,
-      `  stage: { width: 320, height: 180 },`,
-      `  size: { width: 320, height: 180 },`,
-      `  fps: 30,`,
-      `  background: "#101820",`,
-      `  cast: [mira],`,
-      `  bubble: () => "",`,
-      `  script,`,
-      `  score: "./score.wav",`,
-      `  shots: [{`,
-      `    open: ({ t }: { t: number }) => [mira(t, { x: 160, y: 90 })],`,
-      `  }],`,
-      `});`,
-    ].join("\n"));
-
-    const { listMediaTakeFiles, rememberExportTake } = await import("../takes/capture.js");
-    const { readTakeFile } = await import("../takes/store.js");
-
-    {
-      const listed = (await listMediaTakeFiles(media)).map((file) => resolve(dir, file));
-      expect(listed).toContain(score);
-      expect(listed).toContain(join(dir, "story.script.md"));
-
-      const take = await rememberExportTake({
-        templatePath: media,
-        description: { duration: 2 },
-        manifest: { renditions: [] },
-        publicationPath: dir,
-        readPoster: async () => undefined,
-      });
-      expect(take?.record.files.map((file) => file.path)).toEqual([
-        "film.media.ts",
-        "score.wav",
-        "story.script.md",
-      ]);
-
-      // Mutate score.wav on disk and restore the recorded take without passing a custom listFiles.
-      writeFileSync(score, v2Score);
-      const restoreOut = captureStdout();
-      await takesRestoreCommand(take!.id, { media: dir, json: true });
-      const restored = JSON.parse(restoreOut.text()) as {
-        saved: { id: string } | null;
-        wrote: string[];
-      };
-      expect(restored.wrote).toContain("score.wav");
-      expect(new Uint8Array(readFileSync(score))).toEqual(v1Score);
-      expect(restored.saved).not.toBeNull();
-      expect(readTakeFile(dir, restored.saved!.id, "score.wav").bytes).toEqual(v2Score);
-
-      // Restoring again while matching reports already restored (saved: null).
-      const secondOut = captureStdout();
-      await takesRestoreCommand(take!.id, { media: dir, json: true });
-      const second = JSON.parse(secondOut.text()) as { saved: { id: string } | null; wrote: string[] };
-      expect(second.saved).toBeNull();
-      expect(second.wrote).toEqual([]);
-
-      // Deleting score.wav and restoring brings it back.
-      rmSync(score);
-      await takesRestoreCommand(take!.id, { media: dir, json: true });
-      expect(new Uint8Array(readFileSync(score))).toEqual(v1Score);
-    }
-  });
-
-  it("diffs two takes across script cues and changed files via takesDiffCommand", async () => {
+  it("diffs two takes across changed files and duration via takesDiffCommand", async () => {
     const dir = tempDir();
     writeFileSync(join(dir, "package.json"), "{}");
     const media = join(dir, "film.media.ts");
@@ -252,9 +181,7 @@ describe("takes commands", () => {
       diff: { durationDeltaSeconds: number; cues: Array<{ id: string; change: string; deltaSeconds?: number }> };
     };
     expect(parsed.diff.durationDeltaSeconds).toBe(2.5);
-    expect(parsed.diff.cues).toEqual([
-      expect.objectContaining({ id: "open", change: "changed", deltaSeconds: 1.5 }),
-      expect.objectContaining({ id: "end", change: "added" }),
-    ]);
+    // Script-aware cue extraction lives in Fireside now; SuperImg diffs snapshotted cues only.
+    expect(parsed.diff.cues).toEqual([]);
   });
 });

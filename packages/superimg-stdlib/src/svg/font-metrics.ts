@@ -105,6 +105,8 @@ function typoMetrics(
   os2: TableSlice | undefined,
 ): { ascent: number; descent: number } | undefined {
   if (!os2 || os2.length < 72) return undefined;
+  const fsSelection = view.getUint16(os2.offset + 62);
+  if ((fsSelection & 0x80) === 0) return undefined;
   const ascent = view.getInt16(os2.offset + 68);
   const descent = view.getInt16(os2.offset + 70);
   if (ascent === 0 && descent === 0) return undefined;

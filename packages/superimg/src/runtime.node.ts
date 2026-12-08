@@ -66,6 +66,7 @@ export async function init(options: InitOptions = {}): Promise<Runtime> {
   const adapter = createNodeRuntimeAdapter({
     ...(options.poolStillPages === true ? { poolStillPages: true } : {}),
     ...(options.defaultFonts !== undefined ? { defaultFonts: options.defaultFonts } : {}),
+    ...(options.codecWorker !== undefined ? { codecWorker: options.codecWorker } : {}),
   });
   if (options.signal?.aborted) {
     await adapter.dispose();

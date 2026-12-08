@@ -1,4 +1,4 @@
-import { projectInteractiveSceneHtml, type SceneStyleRenderer, type SceneStyleRendererInput } from "@foxworth/superimg/interactive/define";
+import { projectInteractiveSceneHtml, type SceneStyleRenderer, type SceneStyleRendererInput } from "@foxworth/superimg/interactive";
 
 const SAFE_DELAY_KEY = /^[A-Za-z0-9._-]+$/;
 

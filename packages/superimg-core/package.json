@@ -15,6 +15,10 @@
       "import": "./dist/index.edge.js",
       "types": "./dist/index.edge.d.ts"
     },
+    "./edge-html": {
+      "import": "./dist/edge-html.js",
+      "types": "./dist/edge-html.d.ts"
+    },
     "./html": {
       "import": "./dist/html.js",
       "types": "./dist/html.d.ts"
@@ -107,6 +111,10 @@
       "import": "./dist/browser/player-core.js",
       "types": "./dist/browser/player-core.d.ts"
     },
+    "./player-resolve": {
+      "import": "./dist/browser/player-resolve.js",
+      "types": "./dist/browser/player-resolve.d.ts"
+    },
     "./player-composition": {
       "import": "./dist/browser/player-composition.js",
       "types": "./dist/browser/player-composition.d.ts"
@@ -178,14 +186,13 @@
   "dependencies": {
     "@babel/code-frame": "^8.0.6",
     "@resvg/resvg-wasm": "catalog:",
-    "@foxworth/superimg-script": "workspace:*",
     "@rolldown/browser": "catalog:",
     "@superimg/stdlib": "workspace:*",
     "@superimg/types": "workspace:*",
     "oxc-parser": "catalog:",
     "picocolors": "^1.1.1",
     "rolldown": "catalog:",
-    "source-map-js": "^1.2.2"
+    "source-map-js": "^1.2.4"
   },
   "devDependencies": {
     "@superimg/build-config": "workspace:*",

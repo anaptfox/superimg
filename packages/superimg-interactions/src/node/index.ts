@@ -65,7 +65,14 @@ export {
   type NodeMediaInteractionProgressJournalErrorCode,
 } from "./progress-journal.js";
 
-export { prepareNodeMediaExport, type PreparedNodeMediaExport } from "@superimg/node";
+export {
+  prepareNodeMediaExport,
+  type PreparedNodeMediaExport,
+  hashSourceGraph,
+  hashSourceGraphDetailed,
+  type HashSourceGraphOptions,
+  type SourceGraphHashEntry,
+} from "@superimg/node";
 export {
   createNodeMediaInteractionSession,
   type CreateNodeMediaInteractionSessionOptions,

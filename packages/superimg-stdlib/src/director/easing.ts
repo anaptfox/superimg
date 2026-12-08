@@ -7,8 +7,13 @@ import {
   isSpringName,
   resolveSpring,
   springCurve,
-} from "../spring.js";
-import type { MotionEasing } from "./types.js";
+  springFromDurationBounce,
+} from "../spring-curve.js";
+import type {
+  AppleSpringConfig,
+  CubicBezierTuple,
+  MotionEasing,
+} from "./types.js";
 
 export const DEFAULT_ENTER_EASING: EasingFn = easing.easeOutCubic;
 export const DEFAULT_EXIT_EASING: EasingFn = easing.easeInCubic;
@@ -78,6 +83,10 @@ const NAMED_EASINGS: Record<string, EasingFn> = {
   easeInBounce: easing.easeInBounce,
   easeOutBounce: easing.easeOutBounce,
   easeInOutBounce: easing.easeInOutBounce,
+  easeOutUi: easing.easeOutUi,
+  easeInOutUi: easing.easeInOutUi,
+  easeDrawer: easing.easeDrawer,
+  easeMaterial: easing.easeMaterial,
   // Shorthand aliases without "ease" prefix
   inQuad: easing.easeInQuad,
   outQuad: easing.easeOutQuad,
@@ -127,6 +136,10 @@ const EXIT_MIRROR: Record<string, EasingFn> = {
   easeOutBack: easing.easeInQuad,
   easeOutElastic: easing.easeInQuad,
   easeOutBounce: easing.easeInQuad,
+  easeOutUi: easing.easeInCubic,
+  easeInOutUi: easing.easeInOutUi,
+  easeDrawer: easing.easeInCubic,
+  easeMaterial: easing.easeInCubic,
   easeInOutQuad: easing.easeInOutQuad,
   easeInOutCubic: easing.easeInOutCubic,
   easeInOutQuart: easing.easeInOutQuart,
@@ -157,12 +170,49 @@ export type EasingDesc =
   | { kind: "named"; name: string }
   | { kind: "spring"; stiffness: number; damping: number; mass?: number };
 
+export function isCubicBezierTuple(spec: unknown): spec is CubicBezierTuple {
+  return (
+    Array.isArray(spec) &&
+    spec.length === 4 &&
+    typeof spec[0] === "number" &&
+    typeof spec[1] === "number" &&
+    typeof spec[2] === "number" &&
+    typeof spec[3] === "number"
+  );
+}
+
+export function isAppleSpringConfig(spec: unknown): spec is AppleSpringConfig {
+  return (
+    typeof spec === "object" &&
+    spec !== null &&
+    !Array.isArray(spec) &&
+    "duration" in spec &&
+    typeof (spec as { duration: unknown }).duration === "number"
+  );
+}
+
+export function isSpringConfigObject(spec: unknown): spec is SpringConfig {
+  return (
+    typeof spec === "object" &&
+    spec !== null &&
+    !Array.isArray(spec) &&
+    ("stiffness" in spec || "damping" in spec)
+  );
+}
+
 export function resolveEasing(
   spec: MotionEasing | undefined,
   fallback: EasingFn,
 ): EasingFn {
   if (spec === undefined) return fallback;
   if (typeof spec === "function") return spec;
+  if (isCubicBezierTuple(spec)) {
+    return easing.cubicBezier(spec[0], spec[1], spec[2], spec[3]);
+  }
+  if (isAppleSpringConfig(spec)) {
+    const cfg = springFromDurationBounce(spec);
+    return (t: number) => springCurve(t, cfg);
+  }
   if (typeof spec === "object") return (t: number) => springCurve(t, resolveSpring(spec));
   if (typeof spec === "string" && isSpringName(spec)) {
     const cfg = resolveSpring(spec);
@@ -181,6 +231,13 @@ export function easingDescriptor(spec: MotionEasing | undefined): EasingDesc | u
   if (spec === undefined) return undefined;
   if (typeof spec === "function") {
     return { kind: "named", name: "custom-function" };
+  }
+  if (isCubicBezierTuple(spec)) {
+    return { kind: "named", name: `cubic-bezier(${spec.join(",")})` };
+  }
+  if (isAppleSpringConfig(spec)) {
+    const s = springFromDurationBounce(spec);
+    return { kind: "spring", stiffness: s.stiffness, damping: s.damping, mass: s.mass };
   }
   if (typeof spec === "object") {
     const s = resolveSpring(spec as SpringConfig);
@@ -201,6 +258,16 @@ export function mirroredExitEasingDescriptor(
   if (spec === undefined) return { kind: "named", name: "easeInCubic" };
   if (typeof spec === "function") {
     return { kind: "named", name: "custom-function" };
+  }
+  if (isCubicBezierTuple(spec)) {
+    const [x1, y1, x2, y2] = spec;
+    if (y1 < 0 || y1 > 1 || y2 < 0 || y2 > 1) {
+      return { kind: "named", name: "easeInCubic" };
+    }
+    return {
+      kind: "named",
+      name: `cubic-bezier(${[1 - x2, 1 - y2, 1 - x1, 1 - y1].join(",")})`,
+    };
   }
   if (typeof spec === "object") {
     // Springs on exit → easeInCubic (no reverse overshoot)
@@ -240,6 +307,16 @@ export function mirrorExitEasing(
   fallback: EasingFn,
 ): EasingFn {
   if (spec === undefined) return fallback;
+  if (isCubicBezierTuple(spec)) {
+    const [x1, y1, x2, y2] = spec;
+    if (y1 < 0 || y1 > 1 || y2 < 0 || y2 > 1) {
+      return DEFAULT_EXIT_EASING;
+    }
+    return easing.cubicBezier(1 - x2, 1 - y2, 1 - x1, 1 - y1);
+  }
+  if (typeof spec === "object") {
+    return DEFAULT_EXIT_EASING;
+  }
   if (typeof spec === "string") {
     if (isSpringName(spec)) {
       // Springs on exit: use easeInCubic (no reverse overshoot)

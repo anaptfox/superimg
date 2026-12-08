@@ -4,7 +4,7 @@ description: >
   Review SuperImg *.media.ts for technical correctness, agreement with the
   brief, and visible motion craft. Uses check, captured review evidence, and
   revision comparisons. Load for review, critique, QA, or readiness questions.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg Review
@@ -18,7 +18,7 @@ and visual craft. A green structural check establishes the first result.
 
 1. Read the brief's focal subjects and observable acceptance for each beat.
 2. Run `just cli check <media> --for <target> --craft --json` (e.g., `--for 1080x1920`). Resolve errors; retain warnings with their scope. Check reports use schemaVersion **0**.
-3. Run `just cli inspect <media> --for <target> --at 0.8s,1.9s,6.2s --review` (or omit `--at` to automatically sample every director act/phase hold; add `--review-clips --json` when needed). A co-located `*.review.ts` supplies labeled beats, observation checks, ranges, and crops; otherwise `--review` samples `--at` times or phase-aware director holds and writes `contact-sheet.png` + frame PNGs into `.superimg/reviews/...`. Inspect the generated contact sheet and frame PNGs. For particles, camera travel, and material transformations, read [procedural-scenes.md](references/procedural-scenes.md).
+3. Run `just cli inspect report <media> --for <target> --at 0.8s,1.9s,6.2s --review` (or omit `--at` to automatically sample every director act/phase hold; add `--review-clips --json` when needed). A co-located `*.review.ts` supplies labeled beats, observation checks, ranges, and crops; otherwise `--review` samples `--at` times or phase-aware director holds and writes `contact-sheet.png` + frame PNGs into `.superimg/reviews/...`. Inspect the generated contact sheet and frame PNGs. For particles, camera travel, and material transformations, read [procedural-scenes.md](references/procedural-scenes.md).
 4. Review whether each rendered beat serves its stated purpose. Cite the exact
    frame/range and evidence file for each finding. Record missing observations
    as unreviewed, and keep author-reported geometry distinct from pixels.
@@ -46,7 +46,7 @@ just cli export film.media.ts --for 1920x1080.mp4 --review -o film.mp4 --json
 This exports once (writing directly to `-o film.mp4` when specified) and decodes the exact published movie bytes into a post-encode `contact-sheet.png` and frame PNGs. The existing
 co-located `*.review.ts` selects frames, crops and bounded ranges; ranges produce
 re-encoded review clips from decoded source frames. Without a companion, `--review`
-samples director phase/act holds (or bounded generic frames) automatically. `inspect --review` remains the source
+samples director phase/act holds (or bounded generic frames) automatically. `inspect report --review` remains the source
 preview path.
 
 The first delivery surface accepts one explicit `WIDTHxHEIGHT[.mp4|.webm]` (or single-target `--for`)
@@ -76,7 +76,7 @@ matching hashes do not authenticate a publisher or establish visual quality.
 | Blocker | Evidence |
 |---------|----------|
 | `check` `ok: false` | errors in `issues` / runtime findings |
-| Raw `<svg>` in `Html()` | `RAW_SVG_IN_HTML` (use `Vector(...)` + `vector.*`) |
+| Unacknowledged `Html()` | `HTML_REQUIRES_OPAQUE` (use `Vector()` with `vector.*` or `vsvg` for drawings) |
 | Unitless motion `at` / `for` | `UNITLESS_MOTION_TIME` |
 | Empty / NaN samples | `ALL_FRAMES_EMPTY`, `ANIMATION_PRODUCES_NAN` |
 | Temporal APIs on static media | `TEMPORAL_API_ON_STATIC` |
@@ -90,7 +90,7 @@ frames, estimated typography, measured layout, and unsupported paint or opaque
 content. A single frame has no sequence coverage. Matching report scopes use
 the same portable analysis; authored assertions and visible craft stay separate.
 
-Use `check` or `inspect --rendered-layout` only when browser measurements are
+Use `check` or `inspect report --rendered-layout` only when browser measurements are
 needed. This opts into prepared browser resources; ordinary checks stay
 browserless. `--profile` emits invocation counts and inclusive stage durations
 to stderr. Add `--trace` with rendered layout for operation-scoped browser
@@ -119,17 +119,42 @@ For a small companion and a failed-then-corrected batch workflow, see
 Load `skills/animator/SKILL.md` when judging motion. Apply rules to the beat's
 purpose: reading, functional transition, camera travel, process, or material.
 
-- Keep one intended focal subject per beat and enough contrast to follow it.
+- Keep one intended focal subject (`Lead`) per beat and enough contrast to follow it.
 - Reading beats need settled text; travel/process beats can remain continuous.
-- Functional element exits are usually quicker than entrances. Material
-  assembly and deconstruction use the action's intended weight.
-- Stagger groups when order communicates meaning.
+- Functional element exits are usually quicker than entrances (`easeIn*`, not `easeOut*`).
+- Stagger groups with `stagger.wave()` or `delayEase` when order carries meaning; never double-animate container + children.
 - Check title-safe areas and platform dead zones at actual delivery sizes.
 - Derive animated state from authored time; check seeks and repeated frames.
+
+### Motion Craft Check Codes (`--craft`)
+
+`superimg check <media> --craft` flags these motion craft issues automatically:
+
+| Code | What failed | Fix |
+| --- | --- | --- |
+| `SCALE_FROM_ZERO` | Element scales in from `0` | Start at `scale: 0.9`–`0.95` with `fromOpacity: 0`, or use `d.enter("scale" \| "pop")` |
+| `EASE_IN_ON_ENTER` | `easeIn*` curve used on an entrance | Use `easeOutCubic`, `easeOutUi`, or a spring so the entrance responds immediately |
+| `EASE_OUT_ON_EXIT` | `easeOut*` curve used on an exit | Use `easeInCubic` (default exit) or `exitPath` so the exit doesn't lag |
+| `UNIFORM_STAGGER` | Identical delay/distance/easing across siblings | Switch to `stagger.wave()` or `stagger.ms(..., { delayEase })`, or vary by `d.cast` role |
+| `DOUBLE_ENTRANCE` | Parent container animates in AND children stagger | One entrance per container: carry children with parent, or keep parent `static` |
+| `BLUR_OVER_BUDGET` | `blur` exceeds `20px` budget | Keep transition/materialize blur subtle (`2–12px`, `<= 20px`) |
+| `JITTERY_TICKER` | Animated counter / `numberTicker()` lacks tabular numerals | Pass `tabularNums: true` to `Text()` so digit widths stay locked |
+| `NO_MOTION_HIERARCHY` | Siblings enter simultaneously with equal weight/travel | Assign `Lead`, `Support`, and `Decoration` via `d.cast()` + `d.after()` / `d.landWith()` |
+| `STROBE_VELOCITY` | Travel exceeds ~⅓ canvas width per frame at target fps | Slow the move, ease harder, or shorten travel distance |
+| `MISSING_REDUCED_MOTION` | Interactive or driven template omits reduced-motion handling | Use `ctx.director()` (auto-collapses on `ctx.reducedMotion`) and guard custom transforms |
 
 ## Report
 
 State technical result, authored-check result, and visual result independently.
+For code-level and motion-craft findings, present concrete edits in a crisp
+**| Before | After | Why |** table (never separate `Before:` / `After:` lines):
+
+| Before | After | Why |
+| --- | --- | --- |
+| `d.motion({ scale: 0 })` | `d.enter("pop", { scale: 0.92, origin: "bottom left" })` | Nothing appears from zero size; anchor pop to trigger (`SCALE_FROM_ZERO`) |
+| `stagger(items, p, { each: 0.1 })` | `stagger.wave(items, p, { windowSeconds: 1.0, eachMs: 50, capMs: 360 })` | Uniform delays feel mechanical; wave caps total cascade (`UNIFORM_STAGGER`) |
+| `Text(Math.round(val))` | `Text({ tabularNums: true }, Math.round(val))` | Prevents horizontal layout jitter during count-ups (`JITTERY_TICKER`) |
+
 For each visible finding give its evidence frame/range, compiled source
 identity, observation, consequence, and next edit. Prioritize at most five.
 List beats or claims that remain unreviewed. Conclude acceptance only for the

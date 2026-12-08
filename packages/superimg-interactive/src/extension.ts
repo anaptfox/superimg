@@ -39,7 +39,8 @@ export function encodeInteractiveExtension<TData>(
   definition: InteractiveDefinition<TData>,
 ): InteractiveExtension {
   const clock = resolveInteractiveClock(definition.guide);
-  const guide = cloneJson(definition.guide, "guide") as unknown as JsonObject;
+  // A tape can expose methods; only its resolved duration belongs in the IR.
+  const guide = cloneJson({ ...definition.guide, steps: definition.guide.steps.map(step => ({ ...step, duration: typeof step.duration === "string" ? step.duration : `${step.duration.durationSeconds}s` })) }, "guide") as unknown as JsonObject;
   return {
     schemaVersion: 0,
     payload: {
@@ -145,10 +146,18 @@ function parseStep(value: unknown, index: number): SceneGuide["steps"][number] {
     duration: value.duration,
     scene: cloneJson(value.scene, `guide.steps[${index}].scene`) as SceneRuntimeInput,
     ...(typeof value.note === "string" ? { note: value.note } : {}),
+    ...(typeof value.prompt === "string" ? { prompt: value.prompt } : {}),
+    ...(value.data !== undefined ? { data: cloneGuideData(value.data, index) } : {}),
     ...(typeof value.focusNodeId === "string"
       ? { focusNodeId: value.focusNodeId }
       : {}),
   };
+}
+
+
+function cloneGuideData(value: unknown, index: number): JsonObject {
+  if (!isObject(value)) throw new TypeError(`Interactive guide step ${index} data must be an object`);
+  return cloneJson(value, `guide.steps[${index}].data`) as JsonObject;
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

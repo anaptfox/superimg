@@ -14,7 +14,7 @@ export default defineConfig({
     "react/jsx-runtime",
     "react-router",
     "@foxworth/superimg",
-    "@foxworth/superimg/react/player",
+    "@foxworth/superimg/react",
     "vite",
     "@superimg/adapters",
     "@superimg/types",

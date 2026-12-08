@@ -1,6 +1,7 @@
-import { choose, Html, image, sequence, source, together, video } from "@foxworth/superimg";
+import { Html, image, video } from "@foxworth/superimg";
+import { choose, sequence, source, together } from "@foxworth/superimg/compose";
 import type { Program } from "@foxworth/superimg";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { directVideoBytes } from "../composition/direct-video.js";
 
 export const size = { width: 320, height: 180 } as const;

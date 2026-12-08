@@ -579,12 +579,16 @@ export async function inspectCommand(
       },
     });
     const sheet = packet.evidence.find((item) => item.kind === "contact-sheet");
-    if (sheet) console.error(resolve(sheet.path));
+    if (sheet) (options.json === false ? console.log : console.error)(resolve(sheet.path));
     for (const line of packet.coverage.unverified) {
       if (line.includes("capture failed")) console.error(line);
     }
     const ok = !(packet.technical.status === "fail" || packet.authored.status === "fail" || packet.coverage.fullFrameCaptures !== packet.beats.length || (options.reviewClips && packet.coverage.unverified.some((entry) => entry.includes("clip failed"))));
-    console.log(JSON.stringify(commandResult(packet, { ok, code: "REVIEW_FAILED", message: "Review completed with failed or incomplete findings." }), null, 2));
+    if (options.json === false) {
+      console.log(`Review ${ok ? "passed" : "failed"} · ${packet.coverage.fullFrameCaptures}/${packet.beats.length} frames captured`);
+    } else {
+      console.log(JSON.stringify(commandResult(packet, { ok, code: "REVIEW_FAILED", message: "Review completed with failed or incomplete findings." }), null, 2));
+    }
     if (!ok) process.exitCode = 1;
     return;
   }
@@ -598,7 +602,7 @@ export async function inspectCommand(
   }
 
   const ok = !hadError && !runtimeReport.findings.some((finding) => finding.severity === "error");
-  console.log(JSON.stringify(commandResult(report, { ok, code: "INSPECT_FAILED", message: "Inspection completed with failed findings." }), null, 2));
+  emitInspectReport(report, options, ok);
   if (!ok) {
     process.exitCode = 1;
   }
@@ -718,7 +722,7 @@ function emitInteractiveInspect(
   }
   if (options.pretty) printPretty(report);
   const ok = !samples.some((sample) => sample.error !== undefined) && !runtime.findings.some((finding) => finding.severity === "error");
-  console.log(JSON.stringify(commandResult(report, { ok, code: "INSPECT_FAILED", message: "Inspection completed with failed findings." }), null, 2));
+  emitInspectReport(report, options, ok);
   if (!ok) {
     process.exitCode = 1;
   }
@@ -770,7 +774,7 @@ function emitDeferredInspect(
   }
   if (options.pretty) printPretty(report);
   const ok = !runtime.findings.some((finding) => finding.severity === "error");
-  console.log(JSON.stringify(commandResult(report, { ok, code: "INSPECT_FAILED", message: "Inspection completed with failed findings." }), null, 2));
+  emitInspectReport(report, options, ok);
   if (!ok) {
     process.exitCode = 1;
   }
@@ -783,4 +787,21 @@ function inspectInteractionAt(
   return sample.kind === "frame"
     ? `${sample.frame}f`
     : sample.kind === "seconds" ? sample.seconds : sample.progress * description.duration;
+}
+
+function emitInspectReport(report: InspectReport, options: InspectOptions, ok: boolean): void {
+  if (options.json !== false) {
+    console.log(JSON.stringify(commandResult(report, { ok, code: "INSPECT_FAILED", message: "Inspection completed with failed findings." }), null, 2));
+    return;
+  }
+  for (const sample of report.samples) {
+    if (sample.pngPath) console.log(sample.pngPath);
+  }
+  const { width, height, fps } = report.config;
+  console.log(`Inspection ${ok ? "passed" : "failed"} · ${width}×${height} at ${fps} fps · ${report.samples.length} samples · ${report.runtime.findings.length} findings${report.diff ? " · semantic diff available with --json" : ""}`);
+  if (!ok) {
+    const message = report.samples.find(sample => sample.error)?.error?.message ??
+      report.runtime.findings.find(finding => finding.severity === "error")?.message;
+    if (message) console.error(message);
+  }
 }

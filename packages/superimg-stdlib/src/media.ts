@@ -1,4 +1,4 @@
-import { css } from "./css.js";
+import { css } from "./tree/style-serialize.js";
 import { CLIP_SYNC_ATTR, quantizeVideoTime } from "./video.js";
 import { Html, Video } from "./tree/primitives.js";
 

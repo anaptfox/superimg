@@ -169,11 +169,58 @@ describe("InteractivePlayerController", () => {
     const shown = controller.player.getPresentation();
     host.querySelector("iframe")!.contentDocument!.querySelector("button")!.click();
     expect(actions).toEqual([{
-      action: "explain", nodeId: "answer", frame: shown.accepted!.frame,
+      action: "explain", trigger: "click", nodeId: "answer", frame: shown.accepted!.frame,
       presentation: { generation: shown.generation, revision: shown.accepted!.revision,
         frame: shown.accepted!.frame, sceneId: controller.sceneSnapshot.sceneId },
     }]);
     expect(Object.isFrozen(controller.sceneSnapshot.nodes[0]?.metadata)).toBe(true);
+    controller.dispose();
+  });
+
+  it("delegates hover, focus, keyboard, and scrub against the accepted scene", async () => {
+    const { host, controller } = mountController();
+    const media = defineInteractive<LiveData>({
+      guide: { id: "events", steps: [{ id: "one", label: "One", duration: "2s", scene: {} }] },
+      render(ctx) {
+        const node = ctx.scene.node("control", { actions: ["click", "hover", "scrub"] });
+        return Html({ width: "fill", height: "fill", html: `<button ${node.attrs}>Control</button>` });
+      },
+    });
+    await controller.load(media, { data: live("First") });
+    const events: Array<{ action: string; trigger: string; progress?: number }> = [];
+    controller.on("action", event => events.push(event));
+    const target = host.querySelector("iframe")!.contentDocument!.querySelector("button")!;
+    target.getBoundingClientRect = () => ({ left: 10, width: 100 } as DOMRect);
+    target.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    target.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
+    target.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    target.dispatchEvent(new MouseEvent("pointerdown", { bubbles: true, clientX: 60 }));
+    target.getBoundingClientRect = () => ({ left: 10, width: 200 } as DOMRect);
+    target.ownerDocument.body.dispatchEvent(new MouseEvent("pointerup", { bubbles: true, clientX: 100 }));
+    target.dispatchEvent(new MouseEvent("pointerout", { bubbles: true }));
+    expect(events.map(({ action, trigger, progress }) => ({ action, trigger, ...(progress === undefined ? {} : { progress }) }))).toEqual([
+      { action: "hover", trigger: "hover-enter" }, { action: "hover", trigger: "focus" },
+      { action: "click", trigger: "click" }, { action: "scrub", trigger: "scrub", progress: 0.5 },
+      { action: "scrub", trigger: "scrub", progress: 0.9 },
+      { action: "hover", trigger: "hover-leave" },
+    ]);
+    controller.dispose();
+  });
+
+  it("registers structured Code hits before their DOM is lowered", async () => {
+    const { host, controller } = mountController();
+    const media = defineInteractive<LiveData>({
+      guide: { id: "code", steps: [{ id: "one", label: "One", duration: "2s", scene: {} }] },
+      render() {
+        return h("Code", { width: 200, height: 80, fontFamily: "monospace", fontSize: 16, lineHeight: 1.2, cellWidth: 8, background: "#fff", foreground: "#000", hitRegions: [{ nodeId: "token", actions: ["hover"], x: 0, y: 0, width: 50, height: 20 }] });
+      },
+    });
+    await controller.load(media, { data: live("First") });
+    expect(controller.sceneSnapshot.nodes).toContainEqual(expect.objectContaining({ id: "token", actions: ["hover"], hit: { kind: "rect", x: 0, y: 0, width: 50, height: 20 } }));
+    const events: string[] = [];
+    controller.on("action", event => events.push(event.trigger));
+    host.querySelector("iframe")!.contentDocument!.querySelector('[data-si-node="token"]')!.dispatchEvent(new MouseEvent("pointerover", { bubbles: true }));
+    expect(events).toEqual(["hover-enter"]);
     controller.dispose();
   });
 

@@ -25,3 +25,34 @@ export function createTimeline(
     totalFrames,
   };
 }
+
+/**
+ * Build a non-snapping Timeline at an exact timestamp in seconds (including
+ * sub-frame timestamps and the virtual cycle boundary `seconds === durationSeconds`).
+ */
+export function createExactTimeline(
+  seconds: number,
+  fps: number,
+  totalFrames: number,
+  exactFrame?: number,
+): Timeline {
+  const durationSeconds = totalFrames / fps;
+  const clampedSeconds = Number.isFinite(seconds) ? Math.max(0, seconds) : 0;
+  const progress = durationSeconds > 0 ? clampedSeconds / durationSeconds : 0;
+
+  const frame = clampedSeconds * fps;
+  const nearest = Math.round(frame);
+  // Seconds and progress can round-trip to just below an encoded frame boundary.
+  const atBoundary = Math.abs(frame - nearest) <= Number.EPSILON * Math.max(1, nearest);
+
+  return {
+    frame: exactFrame ?? (atBoundary ? nearest : frame),
+    fps,
+    progress,
+    seconds: clampedSeconds,
+    durationSeconds,
+    totalFrames,
+  };
+}
+
+export { createFrameTime } from "@superimg/types";

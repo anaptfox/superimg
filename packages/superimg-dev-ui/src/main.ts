@@ -3,8 +3,8 @@
 import "./index.css";
 
 import { Player } from "@superimg/player";
-import { createInteractivePlayer, type InteractivePlayerController } from "@foxworth/superimg/interactive/player";
-import type { InteractiveDefinition } from "@foxworth/superimg/interactive/define";
+import { createInteractivePlayer, type InteractivePlayerController } from "@foxworth/superimg/interactive";
+import type { InteractiveDefinition } from "@foxworth/superimg/interactive";
 import { createTimelineController } from "./timeline-controller";
 import type { AudioValue, BackgroundValue } from "@superimg/types";
 import {

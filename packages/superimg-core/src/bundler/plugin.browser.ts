@@ -10,9 +10,14 @@ import {
 
 const SUPERIMG_VIRTUAL = "\0superimg-virtual";
 const SUPERIMG_INTERACTIVE = "\0superimg-interactive";
+const SUPERIMG_COMPOSE = "\0superimg-compose";
 
 const BUNDLED_STDLIB_VIRTUAL: Record<BundledStdlibSubpath, string> = {
+  ".": "\0stdlib-barrel",
+  arrange: "\0stdlib-arrange",
+  scene: "\0stdlib-scene",
   code: "\0stdlib-code",
+  "code-studio": "\0stdlib-code-studio",
   cue: "\0stdlib-cue",
   text: "\0stdlib-text",
   charts: "\0stdlib-charts",
@@ -22,6 +27,7 @@ export function createSuperimgPlugin() {
   return buildSuperimgPlugin({
     resolveSuperimg: () => SUPERIMG_VIRTUAL,
     resolveInteractive: () => SUPERIMG_INTERACTIVE,
+    resolveCompose: () => SUPERIMG_COMPOSE,
     resolveStdlibSubpath(sub) {
       if (sub in BUNDLED_STDLIB_VIRTUAL) {
         return BUNDLED_STDLIB_VIRTUAL[sub as BundledStdlibSubpath];

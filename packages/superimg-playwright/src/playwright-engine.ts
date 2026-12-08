@@ -83,7 +83,8 @@ export interface PlaywrightEngineOptions {
   maxRegisteredAssets?: number;
 }
 
-const STILL_PAGE_POOL_PER_KEY = 3;
+const STILL_PAGE_POOL_PER_KEY = 8;
+const INSPECTION_PAGE_POOL_PER_DPR = 8;
 
 /**
  * Frame renderer that creates a fresh browser context+page per render.
@@ -323,6 +324,8 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
   private readonly assetRegistry: AssetRegistry;
   private readonly stillPool = new Map<string, Page[]>();
   private readonly stillInUse = new Set<Page>();
+  private readonly inspectionPool = new Map<number, Page[]>();
+  private readonly inspectionInUse = new Set<Page>();
 
   constructor(private readonly options: PlaywrightEngineOptions = {})  {
     this.assetRegistry = new AssetRegistry(options.maxRegisteredAssets);
@@ -339,15 +342,14 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
     return `http://localhost:${this.serverPort}`;
   }
 
-  /** Operation-owned browser layout inspection; ordinary document work stays lazy. */
+  /** Operation-owned browser layout inspection; reuses pooled pages when `poolStillPages` is enabled. */
   async inspectFrame(html: string, config: RasterizerConfig, options?: FrameCaptureOptions, observationOptions: { tracePath?: string; captureTextPair?: boolean } = {}): Promise<import("@superimg/core/html").BrowserDocumentObservation & { paintStatus?: string; paintPair?: { visible: Uint8Array; background: Uint8Array }; diagnostics: import("@superimg/types").JsonObject; trace?: { kind: string; path: string; error: string | null } }> {
     if (!this.browser) throw new Error("PlaywrightEngine not initialized");
     options?.signal?.throwIfAborted();
-    const context = await this.browser.newContext({
-      viewport: { width: config.width, height: config.height },
-      deviceScaleFactor: config.dpr ?? config.capture?.dpr ?? 1,
-      colorScheme: "light", locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
-    });
+    const dpr = config.dpr ?? config.capture?.dpr ?? 1;
+    const usePool = this.options.poolStillPages === true && !observationOptions.tracePath;
+    let context: import("playwright-core").BrowserContext | undefined;
+    let pooledPage: Page | undefined;
     let renderer: PlaywrightRasterizer | undefined;
     let diagnostics: ReturnType<typeof collectFrameDiagnostics> | undefined;
     let observation: (import("@superimg/core/html").BrowserDocumentObservation & { paintStatus?: string; paintPair?: { visible: Uint8Array; background: Uint8Array } }) | undefined;
@@ -357,12 +359,23 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
     let failed = false;
     try {
       options?.signal?.throwIfAborted();
-      if (observationOptions.tracePath) {
-        await mkdir(dirname(observationOptions.tracePath), { recursive: true });
-        await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
-        traceStarted = true;
+      let page: Page;
+      if (usePool) {
+        pooledPage = await this.acquireInspectionPage(config.width, config.height, dpr);
+        page = pooledPage;
+      } else {
+        context = await this.browser.newContext({
+          viewport: { width: config.width, height: config.height },
+          deviceScaleFactor: dpr,
+          colorScheme: "light", locale: "en-US", timezoneId: "UTC", serviceWorkers: "block",
+        });
+        if (observationOptions.tracePath) {
+          await mkdir(dirname(observationOptions.tracePath), { recursive: true });
+          await context.tracing.start({ screenshots: true, snapshots: true, sources: false });
+          traceStarted = true;
+        }
+        page = await context.newPage();
       }
-      const page = await context.newPage();
       diagnostics = collectFrameDiagnostics(page);
       renderer = new PlaywrightRasterizer(page, false, this.frameExtractor ?? undefined, {
         ...this.options,
@@ -377,12 +390,16 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
       if (observationOptions.tracePath && !traceStarted) traceError = "Trace recording did not start";
     }
     finally {
-      if (traceStarted && observationOptions.tracePath) {
+      if (traceStarted && observationOptions.tracePath && context) {
         try { await context.tracing.stop({ path: observationOptions.tracePath }); }
         catch (error) { traceError = String(error); }
       }
       try { await renderer?.dispose(); } catch (error) { if (!failed) { failed = true; failure = error; } }
-      try { await context.close(); } catch (error) { if (!failed) { failed = true; failure = error; } }
+      if (pooledPage) {
+        await this.releaseInspectionPage(pooledPage, dpr, !failed && !options?.signal?.aborted);
+      } else if (context) {
+        try { await context.close(); } catch (error) { if (!failed) { failed = true; failure = error; } }
+      }
     }
     const facts = diagnostics?.finish() ?? { scope: "operation-window", unavailable: "page-not-created" };
     const trace = observationOptions.tracePath ? { kind: "playwright-trace-zip", path: observationOptions.tracePath, error: traceError } : undefined;
@@ -464,6 +481,7 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
     });
 
     this.server = serve({ fetch: app.fetch, port: 0 });
+    this.server.unref?.();
     const address = this.server.address();
     this.serverPort = typeof address === "object" && address ? address.port : 0;
   }
@@ -615,18 +633,132 @@ export class PlaywrightEngine implements RenderEngine<Buffer> {
     this.stillPool.set(key, idle);
   }
 
+  async acquireInspectionPage(width: number, height: number, dpr: number): Promise<Page> {
+    if (!this.browser) {
+      throw new Error("PlaywrightEngine not initialized. Call init() first.");
+    }
+    const idle = this.inspectionPool.get(dpr) ?? [];
+    while (idle.length > 0) {
+      const page = idle.pop()!;
+      if (!page.isClosed()) {
+        const vp = page.viewportSize();
+        if (!vp || vp.width !== width || vp.height !== height) {
+          await page.setViewportSize({ width, height });
+        }
+        this.inspectionInUse.add(page);
+        return page;
+      }
+    }
+    const context = await this.browser.newContext({
+      viewport: { width, height },
+      deviceScaleFactor: dpr,
+      colorScheme: "light",
+      locale: "en-US",
+      timezoneId: "UTC",
+      serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    this.inspectionInUse.add(page);
+    return page;
+  }
+
+  async releaseInspectionPage(page: Page, dpr: number, healthy: boolean): Promise<void> {
+    this.inspectionInUse.delete(page);
+    if (!healthy || page.isClosed()) {
+      await page.context().close().catch(() => undefined);
+      return;
+    }
+    const idle = this.inspectionPool.get(dpr) ?? [];
+    if (idle.length >= INSPECTION_PAGE_POOL_PER_DPR) {
+      await page.context().close().catch(() => undefined);
+      return;
+    }
+    try {
+      await page.unrouteAll({ behavior: "ignoreErrors" });
+    } catch {
+      await page.context().close().catch(() => undefined);
+      return;
+    }
+    idle.push(page);
+    this.inspectionPool.set(dpr, idle);
+  }
+
   async dispose(): Promise<void> {
     await this.frameExtractor?.dispose();
     this.frameExtractor = null;
-    const pooled = [...this.stillInUse, ...[...this.stillPool.values()].flat()];
+    const pooled = [
+      ...this.stillInUse,
+      ...[...this.stillPool.values()].flat(),
+      ...this.inspectionInUse,
+      ...[...this.inspectionPool.values()].flat(),
+    ];
     this.stillInUse.clear();
     this.stillPool.clear();
+    this.inspectionInUse.clear();
+    this.inspectionPool.clear();
     await Promise.allSettled(pooled.map((page) => page.context().close()));
-    await this.browser?.close();
+    const browser = this.browser;
     this.browser = null;
     this.page = null;
-    this.server?.close();
+    if (browser) {
+      await closeBrowserBounded(browser);
+    }
+    const server = this.server;
     this.server = null;
+    this.serverPort = 0;
+    if (server) {
+      await closeServerBounded(server);
+    }
     this.assetRegistry.clear();
   }
+}
+
+async function closeBrowserBounded(browser: Browser, timeoutMs = 3000): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      browser.close().catch(() => undefined),
+      new Promise<void>((resolve) => {
+        timer = setTimeout(() => {
+          try {
+            const proc = (browser as unknown as { process?: () => { kill(signal?: NodeJS.Signals | number): boolean } | null }).process?.();
+            proc?.kill("SIGKILL");
+          } catch {
+            // Ignore process-already-exited errors.
+          }
+          resolve();
+        }, timeoutMs);
+        timer.unref?.();
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+async function closeServerBounded(server: ServerType, timeoutMs = 1500): Promise<void> {
+  const httpServer = server as unknown as {
+    close(cb?: () => void): void;
+    closeIdleConnections?: () => void;
+    closeAllConnections?: () => void;
+  };
+  try {
+    httpServer.closeIdleConnections?.();
+    httpServer.closeAllConnections?.();
+  } catch {
+    // Ignore unsupported Node/http2 server helpers.
+  }
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(resolve, timeoutMs);
+    timer.unref?.();
+    try {
+      httpServer.close(() => {
+        clearTimeout(timer);
+        resolve();
+      });
+    } catch {
+      clearTimeout(timer);
+      resolve();
+    }
+  });
 }

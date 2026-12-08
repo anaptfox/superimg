@@ -1,3 +1,3 @@
-import { createDomPlayer } from "@foxworth/superimg/player/dom";
+import { createDomPlayer } from "@foxworth/superimg/player";
 
 globalThis.__superimgCreateDomPlayer = createDomPlayer;

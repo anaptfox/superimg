@@ -1,8 +1,10 @@
-import { source, video, Html, choose, sequence } from "@foxworth/superimg";
+import { video, Html } from "@foxworth/superimg";
+import { source, choose, sequence } from "@foxworth/superimg/compose";
 import { Player } from "@foxworth/superimg/player";
-import { present, type ProgramActionEvent } from "@foxworth/superimg/player/program";
-import { prepareProgram } from "@foxworth/superimg/composition/prepare";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { type ProgramActionEvent } from "@foxworth/superimg/player";
+import { present } from "@foxworth/superimg/compose";
+import { prepareProgram } from "@foxworth/superimg/compose";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { directVideoBytes } from "./direct-video.js";
 
 const size = { width: 320, height: 180 } as const;

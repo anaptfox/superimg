@@ -25,8 +25,8 @@ evidence that the delivery path succeeded.
 ```sh
 pnpm exec tsc --project examples/showcase/works/tsconfig.json
 just cli check examples/showcase/works/works.media.ts --pretty
-just cli inspect examples/showcase/works/works.media.ts --pretty
-just cli inspect examples/showcase/works/works.media.ts --at 25% --png
+just cli inspect report examples/showcase/works/works.media.ts --pretty
+just cli inspect still examples/showcase/works/works.media.ts --at 25%
 just cli export examples/showcase/works/works.media.ts --for youtube --for instagram-square
 ```
 

@@ -35,11 +35,11 @@ import { textMeasurerForDeclarations } from "../rendering/text-measurer-declarat
 import { createPreparedStdlibForTemplate } from "../shared/stdlib-capabilities.js";
 import { walkMediaTree } from "@superimg/stdlib/tree";
 import { parseDuration } from "../shared/utils.js";
-import { resolveEncodedFrame } from "../shared/frame-clock.js";
-import { analyzeTechnicalFrame, mergeTechnicalCoverage, technicalRuntimeFindings } from "../validation/analysis.js";
+import { computeTotalFrames, resolveEncodedFrame } from "../shared/frame-clock.js";
+import { analyzeTechnicalFrame, analyzeTechnicalSequence, mergeTechnicalCoverage, technicalRuntimeFindings, type TechnicalFrame } from "../validation/analysis.js";
 import { stageBackground } from "../validation/tree-paint.js";
 import { sha256Hex } from "../ir/pure/sha256.js";
-import { fontDeclarationIssue } from "@superimg/types";
+import { fontDeclarationIssue, statefulRenderSource } from "@superimg/types";
 import {
   isCollectionMediaValue,
   isDeterministicMediaValue,
@@ -688,7 +688,7 @@ function inspectConfig(
     ...(durationSeconds !== undefined
       ? {
           durationSeconds,
-          totalFrames: media.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(durationSeconds * fps)),
+          totalFrames: media.composition?.schedule.totalFrames ?? computeTotalFrames(durationSeconds, fps),
         }
       : {}),
   });
@@ -773,6 +773,29 @@ function validateVariantAndEdition(
   }
 }
 
+function expandRuntimeAtList(
+  at: SelectionOptions["at"],
+  animated: boolean,
+  totalFrames: number,
+): readonly (import("@superimg/types").RuntimeAt | undefined)[] {
+  const raw = Array.isArray(at) ? (at.length > 0 ? at : [undefined]) : [at];
+  const expanded: (import("@superimg/types").RuntimeAt | undefined)[] = [];
+  for (const item of raw) {
+    if (item === "auto") {
+      if (animated && totalFrames > 1) {
+        for (const frame of new Set([0, Math.floor(totalFrames / 2), totalFrames - 1])) {
+          expanded.push(`${frame}f`);
+        }
+      } else {
+        expanded.push(0);
+      }
+    } else {
+      expanded.push(item);
+    }
+  }
+  return expanded;
+}
+
 async function sampleSelections(
   selections: readonly RuntimeMediaSelection[],
   options: SelectionOptions,
@@ -782,10 +805,137 @@ async function sampleSelections(
 ): Promise<JsonObject[]> {
   const samples: JsonObject[] = [];
   for (const selected of selections) {
-    const sample = await sampleSelection(selected, options, findings, capture, signal);
-    if (sample !== undefined) samples.push(sample);
+    const config = selected.media.config ?? {};
+    const fps = config.fps ?? 30;
+    let totalFrames = 1;
+    if (selected.media.animated) {
+      try {
+        const dur = parseDuration(config.duration, "duration", fps);
+        totalFrames = selected.media.composition?.schedule.totalFrames ?? computeTotalFrames(dur, fps);
+      } catch {
+        totalFrames = 1;
+      }
+    }
+    const atValues = expandRuntimeAtList(options.at, selected.media.animated, totalFrames);
+    if (atValues.length <= 1) {
+      const sample = await sampleSelection(
+        selected,
+        atValues[0] !== undefined ? { ...options, at: atValues[0] } : options,
+        findings,
+        capture,
+        signal,
+      );
+      if (sample !== undefined) samples.push(sample);
+    } else {
+      const multi = await sampleSelectionMulti(selected, atValues, findings, capture, signal);
+      samples.push(...multi);
+    }
   }
   return samples;
+}
+
+async function sampleSelectionMulti(
+  selected: RuntimeMediaSelection,
+  atValues: readonly (import("@superimg/types").RuntimeAt | undefined)[],
+  findings: RuntimeFinding[],
+  capture: boolean,
+  signal: AbortSignal | undefined,
+): Promise<JsonObject[]> {
+  const config = selected.media.config ?? {};
+  const fps = config.fps ?? 30;
+  let durationSeconds = 0;
+  try {
+    durationSeconds = selected.media.animated
+      ? parseDuration(config.duration, "duration", fps)
+      : 0;
+  } catch {
+    return [];
+  }
+  const totalFrames = selected.media.composition?.schedule.totalFrames ?? computeTotalFrames(durationSeconds, fps);
+  const width = config.width ?? 1920;
+  const height = config.height ?? 1080;
+  const background = stageBackground(selected.media.config?.background);
+
+  const points: { frame: number; progress: number; seconds: number }[] = [];
+  const seenFrames = new Set<number>();
+  for (const at of atValues) {
+    let seconds = 0;
+    try {
+      seconds = at === undefined ? 0 : parseRuntimeAt(at, fps);
+    } catch (error) {
+      findings.push({
+        severity: "error",
+        category: "render",
+        code: "RENDER_TIME_INVALID",
+        message: error instanceof Error ? error.message : "Render time is invalid",
+        coordinates: selected.coordinates,
+      });
+      continue;
+    }
+    const frame = resolveEncodedFrame(seconds, fps, totalFrames).frame;
+    if (seenFrames.has(frame)) continue;
+    seenFrames.add(frame);
+    points.push({ frame, progress: totalFrames <= 1 ? 0 : frame / (totalFrames - 1), seconds });
+  }
+  if (points.length === 0) return [];
+
+  try {
+    const preparedStdlib = await raceSignal(createPreparedStdlibForTemplate(
+      selected.media as unknown as AnyTemplateModule,
+    ), signal);
+    const measurer = await textMeasurerForDeclarations(selected.media.config?.fonts, signal);
+    const techFrames: TechnicalFrame[] = [];
+    const renderedEntries: { point: { frame: number; progress: number; seconds: number }; rendered: ReturnType<typeof renderTemplateFrame> }[] = [];
+    for (const point of points) {
+      if (signal?.aborted) throw cancellationError(signal.reason);
+      const rendered = renderTemplateFrame({
+        template: selected.media as unknown as AnyTemplateModule,
+        frame: point.frame,
+        fps,
+        durationSeconds,
+        totalFrames,
+        width,
+        height,
+        data: selected.data,
+        composite: false,
+        preparedStdlib,
+        ...(measurer !== undefined ? { measurer } : {}),
+      });
+      renderedEntries.push({ point, rendered });
+      techFrames.push({
+        frame: rendered.frame,
+        progress: point.progress,
+        width,
+        height,
+        html: rendered.html,
+        ...(rendered.tree ? { nodes: walkMediaTree(rendered.tree, { width, height, ...(measurer ? { measurer } : {}) }) } : {}),
+        ...(background !== undefined ? { background } : {}),
+      });
+    }
+    const sequence = analyzeTechnicalSequence(techFrames);
+    findings.push(...technicalRuntimeFindings(sequence, selected.coordinates));
+    const coverageWithCoords = {
+      ...sequence.coverage,
+      samples: sequence.coverage.samples.map(sample => ({ ...sample, coordinates: selected.coordinates })),
+    };
+    return renderedEntries.map(({ point, rendered }, idx) => ({
+      coordinates: runtimeCoordinatesJson(selected.coordinates),
+      frame: rendered.frame,
+      progress: point.progress,
+      seconds: point.seconds,
+      lane: rendered.lane,
+      htmlByteLength: new TextEncoder().encode(rendered.html).byteLength,
+      hasSemanticTree: rendered.tree !== undefined,
+      // Attach sequence coverage once on the first entry so mergeTechnicalCoverage does not double-count.
+      coverage: toJsonObject(idx === 0 ? coverageWithCoords : { ...coverageWithCoords, samples: [], checks: [], geometry: { sourceEstimatedNodes: 0, fontMeasuredNodes: 0, browserMeasuredNodes: 0, opaqueRegions: 0 }, unsupported: [] }),
+      ...(capture ? { html: rendered.html } : {}),
+      ...(capture && rendered.tree !== undefined ? { tree: toJsonObject(rendered.tree) } : {}),
+    }));
+  } catch (error) {
+    if (isAbortError(error, signal)) throw cancellationError(error);
+    findings.push(authoredRenderFailureFinding(error, selected.coordinates));
+    return [];
+  }
 }
 
 async function sampleSelection(
@@ -810,7 +960,8 @@ async function sampleSelection(
 
   let seconds = 0;
   try {
-    const at = override.at ?? options.at;
+    const rawAt = override.at ?? options.at;
+    const at = Array.isArray(rawAt) ? rawAt[0] : rawAt;
     seconds = at === undefined ? 0 : parseRuntimeAt(at, fps);
   } catch (error) {
     findings.push({
@@ -823,7 +974,7 @@ async function sampleSelection(
     });
     return undefined;
   }
-  const totalFrames = selected.media.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(durationSeconds * fps));
+  const totalFrames = selected.media.composition?.schedule.totalFrames ?? computeTotalFrames(durationSeconds, fps);
   const frame = resolveEncodedFrame(seconds, fps, totalFrames).frame;
   const progress = totalFrames <= 1 ? 0 : frame / (totalFrames - 1);
 
@@ -1069,7 +1220,7 @@ function stableProgramText(value: unknown): string {
       return { $bytes: sha256Hex(input), byteLength: input.byteLength };
     }
     if (typeof URL !== "undefined" && input instanceof URL) return { $url: input.href };
-    if (typeof input === "function") return { $function: Function.prototype.toString.call(input) };
+    if (typeof input === "function") return { $function: statefulRenderSource(input) ?? Function.prototype.toString.call(input) };
     if (Array.isArray(input)) return input.map(encode);
     if (typeof input !== "object" || input === null) return input;
     if (seen.has(input)) throw new TypeError("Media values must not contain cyclic program state");

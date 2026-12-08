@@ -1,6 +1,6 @@
 // The Winter Sky — a four-chapter vector film composed from local scenes.
 // Title → magnitudes → asterism → colophon, all drawn on the same plate.
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import intro from "./intro.media.js";
 import stars from "./stars.media.js";
 import asterism from "./asterism.media.js";

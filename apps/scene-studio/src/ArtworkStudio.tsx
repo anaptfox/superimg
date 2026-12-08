@@ -7,8 +7,8 @@ import {
   useState,
   ViewTransition,
 } from "react";
-import { InteractivePlayer, type InteractivePlayerRef } from "@foxworth/superimg/react/interactive";
-import { type SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import { InteractivePlayer, type InteractivePlayerRef } from "@foxworth/superimg/react";
+import { type SceneSnapshot } from "@foxworth/superimg/interactive";
 import type { Artwork } from "./kit/artwork";
 import { MeaningDrawer } from "./components/MeaningDrawer";
 import {

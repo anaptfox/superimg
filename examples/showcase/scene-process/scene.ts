@@ -1,4 +1,5 @@
-import { Fill, Frame, Instance, Scene, Text, Vector, vector, visual } from "@foxworth/superimg";
+import { Fill, Frame, Text, Vector, vector } from "@foxworth/superimg";
+import { Instance, Scene, visual } from "@foxworth/superimg/scene";
 import { sampleProcess, type ProcessData } from "./model";
 
 const palette = { bg: "#101a24", rail: "#354753", ink: "#eef5f3", muted: "#91a6af", mint: "#83e4c3", orange: "#efaf6d" };

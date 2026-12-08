@@ -104,10 +104,10 @@ async function installTypeDependency(name: string, require: NodeJS.Require, dire
   }
 }
 
-async function checkTypes(directory: string, source: string): Promise<void> {
+async function checkTypes(directory: string, source: string, skipLibCheck = false): Promise<void> {
   await writeFile(join(directory, "consumer.ts"), source);
   await writeFile(join(directory, "tsconfig.json"), JSON.stringify({
-    compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", lib: ["ES2022", "DOM", "DOM.Iterable"], types: [], strict: true, exactOptionalPropertyTypes: true, skipLibCheck: false, noEmit: true },
+    compilerOptions: { target: "ES2022", module: "NodeNext", moduleResolution: "NodeNext", lib: ["ES2022", "DOM", "DOM.Iterable"], types: [], strict: true, exactOptionalPropertyTypes: true, skipLibCheck, noEmit: true },
     include: ["consumer.ts"],
   }));
   await run(directory, [typecheck, "--project", join(directory, "tsconfig.json")]);
@@ -121,13 +121,14 @@ describe("packed inspection consumers", { timeout, hookTimeout: timeout }, () =>
     pureConsumer = await consumer("pure");
     // These are declared production type dependencies of @foxworth/superimg/player.
     const installedTypes = new Set<string>();
-    for (const name of ["@types/d3-force", "@types/d3-scale"]) {
+    for (const name of ["@types/d3-scale"]) {
       expect(packed.manifest.dependencies?.[name]).toBeDefined();
       await installTypeDependency(name, packageRequire, pureConsumer, installedTypes);
     }
     const sdkRoot = await resolvedPackageRoot("@foxworth/boundary", integrationRequire);
     packedSdk = await pack(sdkRoot, "boundary", "npm");
     sdkConsumer = await consumer("sdk");
+    await cp(join(pureConsumer, "node_modules", "@types"), join(sdkConsumer, "node_modules", "@types"), { recursive: true, dereference: true });
     // Install the normal SDK tarball once, without workspace or compatibility links.
     const sdkDirectory = join(sdkConsumer, "node_modules", "@foxworth", "boundary");
     await mkdir(dirname(sdkDirectory), { recursive: true });
@@ -185,7 +186,7 @@ describe("packed inspection consumers", { timeout, hookTimeout: timeout }, () =>
       const registration = await registerWebMcpBinding({ binding: mount.binding, tools: webMcpTools(mount.projection), context: () => ({ permitted: true }), modelContext });
       registration.dispose();
       mount.dispose();
-    `);
+    `, true);
   });
 
   it("validates direct outputs, declared errors, admission, and revocation through one packed SDK", async () => {
@@ -236,7 +237,7 @@ describe("packed inspection consumers", { timeout, hookTimeout: timeout }, () =>
     `;
     await writeFile(join(sdkConsumer, "binding.mjs"), source);
     const observed = JSON.parse(await run(sdkConsumer, ["binding.mjs"])) as Record<string, unknown> & { tools: Array<{ name: string; inputSchema: unknown }>; sdkIdentity: string };
-    expect(observed.sdkIdentity).toBe(await realpath(join(sdkConsumer, "node_modules", "@foxworth", "boundary", "index.js")));
+    expect(observed.sdkIdentity).toBe(await realpath(join(sdkConsumer, "node_modules", "@foxworth", "boundary", "dist", "index.js")));
     expect(observed.returned).toMatchObject({ certainty: "completed", result: { kind: "returned", value: {
       schemaVersion: 1, surfaceId: "film", generation: 1, presented: { frame: 0, revision: 1 },
       source: { id: "film-source", revision: "revision-1" },

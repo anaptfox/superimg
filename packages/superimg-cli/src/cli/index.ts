@@ -2,19 +2,19 @@
 //! SuperImg CLI entry point
 // Commands are lazy-loaded so init/dev/list work without Playwright installed.
 
-import { Command, type Option } from "commander";
+import { Command, Option } from "commander";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { readFileSync } from "node:fs";
 import { registerDesktopCommands } from "./commands/desktop.js";
+import { registerHarnessCommands } from "./commands/harness.js";
 import { registerEditCommands } from "./commands/edit.js";
 import { registerSkillReleaseCommands } from "./commands/register-skill-release.js";
-import { registerNarrationCommands } from "./commands/narrate.js";
-import { registerScriptCommands } from "./commands/script.js";
-import { registerFilmCommands } from "./commands/film.js";
+import { registerNarrationCommands } from "./commands/register-narrate.js";
+import { registerCodeCommands } from "./commands/code.js";
+import { normalizeInspectArgs, registerInspectCommands } from "./commands/register-inspect.js";
 
 const program = new Command();
-registerDesktopCommands(program);
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
 function collect(value: string, previous: string[]): string[] {
@@ -54,7 +54,7 @@ program
   .argument("[name]", "Project directory name", ".")
   .option("-y, --yes", "Skip prompts and use defaults")
   .option("--pm <manager>", "Package manager to use: npm, yarn, pnpm, bun")
-  .option("--dir <path>", "Content directory within the selected package (default: media/)")
+  .option("--dir <path>", "Content directory within the selected package (default: src/)")
   .option("--skip-install", "Skip dependency installation")
   .option("--skip-browser", "Skip browser download (default until first export)")
   .option("--with-browser", "Download Chromium during init")
@@ -115,9 +115,10 @@ program
 
 program
   .command("export")
-  .description("Export one media program for destinations or custom sizes")
-  .argument("[template]", "Media name or path (defaults to the sole project media source)")
-  .requiredOption("--for <target>", "Destination ID or WIDTHxHEIGHT[.format]", collect, [])
+  .description("Export one media program or collection for destinations or custom sizes")
+  .argument("[template]", "Media name, collection, glob, or path (defaults to the sole project media source)")
+  .option("--for <target>", "Destination ID or WIDTHxHEIGHT[.format] (optional when defaults.destinations is configured)", collect, [])
+  .option("--concurrency <n>", "Max parallel exports when exporting a collection or glob (default: 1)")
   .option("--entry <id>", "Collection entry ID (repeatable; defaults to every entry)", collect, [])
   .option("--variant <id>", "Content variant ID (repeatable; defaults to every variant)", collect, [])
   .option("--edition <id>", "Art-directed edition ID (repeatable; defaults to every edition)", collect, [])
@@ -128,46 +129,48 @@ program
   .option("-o, --output <path>", "Output file path (e.g. out.mp4) or .export bundle directory")
   .option("--label <name>", "Name the take this export records, e.g. \"cut 3\". The name works wherever a take id does")
   .option("--quality <level>", "Video quality preset: very-low, low, medium, high, very-high (not capture DPR)")
-  .option("--alpha <mode>", "Video alpha: keep, discard")
-  .option("--video-quantizer <n>", "Video quantizer (nonnegative)")
   .option("--preset <name>", "Encoding preset: prores-master, prores-master-alpha")
-  .option("--video-codec <codec>", "Video codec: avc, vp9, av1, prores")
-  .option("--video-bitrate <bps>", "Video bitrate in bits/second")
-  .option("--audio-codec <codec>", "Audio codec: aac, opus, dts")
-  .option("--audio-bitrate <bps>", "Audio bitrate in bits/second")
-  .option("--keyframe-interval <seconds>", "Keyframe interval in seconds")
-  .option("--bitrate-mode <mode>", "Video bitrate mode with --video-bitrate: constant, variable")
-  .option("--latency-mode <mode>", "Latency mode: quality, realtime")
-  .option("--hardware-accel <hint>", "Hardware acceleration: no-preference, prefer-hardware, prefer-software")
-  .option("--audio-bitrate-mode <mode>", "Audio bitrate mode with --audio-bitrate: constant, variable")
-  .option("--fast-start <mode>", "MP4 fast start: false, in-memory, fragmented")
-  .option("--cluster-duration <seconds>", "WebM minimum cluster duration in seconds")
-  .option("--max-colors <n>", "GIF max palette colors (2-256, default 256)")
-  .option("--gif-loop <n>", "GIF loop count (0=infinite, -1=no loop)")
-  .option("--gif-dither <algorithm>", "GIF dither algorithm (e.g. sierra2_4a, bayer, none)")
+  .option("--alpha <mode>", "Video alpha: keep, discard")
   .option("--dpr <n>", "Capture device pixel ratio (stills default 2, video 1; use 1 for 1× stills)")
-  .option("--capture-cache", "Reuse unchanged static captures after readiness (dynamic content captures normally)")
-  .option("--capture <codec>", "Intermediate screenshot codec: png | jpeg")
-  .option("--still-quality <n>", "Still jpeg/webp quality 1–100 (default 95)")
-  .option("--lossless", "Lossless still encode (webp masters)")
-  .option("--color-profile <profile>", "Chromium color profile: srgb | display-p3")
-  .option(
-    "--deband <mode>",
-    "Still gradient deband: none | blue-noise (default for png) | white-noise",
-  )
-  .option("--deband-strength <0-1>", "Deband amplitude 0–1 (default 0.35)")
-  .option(
-    "--still-bit-depth <n>",
-    "PNG bit depth: 8 (wallpaper apply) or 16 (archival master)",
-  )
-  .option("--rasterizer <name>", "Runtime hint: playwright; portable interaction export rejects a blitz override")
+  .option("--codec-option <key=value>", "Advanced encoder/still tuning option (repeatable, e.g. video-codec=vp9)", collect, [])
   .option("--dry-run", "Print the exact direct interaction request without executing or publishing")
   .option("--json", "Output machine-readable JSON instead of human text")
-  .option("--timeout <seconds>", "Cancel export after this many seconds")
-  .option("--provider-timeout <seconds>", "Cancel a collection provider snapshot after this many seconds")
+  .addOption(new Option("--video-quantizer <n>", "Video quantizer (nonnegative)").hideHelp())
+  .addOption(new Option("--video-codec <codec>", "Video codec: avc, vp9, av1, prores").hideHelp())
+  .addOption(new Option("--video-bitrate <bps>", "Video bitrate in bits/second").hideHelp())
+  .addOption(new Option("--audio-codec <codec>", "Audio codec: aac, opus, dts").hideHelp())
+  .addOption(new Option("--audio-bitrate <bps>", "Audio bitrate in bits/second").hideHelp())
+  .addOption(new Option("--keyframe-interval <seconds>", "Keyframe interval in seconds").hideHelp())
+  .addOption(new Option("--bitrate-mode <mode>", "Video bitrate mode with --video-bitrate: constant, variable").hideHelp())
+  .addOption(new Option("--latency-mode <mode>", "Latency mode: quality, realtime").hideHelp())
+  .addOption(new Option("--hardware-accel <hint>", "Hardware acceleration: no-preference, prefer-hardware, prefer-software").hideHelp())
+  .addOption(new Option("--audio-bitrate-mode <mode>", "Audio bitrate mode with --audio-bitrate: constant, variable").hideHelp())
+  .addOption(new Option("--fast-start <mode>", "MP4 fast start: false, in-memory, fragmented").hideHelp())
+  .addOption(new Option("--cluster-duration <seconds>", "WebM minimum cluster duration in seconds").hideHelp())
+  .addOption(new Option("--max-colors <n>", "GIF max palette colors (2-256, default 256)").hideHelp())
+  .addOption(new Option("--gif-loop <n>", "GIF loop count (0=infinite, -1=no loop)").hideHelp())
+  .addOption(new Option("--gif-dither <algorithm>", "GIF dither algorithm (e.g. sierra2_4a, bayer, none)").hideHelp())
+  .addOption(new Option("--capture-cache", "Reuse unchanged static captures after readiness (dynamic content captures normally)").hideHelp())
+  .addOption(new Option("--capture <codec>", "Intermediate screenshot codec: png | jpeg").hideHelp())
+  .addOption(new Option("--still-quality <n>", "Still jpeg/webp quality 1–100 (default 95)").hideHelp())
+  .addOption(new Option("--lossless", "Lossless still encode (webp masters)").hideHelp())
+  .addOption(new Option("--color-profile <profile>", "Chromium color profile: srgb | display-p3").hideHelp())
+  .addOption(new Option("--deband <mode>", "Still gradient deband: none | blue-noise (default for png) | white-noise").hideHelp())
+  .addOption(new Option("--deband-strength <0-1>", "Deband amplitude 0–1 (default 0.35)").hideHelp())
+  .addOption(new Option("--still-bit-depth <n>", "PNG bit depth: 8 (wallpaper apply) or 16 (archival master)").hideHelp())
+  .addOption(new Option("--rasterizer <name>", "Runtime hint: playwright; portable interaction export rejects a blitz override").hideHelp())
+  .addOption(new Option("--timeout <seconds>", "Cancel export after this many seconds").hideHelp())
+  .addOption(new Option("--provider-timeout <seconds>", "Cancel a collection provider snapshot after this many seconds").hideHelp())
   .action(async (template: string | undefined, options) => {
-    if (options.at !== undefined && !/^(?:\d+(?:\.\d*)?|\.\d+)(?:ms|s)$/i.test(options.at)) {
-      throw Object.assign(new Error("--at requires a time in seconds or milliseconds, for example 0s or 500ms"), { code: "INVALID_TIME" });
+    if (options.at !== undefined) {
+      const { parseCliAtList } = await import("./utils/inspect-at.js");
+      const samples = parseCliAtList(options.at);
+      const sample = samples[0];
+      if (samples.length !== 1 || !sample || sample.kind === "progress") {
+        throw Object.assign(new Error("--at requires one time or frame, for example 0.5, 500ms, or 12f"), { code: "INVALID_TIME" });
+      }
+      options.at = sample.kind === "frame" ? `${sample.frame}f`
+        : sample.label.toLowerCase().replace(/^\./, "0.").replace(/\.(?=m?s$)/, "");
     }
     const { exportCommand } = await import("./commands/export.js");
     await exportCommand(template, options);
@@ -196,7 +199,7 @@ takes
   .option("--json", "Machine-readable JSON")
   .action(async (id: string, options: { good?: string[]; bad?: string[]; note?: string; label?: string; replace?: boolean; media?: string; json?: boolean }) => {
     const { takesFeedbackCommand } = await import("./commands/takes.js");
-    await takesFeedbackCommand(id, options);
+    await takesFeedbackCommand(id, { ...options, json: Boolean(options.json || takes.opts().json) });
   });
 
 takes
@@ -207,7 +210,7 @@ takes
   .option("--json", "Machine-readable JSON")
   .action(async (id: string, options: { media?: string; json?: boolean }) => {
     const { takesRestoreCommand } = await import("./commands/takes.js");
-    await takesRestoreCommand(id, options);
+    await takesRestoreCommand(id, { ...options, json: Boolean(options.json || takes.opts().json) });
   });
 
 takes
@@ -219,7 +222,7 @@ takes
   .option("--json", "JSON with text or base64, instead of raw bytes")
   .action(async (id: string, file: string, options: { media?: string; json?: boolean }) => {
     const { takesShowCommand } = await import("./commands/takes.js");
-    await takesShowCommand(id, file, options);
+    await takesShowCommand(id, file, { ...options, json: Boolean(options.json || takes.opts().json) });
   });
 
 takes
@@ -229,7 +232,7 @@ takes
   .option("--json", "Machine-readable JSON, including good and bad")
   .action(async (file: string, options: { json?: boolean }) => {
     const { takesFromCommand } = await import("./commands/takes.js");
-    await takesFromCommand(file, options);
+    await takesFromCommand(file, { ...options, json: Boolean(options.json || takes.opts().json) });
   });
 
 takes
@@ -241,7 +244,7 @@ takes
   .option("--json", "Machine-readable JSON diff")
   .action(async (from: string, to: string, options: { media?: string; json?: boolean }) => {
     const { takesDiffCommand } = await import("./commands/takes.js");
-    await takesDiffCommand(from, to, options);
+    await takesDiffCommand(from, to, { ...options, json: Boolean(options.json || takes.opts().json) });
   });
 
 program
@@ -274,72 +277,17 @@ program
     await infoCommand(template, options);
   });
 
-program
-  .command("inspect")
-  .option("--profile", "Emit command phase timings and invocation counts as JSON on stderr")
-  .option("--trace", "Record a Playwright trace for --rendered-layout (off by default)")
-  .option("--rendered-layout", "Measure layout in Chromium after fonts load at the selected frame")
-  .description("Runtime-true multi-progress debug report (JSON). Phases, HTML semantics, optional --diff/--png.")
-  .argument("<template>", "Media name or path")
-  .option("--at <list>", "Samples: explicit progress (50%), seconds/ms (17.7s, 17700ms), or frames (f:531, 531f)")
-  .option("--diff <a,b>", "Semantic-diff two progresses (e.g. 0.35,0.85)")
-  .option("--png", "Also write PNG stills via Playwright")
-  .option("--review", "Write a compact review packet with PNG evidence and a labeled contact sheet")
-  .option("--review-clips", "With --review, render opt-in short clips for authored review ranges")
-  .option("--review-file <path>", "Explicit review companion (default: colocated <stem>.review.ts)")
-  .option("-o, --output <dir>", "Artifact dir (default: <templateDir>/output/.superimg/inspect/)")
-  .option("--pretty", "Human phase/sample table on stderr (JSON still on stdout)")
-  .option("--summary", "Emit config and phases without rendering HTML samples")
-  .option("--data <path-or-json>", "Data override (object only)")
-  .option("--entry <id>", "Collection entry ID (defaults to the first entry)")
-  .option(
-    "--variant <id>",
-    "Use one root-level content variant",
-  )
-  .option("--edition <id>", "Inspect one explicit art-directed edition")
-  .option("--for <target>", "Inspect for a destination ID or WIDTHxHEIGHT")
-  .option("--json", "Explicit JSON mode (default; no-op)")
-  .action(async (template: string, options) => {
-    if (options.at !== undefined) {
-      const { parseCliAtList } = await import("./utils/inspect-at.js");
-      parseCliAtList(options.at);
-    }
-    if (options.diff !== undefined) {
-      const { parseDiffPair } = await import("./utils/inspect-at.js");
-      try { parseDiffPair(options.diff); }
-      catch (error) { throw Object.assign(error instanceof Error ? error : new Error(String(error)), { code: "INVALID_DIFF" }); }
-    }
-    if (template.toLowerCase().endsWith(".json")) {
-      const { classifyArrangement, inspectArrangement } = await import("./utils/arrangement-input.js");
-      const input = await classifyArrangement(template);
-      if (input) {
-        if (options.diff || options.png || options.reviewClips || options.reviewFile || options.pretty || options.summary || options.data || options.entry || options.variant || options.for || options.profile || options.trace || (options.output && !options.review)) {
-          throw Object.assign(new Error("Arrangement inspection supports one --at sample, --edition, --rendered-layout and --review"), { code: "UNSUPPORTED_SELECTION" });
-        }
-        const report = await inspectArrangement(input, options.renderedLayout === true, options.edition, options.at, options.review === true, options.output);
-        if (report.findings.some(finding => finding.severity === "error")) process.exitCode = 1;
-        if ("review" in report && report.review?.technical === "fail") process.exitCode = 1;
-        const { commandResult } = await import("./utils/command-result.js");
-        const ok = !report.findings.some(finding => finding.severity === "error") && !("review" in report && report.review?.technical === "fail");
-        process.stdout.write(`${JSON.stringify(commandResult(report, { ok, ...(ok ? {} : { code: "INSPECT_FAILED", message: "Inspection completed with failed findings." }) }))}\n`);
-        return;
-      }
-    }
-    const { withCommandProfile, profileStage } = await import("./utils/command-profile.js");
-    await withCommandProfile("inspect", options, async () => {
-      const { inspectCommand } = await profileStage("command.load", () => import("./commands/inspect.js"));
-      return inspectCommand(template, options);
-    });
-  });
+const inspect = registerInspectCommands(program);
 
 program
   .command("list")
-  .description("List all discovered media sources in the project")
+  .description("List all discovered media sources in the project (grouped by collection)")
+  .argument("[filter]", "Optional collection name, route prefix, or slug to filter by")
   .option("--json", "Output machine-readable JSON instead of human text")
   .option("--shallow", "List media paths without compiling media metadata")
-  .action(async (options: { json?: boolean; shallow?: boolean }) => {
+  .action(async (filter: string | undefined, options: { json?: boolean; shallow?: boolean }) => {
     const { listCommand } = await import("./commands/list.js");
-    await listCommand(options);
+    await listCommand({ ...options, ...(filter !== undefined ? { filter } : {}) });
   });
 
 program
@@ -353,6 +301,7 @@ program
 
 program
   .command("compile")
+  .alias("build")
   .description("Compile media to a portable .superimg/ Media IR artifact")
   .argument("<template>", "Media name or path")
   .option("--data <path-or-json>", "Data override")
@@ -360,6 +309,8 @@ program
   .option("--strict", "Reject anonymous, sampled, non-portable, or non-deterministic IR")
   .option("--target <target>", "Target runtime: web | native", "web")
   .option("--artifact-version <version>", "Artifact schema version (0 or 1; 1 retains native modules)")
+  .option("--swift-out <dir>", "Generate typed Swift Inputs struct into <dir>")
+  .option("--zero-js", "Compile structurally invariant timelines into timeline.sidl.json for Zero-JS native playback")
   .option("-o, --output <dir>", "Artifact output directory")
   .option("--json", "Machine-readable JSON on stdout")
   .option("--pretty", "Pretty-print JSON")
@@ -428,6 +379,20 @@ program
   });
 
 program
+  .command("facts")
+  .description("Report structured per-frame measurements and numeric summaries")
+  .argument("<template>", "Media name or path")
+  .option("--frames <range>", "Inclusive frame indices (for example 0..23)")
+  .option("--entry <id>", "Sample one collection entry")
+  .option("--variant <id>", "Sample one root-level content variant")
+  .option("--edition <id>", "Sample one art-directed edition")
+  .option("--json", "Output a JSON snapshot for check --facts")
+  .action(async (template: string, options) => {
+    const { factsCommand } = await import("./commands/facts.js");
+    await factsCommand(template, options);
+  });
+
+program
   .command("check")
   .option("--profile", "Emit command phase timings and invocation counts as JSON on stderr")
   .option("--trace", "Record a Playwright trace for --rendered-layout (off by default)")
@@ -439,12 +404,14 @@ program
     "[template]",
     "Media name or path (optional when the project has exactly one source)",
   )
-  .option("--at <list>", "Samples: explicit progress (50%), seconds/ms (17.7s, 17700ms), or frames (f:531, 531f)")
+  .option("--at <list>", "Samples: seconds (17.7, 17.7s), milliseconds (17700ms), frames (531f, f:531), or progress (50%)")
   .option("--data <path-or-json>", "Data override (object only)")
   .option("--entry <id>", "Collection entry ID (repeatable; defaults to every entry)", collect, [])
   .option("--edition <id>", "Check one explicit art-directed edition")
   .option("--for <target>", "Check for a destination ID or WIDTHxHEIGHT")
   .option("--variant <id>", "Check one root-level content variant")
+  .option("--facts <expected.json>", "Compare against a superimg facts --json snapshot")
+  .option("--tolerance <number>", "Absolute numeric fact tolerance (default 0)", Number)
   .option("--craft", "Also run motion craft checks as warnings")
   .option("--craft-strict", "Fail check on craft issues")
   .option("--craft-ignore <ids>", "Comma-separated CRAFT_IR_* rule ids to suppress")
@@ -458,19 +425,20 @@ program
     "Absolute MAE tolerance 0–255 above the neighboring motion allowance (default 2.5)",
   )
   .option("--pretty", "Human summary on stderr (JSON still on stdout)")
+  .option("--explain-coverage", "Print detailed coverage telemetry (approximateFonts, unverifiedTextPaintNodes, opaqueRegions) on stderr")
   .option("--summary", "Config + phases + source footguns only (no multi-frame HTML samples)")
   .option("--target <target>", "Target runtime: web | native", "web")
   .option("--json", "Explicit JSON mode (default; no-op)")
   .action(async (template: string | undefined, options) => {
     if (options.at !== undefined) {
       const { parseCliAtList } = await import("./utils/inspect-at.js");
-      parseCliAtList(options.at);
+      options.at = parseCliAtList(options.at).map(sample => sample.label).join(",");
     }
     if (template?.toLowerCase().endsWith(".json")) {
       const { checkArrangement, classifyArrangement, ArrangementFailure } = await import("./utils/arrangement-input.js");
       const input = await classifyArrangement(template);
       if (input) {
-        const unsupported = options.renderedLayout || options.at || options.data || options.entry?.length || options.variant || options.for || options.craft || options.craftStrict || options.craftIgnore || options.ir || options.seamVisual || options.seamVisualThreshold || options.trace || options.profile || options.pretty || options.summary || (options.target !== undefined && options.target !== "web");
+        const unsupported = options.facts || options.tolerance !== undefined || options.renderedLayout || options.at || options.data || options.entry?.length || options.variant || options.for || options.craft || options.craftStrict || options.craftIgnore || options.ir || options.seamVisual || options.seamVisualThreshold || options.trace || options.profile || options.pretty || options.summary || (options.target !== undefined && options.target !== "web");
         if (unsupported) throw Object.assign(new Error("Arrangement check supports admission only; remove inspection and selection options"), { code: "UNSUPPORTED_SELECTION" });
         const result = await checkArrangement(template, input, options.edition ? [options.edition] : []);
         if (!result.ok) throw new ArrangementFailure(result.failures);
@@ -585,13 +553,28 @@ program
 
 registerSkillReleaseCommands(program);
 registerNarrationCommands(program);
-registerScriptCommands(program);
-registerFilmCommands(program);
+registerCodeCommands(program);
+registerDesktopCommands(program);
+registerHarnessCommands(program);
 
-const argv = process.argv.slice(2);
+// Group commands in top-level `--help` so core authoring stays scannable.
+const CORE_AUTHORING_COMMANDS = new Set([
+  "init", "new", "dev", "check", "inspect", "export", "list", "info", "doctor", "setup",
+]);
+const MEDIA_TAKES_COMMANDS = new Set([
+  "takes", "media", "plate", "narrate", "speech", "narration-review", "facts",
+]);
+for (const cmd of program.commands) {
+  const name = cmd.name();
+  if (CORE_AUTHORING_COMMANDS.has(name)) cmd.helpGroup("Core Authoring:");
+  else if (MEDIA_TAKES_COMMANDS.has(name)) cmd.helpGroup("Media & Takes:");
+  else cmd.helpGroup("Advanced & Host:");
+}
+
+const { argv, legacyInspect } = await normalizeInspectArgs(process.argv.slice(2), inspect);
 const literalIndex = argv.indexOf("--");
 const optionsArgv = literalIndex < 0 ? argv : argv.slice(0, literalIndex);
-const machine = optionsArgv.includes("--json") || argv[0] === "check" || argv[0] === "inspect";
+const machine = optionsArgv.includes("--json") || argv[0] === "check" || legacyInspect;
 if (machine) {
   // Commander copies parent settings at command creation, so configure every
   // existing descendant, including commands registered by other modules.
@@ -625,7 +608,7 @@ try {
       i++;
     }
   }
-  await program.parseAsync();
+  await program.parseAsync(argv, { from: "user" });
 } catch (error) {
   const e = error as { code?: string; path?: string; message?: string; failures?: unknown; exitCode?: number; certainty?: string; certaintyScope?: string; phase?: string; effectState?: string; effect?: string; findings?: unknown; details?: unknown; suggestion?: string };
   const { commandError } = await import("./utils/command-result.js");
@@ -642,4 +625,22 @@ try {
       process.stderr.write(`  ${item.code ?? "ERROR"}: ${item.message ?? ""}\n`);
     }
   }
+}
+
+// Guard one-shot CLI commands against lingering native/socket handles (e.g.
+// keep-alive sockets or native codec worker threads) without slowing down
+// clean exits: an unref'd timer only fires if another active handle keeps the
+// event loop alive past the drain grace window.
+const LONG_LIVED_COMMANDS = new Set(["dev", "desktop", "harness"]);
+const invokedCommand = argv[0];
+if (invokedCommand && !LONG_LIVED_COMMANDS.has(invokedCommand)) {
+  const exitGuard = setTimeout(() => {
+    if (process.env.SUPERIMG_DEBUG_HANDLES === "1") {
+      const getHandles = (process as unknown as { _getActiveHandles?: () => unknown[] })._getActiveHandles;
+      const handles = getHandles?.().map((h) => h?.constructor?.name ?? typeof h) ?? [];
+      process.stderr.write(`[superimg] forcing clean exit after grace period; active handles: ${handles.join(", ")}\n`);
+    }
+    process.exit(process.exitCode ?? 0);
+  }, 250);
+  exitGuard.unref();
 }

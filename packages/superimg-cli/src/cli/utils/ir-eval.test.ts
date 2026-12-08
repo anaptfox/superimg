@@ -62,7 +62,7 @@ describe("projection-safe media evaluation", () => {
   it("bundles the interactive-owned lowering for offline sample evaluation", async () => {
     const path = source(`
       import { Html } from "@foxworth/superimg";
-      import { defineInteractive } from "@foxworth/superimg/interactive/define";
+      import { defineInteractive } from "@foxworth/superimg/interactive";
       export default defineInteractive({
         guide: { id: "lesson", steps: [{ id: "one", label: "One", duration: "1s", scene: { state: "focus" } }] },
         sample: { title: "Live lesson" },

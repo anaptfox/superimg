@@ -7,7 +7,8 @@ import { NodeEditEngine, type NodeEditableCompilation } from "./node-engine.js";
 import { hashEditSource } from "./source-bindings.js";
 
 const roots: string[] = [];
-const IMPORTS = `import { Frame, compose, time, sequence } from '@foxworth/superimg';\n`;
+const IMPORTS = `import { Frame, compose } from '@foxworth/superimg';
+import { time, sequence } from '@foxworth/superimg/compose';\n`;
 afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });

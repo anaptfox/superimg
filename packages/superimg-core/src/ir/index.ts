@@ -28,3 +28,19 @@ export { attachIrSink, getIrSink, IR_SINK } from "./sink-symbol.js";
 export { shouldFailMediaDiff, type MediaDiffFailOn } from "./pure/comparison.js";
 export { parseSelector, matchId, classifyExpectedChanges, type SelectorKind, type ParsedSelector } from "./pure/change-selectors.js";
 export { diffSemantics, type InspectDiff } from "./pure/semantic-diff.js";
+export {
+  NATIVE_TIMELINE_KIND,
+  NATIVE_TIMELINE_SCHEMA_VERSION,
+  compileNativeTimeline,
+  evaluateNativeTimeline,
+  type NativeTimelineEasing,
+  type NativeTimelineProperty,
+  type NativeTimelineKeyframe,
+  type NativeTimelineChannel,
+  type NativeTimelineStateOverride,
+  type NativeTimelineState,
+  type NativeTimelineTransition,
+  type NativeCompiledTimeline,
+  type NativeTimelineSample,
+  type CompileNativeTimelineResult,
+} from "./compile-native-timeline.js";

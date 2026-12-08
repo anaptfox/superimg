@@ -127,67 +127,6 @@ describe("imported dev source freshness", { timeout: 20000 }, () => {
     expect(restored.dependencies).toContain(added);
   });
 
-  it("reloads automatically when an imported *.script.md file is saved", async () => {
-    const { entry, origin } = await setup();
-    const scriptPath = join(fixture.root, "reel.script.md");
-    const v1 = [
-      "```shot id=open hold=2",
-      "Opening view.",
-      "```",
-      "",
-      "```speech at=0.2..1.4",
-      "who: chick",
-      "",
-      "First draft.",
-      "```",
-      "",
-    ].join("\n");
-    await writeFile(scriptPath, v1);
-    await writeFile(
-      entry,
-      `import { video, Html } from "@foxworth/superimg";
-        import script from "./reel.script.md";
-        const shot = script.blocks.find((b) => b.kind === "shot");
-        const speech = script.blocks.find((b) => b.kind === "speech");
-        export default video({
-          size: { width: 320, height: 180 },
-          fps: 4,
-          duration: \`\${shot?.hold ?? 1}s\`,
-          render() {
-            return Html({
-              width: "fill",
-              height: "fill",
-              html: [script.hash, script.editHash, speech?.lines[0] ?? ""].join("|"),
-            });
-          },
-        });`,
-    );
-    const first = await bundle(origin, true);
-    expect(first.dependencies).toContain(scriptPath);
-    expect(first.code).toContain("First draft.");
-    // Wait briefly for dependencyWatcher to attach to the new *.script.md file.
-    await new Promise((resolve) => setTimeout(resolve, 150));
-
-    // Timing-only edit reloads the bundle and changes duration/editHash.
-    const v2 = v1.replace("hold=2", "hold=4");
-    await writeFile(scriptPath, v2);
-    const retimed = await eventually(
-      () => bundle(origin),
-      (value) => value.source?.revision !== first.source?.revision,
-    );
-    expect(retimed.code).toMatch(/"?hold"?:\s*4/);
-    const retimedConfig = await (await fetch(`${origin}/api/config`)).json() as { duration: number };
-    expect(retimedConfig.duration).toBe(4);
-
-    // Word edit reloads the bundle with the updated line.
-    const v3 = v2.replace("First draft.", "Second draft.");
-    await writeFile(scriptPath, v3);
-    const rewritten = await eventually(
-      () => bundle(origin),
-      (value) => value.code.includes("Second draft."),
-    );
-    expect(rewritten.source?.revision).not.toBe(retimed.source?.revision);
-  });
 });
 
 

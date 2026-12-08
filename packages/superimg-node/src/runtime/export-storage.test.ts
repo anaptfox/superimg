@@ -1,3 +1,4 @@
+import sharp from "sharp";
 import { access, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -21,12 +22,18 @@ function engine(hooks: {
     async init() {}, async dispose() {},
     createAdapters() {
       let path: string | undefined;
+      let width = 1;
+      let height = 1;
       return {
         renderer: {
-          async init() {}, async dispose() {},
+          async init(config: { width: number; height: number; dpr?: number }) {
+            width = Math.round(config.width * (config.dpr ?? 1));
+            height = Math.round(config.height * (config.dpr ?? 1));
+          },
+          async dispose() {},
           async rasterize(_html: string, options?: { time?: number }) {
             await hooks.capture?.(options?.time);
-            return Buffer.from([1, 2, 3]);
+            return sharp({ create: { width, height, channels: 4, background: "#fff" } }).png().toBuffer();
           },
         },
         encoder: {

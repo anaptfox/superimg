@@ -1,4 +1,4 @@
-import type { SceneCameraPatch } from "@foxworth/superimg/interactive/define";
+import type { SceneCameraPatch } from "@foxworth/superimg/interactive";
 import { defineArtwork } from "../../kit/artwork";
 import livingCanvas from "./living-canvas.media";
 import {

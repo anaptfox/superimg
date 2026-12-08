@@ -32,5 +32,5 @@ Deep / contributor guides. User-facing doors live in the docs site: **Author · 
 | Guide | Purpose |
 |-------|---------|
 | [Media IR](./media-ir.md) | Schema-0 identity and bundle boundary |
-| [Native media interactions](./interactions.md) | Media, Edit, Render, and Script Programs over host-owned authority |
+| [Native media interactions](./interactions.md) | Media, Edit, and Render Programs over host-owned authority |
 | [Rendering architecture](./rendering-architecture.md) | Projection, planning, and atomic export |

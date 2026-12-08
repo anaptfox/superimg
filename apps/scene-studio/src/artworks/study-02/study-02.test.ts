@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive/define";
+import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive";
 import { assertSurfaceCssVarParity } from "../../kit/surface-renderer";
 import { study02Artwork } from "./artwork";
 import template from "./study-02.media";

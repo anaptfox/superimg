@@ -15,7 +15,7 @@
     "@foxworth/superimg-interactions": "workspace:*",
     "@mediabunny/server": "catalog:",
     "@superimg/core": "workspace:*",
-    "agent-browser": "0.42.0",
+    "agent-browser": "0.45.0",
     "mediabunny": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",

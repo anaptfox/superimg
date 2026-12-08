@@ -28,13 +28,14 @@ import {
 import { enrichError } from "../errors/enrich.js";
 import { compileTemplate } from "./compiler.js";
 import { createRenderContext } from "./create-render-context.js";
+import { computeTotalFrames } from "../shared/frame-clock.js";
 import { lowerRenderOutput } from "./lower-output.js";
 import { buildCompositeHtml } from "../html/composite.js";
 import { parseDuration } from "../shared/utils.js";
 import { fonts as fontsRegistry, googleFontSpecs, overlayFontFaces, type ResolvedFont } from "./fonts.js";
 import { measurerForPlan, rememberPlanMeasurer, textMeasurerFromFaces } from "./text-measurer.js";
 import type { TextMeasurer } from "@superimg/stdlib/svg";
-import { loadBundledInter } from "./bundled-inter.js";
+import { loadBundledInter, loadBundledMono } from "./bundled-inter.js";
 import { fontBytesDataUrl, fontFaceCss } from "./font-css.js";
 import { fontDeclarationIssue } from "@superimg/types";
 import { resolveAudioTimeline } from "../shared/assets.js";
@@ -293,7 +294,7 @@ export async function createRenderPlan(
     planFps,
   );
   const composition = "composition" in template ? template.composition as RetainedComposition | undefined : undefined;
-  const totalFrames = composition?.schedule.totalFrames ?? Math.ceil(durationSeconds * planFps);
+  const totalFrames = composition?.schedule.totalFrames ?? computeTotalFrames(durationSeconds, planFps);
 
   const resolvedAssets = options?.resolvedAssets ?? [];
 
@@ -322,15 +323,39 @@ export async function createRenderPlan(
     )
     : [];
   const googleClaimsInter = fonts.some((spec) => specFamily(spec) === "inter");
-  let bundled: Awaited<ReturnType<typeof loadBundledInter>> = [];
+  const googleClaimsMono = fonts.some((spec) => specFamily(spec) === "jetbrains mono");
+  const bundleHint =
+    templateBundle.code ||
+    (typeof template.render === "function" ? template.render.toString() : "");
+  const needsBundledMono =
+    !googleClaimsMono &&
+    (inlineCss.some((css) => /JetBrains\s*Mono/i.test(css)) ||
+      /JetBrains\s*Mono|si-code|structured-code|\bCode\b|\bTerminal\b|layoutCode|layoutTerminal/.test(bundleHint));
+  let bundled: ResolvedFont[] = [];
   if (!googleClaimsInter) {
     try {
-      bundled = await raceWithExecution(
-        loadBundledInter({ ...(options?.signal ? { signal: options.signal } : {}) }),
-        options,
-      );
+      bundled = [
+        ...bundled,
+        ...(await raceWithExecution(
+          loadBundledInter({ ...(options?.signal ? { signal: options.signal } : {}) }),
+          options,
+        )),
+      ];
     } catch {
-      bundled = [];
+      // Inter unavailable; proceed without bundled Inter.
+    }
+  }
+  if (needsBundledMono) {
+    try {
+      bundled = [
+        ...bundled,
+        ...(await raceWithExecution(
+          loadBundledMono({ ...(options?.signal ? { signal: options.signal } : {}) }),
+          options,
+        )),
+      ];
+    } catch {
+      // Best-effort bundled JetBrains Mono.
     }
   }
   const embedded = overlayFontFaces(bundled, localFaces);
@@ -593,6 +618,7 @@ export async function executeRenderPlan<TFrame>(
     for (let frame = frameStart; frame < frameEnd; frame++) {
       throwIfExecutionCancelled(callbacks);
       const mergedData = { ...(template.sample ?? {}), ...(data ?? {}) };
+      const planMeasurer = measurerForPlan(plan);
       const ctx = createRenderContext(
         frame,
         fps,
@@ -606,11 +632,14 @@ export async function executeRenderPlan<TFrame>(
         undefined,
         undefined,
         preparedStdlib,
+        planMeasurer,
+        undefined,
+        template.config?.temporal === "loop",
       );
 
       // template.render() — throws TemplateRuntimeError (mapped via sourcemap)
       const t1 = profile ? performance.now() : 0;
-      const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, measurerForPlan(plan));
+      const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer);
       throwIfExecutionCancelled(callbacks);
 
       // SVG medium: rasterize the markup string directly (no HTML shell).
@@ -843,6 +872,7 @@ export async function executeRenderPlanParallel<TFrame>(
             }
             throwIfExecutionCancelled(callbacks);
             const mergedData = { ...(template.sample ?? {}), ...(data ?? {}) };
+            const planMeasurer = measurerForPlan(plan);
             const ctx = createRenderContext(
               frame,
               fps,
@@ -856,10 +886,13 @@ export async function executeRenderPlanParallel<TFrame>(
               undefined,
               undefined,
               preparedStdlib,
+              planMeasurer,
+              undefined,
+              template.config?.temporal === "loop",
             );
 
             const t1 = profile ? performance.now() : 0;
-            const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, measurerForPlan(plan));
+            const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer);
             throwIfExecutionCancelled(callbacks);
             let compositeHtml: string;
             if (plan.medium === "svg") {

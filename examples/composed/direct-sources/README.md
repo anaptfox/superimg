@@ -7,7 +7,7 @@ program exports at 24 fps.
 
 ```bash
 superimg check examples/composed/direct-sources/direct-sources.media.ts
-superimg inspect examples/composed/direct-sources/direct-sources.media.ts --pretty
+superimg inspect report examples/composed/direct-sources/direct-sources.media.ts --pretty
 superimg export examples/composed/direct-sources/direct-sources.media.ts --for 1280x720.mp4
 ```
 

@@ -5,6 +5,8 @@
 //! UI around MediaSession and MediaClock.
 
 export * from "@superimg/player";
+export * from "@superimg/player/scrubber";
+export { renderMediaFrameHtml, type MediaFrameHtmlOptions } from "./media-frame.js";
 
 export {
   createMediaSession,

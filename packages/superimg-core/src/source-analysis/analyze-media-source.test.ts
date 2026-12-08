@@ -294,7 +294,7 @@ ${directive}`;
     {
       name: "interactive collection",
       code: "COLLECTION_INTERACTIVE_UNSUPPORTED",
-      source: `import { collection } from "@foxworth/superimg"; import { defineInteractive } from "@foxworth/superimg/interactive/define"; export default collection({ entries: [], media: defineInteractive({ render }) });`,
+      source: `import { collection } from "@foxworth/superimg"; import { defineInteractive } from "@foxworth/superimg/interactive"; export default collection({ entries: [], media: defineInteractive({ render }) });`,
     },
     {
       name: "shared provider/media module",

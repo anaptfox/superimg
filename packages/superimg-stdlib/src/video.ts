@@ -3,7 +3,7 @@
  * Emits marked <img> placeholders; Playwright injects ffmpeg-extracted frames.
  */
 
-import { css } from "./css.js";
+import { css } from "./tree/style-serialize.js";
 
 export const CLIP_SYNC_ATTR = "data-superimg-clip";
 

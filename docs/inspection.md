@@ -303,8 +303,10 @@ review packets and export preflight. Coverage names the checks and sampled scope
 one-frame inspection does not establish sequence or visual quality. Vector text
 participates in paint and layout analysis, with source/font estimates distinguished
 from browser measurements. Complex paint and opaque content remain unverified.
+See the [Vector drawing guide](vector-drawing.md) for the geometry warnings
+and the `Html()` acknowledgement.
 
-`just cli inspect media.media.ts --rendered-layout` opts into a Node Chromium
+`just cli inspect report media.media.ts --rendered-layout` opts into a Node Chromium
 measurement at the selected frame, edition and data. It uses prepared resources
 and fulfilled resolution. Ordinary semantic inspection remains browser-free;
 hosts without that capability report its absence explicitly. Inspect metadata
@@ -321,3 +323,9 @@ build orchestration separately. With `--rendered-layout`, `--trace` records an o
 Playwright trace ZIP and reports its artifact directory. Tracing is off by default.
 Bounded console/error/request observations cover the operation window; they do
 not turn browser text or request failures into a visual verdict.
+
+## Checking a cut before delivery
+
+Run `superimg inspect strip intro.media.ts --qa` to see each sampled frame at 540 and 180 pixels wide alongside a small greyscale view. Use `--sample phases` to select phase boundaries or supply `--from` and `--to` for a specific interval. Add `--safe-zone` to draw the project's safe area.
+
+Run `superimg inspect loudness output/intro.mp4 --json` to measure the encoded soundtrack. Set `--target-lufs` and `--true-peak-max` to check the cut against your delivery targets.

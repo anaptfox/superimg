@@ -1,23 +1,59 @@
 {
   "name": "@foxworth/superimg",
-  "version": "0.1.1-media-library.20261022.1",
+  "version": "0.3.0",
   "description": "Responsive images and video from deterministic media programs",
   "type": "module",
   "main": "./dist/index.js",
   "module": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
-    "./transcript": {
-      "types": "./dist/transcript.d.ts",
-      "react-server": "./dist/transcript.js",
-      "edge-light": "./dist/transcript.js",
-      "workerd": "./dist/transcript.js",
-      "deno": "./dist/transcript.js",
-      "worker": "./dist/transcript.js",
-      "browser": "./dist/transcript.js",
-      "node": "./dist/transcript.js",
-      "import": "./dist/transcript.js",
-      "default": "./dist/transcript.js"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "react-server": "./dist/index.js",
+      "edge-light": "./dist/index.js",
+      "workerd": "./dist/index.js",
+      "deno": "./dist/index.js",
+      "worker": "./dist/index.js",
+      "browser": "./dist/index.js",
+      "node": "./dist/index.js",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./stdlib": {
+      "types": "./dist/stdlib.d.ts",
+      "react-server": "./dist/stdlib.js",
+      "edge-light": "./dist/stdlib.js",
+      "workerd": "./dist/stdlib.js",
+      "deno": "./dist/stdlib.js",
+      "worker": "./dist/stdlib.js",
+      "browser": "./dist/stdlib.js",
+      "node": "./dist/stdlib.js",
+      "import": "./dist/stdlib.js",
+      "default": "./dist/stdlib.js"
+    },
+    "./compose": {
+      "types": "./dist/compose.d.ts",
+      "react-server": "./dist/compose.js",
+      "edge-light": "./dist/compose.js",
+      "workerd": "./dist/compose.js",
+      "deno": "./dist/compose.js",
+      "worker": "./dist/compose.js",
+      "browser": "./dist/compose.js",
+      "node": "./dist/compose.js",
+      "import": "./dist/compose.js",
+      "default": "./dist/compose.js"
+    },
+    "./scene": {
+      "types": "./dist/scene.d.ts",
+      "react-server": "./dist/scene.js",
+      "edge-light": "./dist/scene.js",
+      "workerd": "./dist/scene.js",
+      "deno": "./dist/scene.js",
+      "worker": "./dist/scene.js",
+      "browser": "./dist/scene.js",
+      "node": "./dist/scene.js",
+      "import": "./dist/scene.js",
+      "default": "./dist/scene.js"
     },
     "./charts": {
       "types": "./dist/charts.d.ts",
@@ -31,85 +67,41 @@
       "import": "./dist/charts.js",
       "default": "./dist/charts.js"
     },
-    "./browser-export": {
-      "types": "./dist/browser-export.d.ts",
-      "react-server": {
-        "types": "./dist/browser-export.react-server.d.ts",
-        "default": "./dist/browser-export.react-server.js"
-      },
-      "browser": "./dist/browser-export.js",
-      "import": "./dist/browser-export.js",
-      "default": "./dist/browser-export.js"
+    "./code": {
+      "types": "./dist/code.d.ts",
+      "react-server": "./dist/code.js",
+      "edge-light": "./dist/code.js",
+      "workerd": "./dist/code.js",
+      "deno": "./dist/code.js",
+      "worker": "./dist/code.js",
+      "browser": "./dist/code.js",
+      "node": "./dist/code.js",
+      "import": "./dist/code.js",
+      "default": "./dist/code.js"
     },
-    "./inspection": {
-      "types": "./dist/inspection.d.ts",
-      "browser": "./dist/inspection.js",
-      "import": "./dist/inspection.js",
-      "default": "./dist/inspection.js"
+    "./arrange": {
+      "types": "./dist/arrange.d.ts",
+      "react-server": "./dist/arrange.js",
+      "edge-light": "./dist/arrange.js",
+      "workerd": "./dist/arrange.js",
+      "deno": "./dist/arrange.js",
+      "worker": "./dist/arrange.js",
+      "browser": "./dist/arrange.js",
+      "node": "./dist/arrange.js",
+      "import": "./dist/arrange.js",
+      "default": "./dist/arrange.js"
     },
-    "./inspection/boundary": {
-      "types": "./dist/inspection/boundary.d.ts",
-      "browser": "./dist/inspection/boundary.js",
-      "import": "./dist/inspection/boundary.js",
-      "default": "./dist/inspection/boundary.js"
-    },
-    ".": {
-      "types": "./dist/index.d.ts",
-      "react-server": "./dist/index.js",
-      "edge-light": "./dist/index.js",
-      "workerd": "./dist/index.js",
-      "deno": "./dist/index.js",
-      "worker": "./dist/index.js",
-      "browser": "./dist/index.js",
-      "node": "./dist/index.js",
-      "import": "./dist/index.js",
-      "default": "./dist/index.js"
-    },
-    "./runtime": {
-      "types": "./dist/runtime.d.ts",
-      "edge-light": "./dist/runtime.edge.js",
-      "workerd": "./dist/runtime.edge.js",
-      "deno": "./dist/runtime.edge.js",
-      "worker": "./dist/runtime.edge.js",
-      "browser": "./dist/runtime.browser.js",
-      "node": "./dist/runtime.node.js",
-      "import": "./dist/runtime.node.js",
-      "default": "./dist/runtime.node.js"
-    },
-    "./runtime/html": {
-      "types": "./dist/runtime/html.d.ts",
-      "edge-light": "./dist/runtime/html.js",
-      "workerd": "./dist/runtime/html.js",
-      "deno": "./dist/runtime/html.js",
-      "worker": "./dist/runtime/html.js",
-      "browser": "./dist/runtime/html.js",
-      "node": "./dist/runtime/html.js",
-      "import": "./dist/runtime/html.js",
-      "default": "./dist/runtime/html.js"
-    },
-    "./player": {
-      "types": "./dist/player.d.ts",
-      "browser": "./dist/player.js",
-      "import": "./dist/player.js",
-      "default": "./dist/player.js"
-    },
-    "./player/program": {
-      "types": "./dist/player/program.d.ts",
-      "browser": "./dist/player/program.js",
-      "import": "./dist/player/program.js",
-      "default": "./dist/player/program.js"
-    },
-    "./composition/prepare": {
-      "types": "./dist/composition/prepare.d.ts",
-      "react-server": "./dist/composition/prepare.js",
-      "edge-light": "./dist/composition/prepare.js",
-      "workerd": "./dist/composition/prepare.js",
-      "deno": "./dist/composition/prepare.js",
-      "worker": "./dist/composition/prepare.js",
-      "browser": "./dist/composition/prepare.js",
-      "node": "./dist/composition/prepare.js",
-      "import": "./dist/composition/prepare.js",
-      "default": "./dist/composition/prepare.js"
+    "./transcript": {
+      "types": "./dist/transcript.d.ts",
+      "react-server": "./dist/transcript.js",
+      "edge-light": "./dist/transcript.js",
+      "workerd": "./dist/transcript.js",
+      "deno": "./dist/transcript.js",
+      "worker": "./dist/transcript.js",
+      "browser": "./dist/transcript.js",
+      "node": "./dist/transcript.js",
+      "import": "./dist/transcript.js",
+      "default": "./dist/transcript.js"
     },
     "./destinations": {
       "types": "./dist/destinations.d.ts",
@@ -122,6 +114,42 @@
       "node": "./dist/destinations.js",
       "import": "./dist/destinations.js",
       "default": "./dist/destinations.js"
+    },
+    "./review": {
+      "types": "./dist/review.d.ts",
+      "react-server": "./dist/review.js",
+      "edge-light": "./dist/review.js",
+      "workerd": "./dist/review.js",
+      "deno": "./dist/review.js",
+      "worker": "./dist/review.js",
+      "browser": "./dist/review.js",
+      "node": "./dist/review.js",
+      "import": "./dist/review.js",
+      "default": "./dist/review.js"
+    },
+    "./protocol": {
+      "types": "./dist/protocol.d.ts",
+      "react-server": "./dist/protocol.js",
+      "edge-light": "./dist/protocol.js",
+      "workerd": "./dist/protocol.js",
+      "deno": "./dist/protocol.js",
+      "worker": "./dist/protocol.js",
+      "browser": "./dist/protocol.js",
+      "node": "./dist/protocol.js",
+      "import": "./dist/protocol.js",
+      "default": "./dist/protocol.js"
+    },
+    "./takes": {
+      "types": "./dist/takes.d.ts",
+      "react-server": "./dist/takes.js",
+      "edge-light": "./dist/takes.js",
+      "workerd": "./dist/takes.js",
+      "deno": "./dist/takes.js",
+      "worker": "./dist/takes.js",
+      "browser": "./dist/takes.js",
+      "node": "./dist/takes.js",
+      "import": "./dist/takes.js",
+      "default": "./dist/takes.js"
     },
     "./ir": {
       "types": "./dist/ir.d.ts",
@@ -136,65 +164,83 @@
       "default": "./dist/ir.js"
     },
     "./ir/schema/media-ir.json": "./dist/ir/schema/media-ir.json",
-    "./stdlib/code": {
-      "types": "./dist/stdlib/code.d.ts",
-      "react-server": "./dist/stdlib/code.js",
-      "edge-light": "./dist/stdlib/code.js",
-      "workerd": "./dist/stdlib/code.js",
-      "deno": "./dist/stdlib/code.js",
-      "worker": "./dist/stdlib/code.js",
-      "browser": "./dist/stdlib/code.js",
-      "node": "./dist/stdlib/code.js",
-      "import": "./dist/stdlib/code.js",
-      "default": "./dist/stdlib/code.js"
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "edge-light": "./dist/runtime.edge.js",
+      "workerd": "./dist/runtime.edge.js",
+      "deno": "./dist/runtime.edge.js",
+      "worker": "./dist/runtime.edge.js",
+      "browser": "./dist/runtime.browser.js",
+      "node": "./dist/runtime.node.js",
+      "import": "./dist/runtime.node.js",
+      "default": "./dist/runtime.node.js"
     },
-    "./stdlib/text": {
-      "types": "./dist/stdlib/text.d.ts",
-      "react-server": "./dist/stdlib/text.js",
-      "edge-light": "./dist/stdlib/text.js",
-      "workerd": "./dist/stdlib/text.js",
-      "deno": "./dist/stdlib/text.js",
-      "worker": "./dist/stdlib/text.js",
-      "browser": "./dist/stdlib/text.js",
-      "node": "./dist/stdlib/text.js",
-      "import": "./dist/stdlib/text.js",
-      "default": "./dist/stdlib/text.js"
+    "./runtime/html": {
+      "types": "./dist/runtime/html.d.ts",
+      "react-server": "./dist/runtime/html.js",
+      "edge-light": "./dist/runtime/html.js",
+      "workerd": "./dist/runtime/html.js",
+      "deno": "./dist/runtime/html.js",
+      "worker": "./dist/runtime/html.js",
+      "browser": "./dist/runtime/html.js",
+      "node": "./dist/runtime/html.js",
+      "import": "./dist/runtime/html.js",
+      "default": "./dist/runtime/html.js"
     },
-    "./stdlib/easing": {
-      "types": "./dist/stdlib/easing.d.ts",
-      "react-server": "./dist/stdlib/easing.js",
-      "edge-light": "./dist/stdlib/easing.js",
-      "workerd": "./dist/stdlib/easing.js",
-      "deno": "./dist/stdlib/easing.js",
-      "worker": "./dist/stdlib/easing.js",
-      "browser": "./dist/stdlib/easing.js",
-      "node": "./dist/stdlib/easing.js",
-      "import": "./dist/stdlib/easing.js",
-      "default": "./dist/stdlib/easing.js"
+    "./runtime/edge-raster": {
+      "types": "./dist/runtime.edge-raster.d.ts",
+      "edge-light": "./dist/runtime.edge-raster.js",
+      "workerd": "./dist/runtime.edge-raster.js",
+      "deno": "./dist/runtime.edge-raster.js",
+      "worker": "./dist/runtime.edge-raster.js",
+      "import": "./dist/runtime.edge-raster.js",
+      "default": "./dist/runtime.edge-raster.js"
     },
-    "./stdlib/math": {
-      "types": "./dist/stdlib/math.d.ts",
-      "react-server": "./dist/stdlib/math.js",
-      "edge-light": "./dist/stdlib/math.js",
-      "workerd": "./dist/stdlib/math.js",
-      "deno": "./dist/stdlib/math.js",
-      "worker": "./dist/stdlib/math.js",
-      "browser": "./dist/stdlib/math.js",
-      "node": "./dist/stdlib/math.js",
-      "import": "./dist/stdlib/math.js",
-      "default": "./dist/stdlib/math.js"
+    "./player": {
+      "types": "./dist/player.d.ts",
+      "browser": "./dist/player.js",
+      "import": "./dist/player.js",
+      "default": "./dist/player.js"
     },
-    "./stdlib/arrange": {
-      "types": "./dist/stdlib/arrange.d.ts",
-      "react-server": "./dist/stdlib/arrange.js",
-      "edge-light": "./dist/stdlib/arrange.js",
-      "workerd": "./dist/stdlib/arrange.js",
-      "deno": "./dist/stdlib/arrange.js",
-      "worker": "./dist/stdlib/arrange.js",
-      "browser": "./dist/stdlib/arrange.js",
-      "node": "./dist/stdlib/arrange.js",
-      "import": "./dist/stdlib/arrange.js",
-      "default": "./dist/stdlib/arrange.js"
+    "./interactive": {
+      "types": "./dist/interactive.d.ts",
+      "react-server": "./dist/interactive.js",
+      "edge-light": "./dist/interactive.js",
+      "workerd": "./dist/interactive.js",
+      "deno": "./dist/interactive.js",
+      "worker": "./dist/interactive.js",
+      "browser": "./dist/interactive.js",
+      "node": "./dist/interactive.js",
+      "import": "./dist/interactive.js",
+      "default": "./dist/interactive.js"
+    },
+    "./inspection": {
+      "types": "./dist/inspection.d.ts",
+      "react-server": "./dist/inspection.js",
+      "edge-light": "./dist/inspection.js",
+      "workerd": "./dist/inspection.js",
+      "deno": "./dist/inspection.js",
+      "worker": "./dist/inspection.js",
+      "browser": "./dist/inspection.js",
+      "node": "./dist/inspection.js",
+      "import": "./dist/inspection.js",
+      "default": "./dist/inspection.js"
+    },
+    "./inspection/boundary": {
+      "types": "./dist/inspection/boundary.d.ts",
+      "browser": "./dist/inspection/boundary.js",
+      "import": "./dist/inspection/boundary.js",
+      "default": "./dist/inspection/boundary.js"
+    },
+    "./browser-export": {
+      "types": "./dist/browser-export.d.ts",
+      "react-server": {
+        "types": "./dist/browser-export.react-server.d.ts",
+        "default": "./dist/browser-export.react-server.js"
+      },
+      "browser": "./dist/browser-export.js",
+      "import": "./dist/browser-export.js",
+      "default": "./dist/browser-export.js"
     },
     "./react": {
       "types": "./dist/react/index.d.ts",
@@ -206,13 +252,6 @@
       "import": "./dist/react/index.js",
       "default": "./dist/react/index.js"
     },
-    "./react/player": {
-      "types": "./dist/react/player.d.ts",
-      "react-server": "./dist/react/player.js",
-      "browser": "./dist/react/player.js",
-      "import": "./dist/react/player.js",
-      "default": "./dist/react/player.js"
-    },
     "./react/compile": {
       "types": "./dist/react/compile.d.ts",
       "react-server": "./dist/react/compile.js",
@@ -220,18 +259,47 @@
       "import": "./dist/react/compile.js",
       "default": "./dist/react/compile.js"
     },
-    "./react/session": {
-      "types": "./dist/react/session.d.ts",
-      "react-server": "./dist/react/session.js",
-      "browser": "./dist/react/session.js",
-      "import": "./dist/react/session.js",
-      "default": "./dist/react/session.js"
-    },
-    "./package.json": "./package.json",
     "./vite": {
       "types": "./dist/vite.d.ts",
       "node": "./dist/vite.js",
+      "import": "./dist/vite.js",
       "default": "./dist/vite.js"
+    },
+    "./next": {
+      "types": "./dist/frameworks/next.d.ts",
+      "react-server": {
+        "types": "./dist/frameworks/next.react-server.d.ts",
+        "default": "./dist/frameworks/next.react-server.js"
+      },
+      "browser": "./dist/frameworks/next.js",
+      "import": "./dist/frameworks/next.js",
+      "default": "./dist/frameworks/next.js"
+    },
+    "./astro": {
+      "types": "./dist/frameworks/astro.d.ts",
+      "node": "./dist/frameworks/astro.js",
+      "import": "./dist/frameworks/astro.js",
+      "default": "./dist/frameworks/astro.js"
+    },
+    "./react-router": {
+      "types": "./dist/frameworks/react-router.d.ts",
+      "browser": "./dist/frameworks/react-router.js",
+      "node": "./dist/frameworks/react-router.js",
+      "import": "./dist/frameworks/react-router.js",
+      "default": "./dist/frameworks/react-router.js"
+    },
+    "./tanstack-start": {
+      "types": "./dist/frameworks/tanstack-start.d.ts",
+      "browser": "./dist/frameworks/tanstack-start.js",
+      "node": "./dist/frameworks/tanstack-start.js",
+      "import": "./dist/frameworks/tanstack-start.js",
+      "default": "./dist/frameworks/tanstack-start.js"
+    },
+    "./docusaurus": {
+      "types": "./dist/frameworks/docusaurus.d.ts",
+      "node": "./dist/frameworks/docusaurus.js",
+      "import": "./dist/frameworks/docusaurus.js",
+      "default": "./dist/frameworks/docusaurus.js"
     },
     "./internal/native-surface-browser": {
       "types": "./dist/internal/native-surface-browser.d.ts",
@@ -239,117 +307,18 @@
       "require": "./dist/internal/native-surface-browser.js",
       "default": "./dist/internal/native-surface-browser.js"
     },
-    "./scene": {
-      "types": "./dist/scene.d.ts",
-      "react-server": "./dist/scene.js",
-      "edge-light": "./dist/scene.js",
-      "workerd": "./dist/scene.js",
-      "deno": "./dist/scene.js",
-      "worker": "./dist/scene.js",
-      "browser": "./dist/scene.js",
-      "node": "./dist/scene.js",
-      "import": "./dist/scene.js",
-      "default": "./dist/scene.js"
-    },
-    "./film": {
-      "types": "./dist/film.d.ts",
-      "react-server": "./dist/film.js",
-      "edge-light": "./dist/film.js",
-      "workerd": "./dist/film.js",
-      "deno": "./dist/film.js",
-      "worker": "./dist/film.js",
-      "browser": "./dist/film.js",
-      "node": "./dist/film.js",
-      "import": "./dist/film.js",
-      "default": "./dist/film.js"
-    },
-    "./script": {
-      "types": "./dist/script.d.ts",
-      "react-server": "./dist/script.js",
-      "edge-light": "./dist/script.js",
-      "workerd": "./dist/script.js",
-      "deno": "./dist/script.js",
-      "worker": "./dist/script.js",
-      "browser": "./dist/script.js",
-      "node": "./dist/script.js",
-      "import": "./dist/script.js",
-      "default": "./dist/script.js"
-    },
-    "./takes": {
-      "types": "./dist/takes.d.ts",
-      "react-server": "./dist/takes.js",
-      "edge-light": "./dist/takes.js",
-      "workerd": "./dist/takes.js",
-      "deno": "./dist/takes.js",
-      "worker": "./dist/takes.js",
-      "browser": "./dist/takes.js",
-      "node": "./dist/takes.js",
-      "import": "./dist/takes.js",
-      "default": "./dist/takes.js"
-    },
-    "./interactive/define": {
-      "types": "./dist/interactive/define.d.ts",
-      "browser": "./dist/interactive/define.js",
-      "import": "./dist/interactive/define.js",
-      "default": "./dist/interactive/define.js"
-    },
-    "./interactive/player": {
-      "types": "./dist/interactive/player.d.ts",
-      "browser": "./dist/interactive/player.js",
-      "import": "./dist/interactive/player.js",
-      "default": "./dist/interactive/player.js"
-    },
-    "./react/interactive": {
-      "types": "./dist/react/interactive.d.ts",
-      "react-server": "./dist/react/interactive.js",
-      "browser": "./dist/react/interactive.js",
-      "import": "./dist/react/interactive.js",
-      "default": "./dist/react/interactive.js"
-    },
-    "./player/dom": {
-      "types": "./dist/player/dom.d.ts",
-      "browser": "./dist/player/dom.js",
-      "import": "./dist/player/dom.js",
-      "default": "./dist/player/dom.js"
-    },
-    "./review": {
-      "types": "./dist/review.d.ts",
-      "react-server": "./dist/review.js",
-      "edge-light": "./dist/review.js",
-      "workerd": "./dist/review.js",
-      "deno": "./dist/review.js",
-      "worker": "./dist/review.js",
-      "browser": "./dist/review.js",
-      "node": "./dist/review.js",
-      "import": "./dist/review.js",
-      "default": "./dist/review.js"
-    },
-    "./runtime/edge-raster": {
-      "types": "./dist/runtime.edge-raster.d.ts",
-      "edge-light": "./dist/runtime.edge-raster.js",
-      "workerd": "./dist/runtime.edge-raster.js",
-      "deno": "./dist/runtime.edge-raster.js",
-      "worker": "./dist/runtime.edge-raster.js",
-      "import": "./dist/runtime.edge-raster.js",
-      "default": "./dist/runtime.edge-raster.js"
-    },
     "./internal/runtime-kernel": {
       "types": "./dist/internal/runtime-kernel.d.ts",
       "node": "./dist/internal/runtime-kernel.js",
-      "import": "./dist/internal/runtime-kernel.js"
+      "default": "./dist/internal/runtime-kernel.js"
     },
-    "./runtime/describe": {
-      "types": "./dist/runtime/describe.d.ts",
-      "browser": "./dist/runtime/describe.js",
-      "import": "./dist/runtime/describe.js",
-      "default": "./dist/runtime/describe.js"
-    }
+    "./package.json": "./package.json"
   },
   "scripts": {
     "build:node": "tsdown --config tsdown.node.ts",
     "build:define": "tsdown --config tsdown.define.ts",
     "build:edge": "tsdown --config tsdown.edge.ts",
-    "build:player": "tsdown --config tsdown.player.ts && tsdown --config tsdown.program.ts && tsdown --config tsdown.inspection.ts",
+    "build:player": "tsdown --config tsdown.player.ts && tsdown --config tsdown.inspection.ts",
     "build:browser": "tsdown --config tsdown.browser.ts",
     "assemble": "node scripts/assemble-builds.mjs && node ../../tooling/build-config/dist/generate-platform-manifest.mjs .",
     "build": "node scripts/verify-assembled.mjs",
@@ -413,21 +382,44 @@
     "sharp": "catalog:"
   },
   "peerDependencies": {
+    "@docusaurus/core": ">=3.0.0",
     "@foxworth/boundary": "^0.2.0",
+    "@mediabunny/dts": "catalog:",
+    "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",
+    "astro": ">=4",
+    "mediabunny": "catalog:",
+    "next": ">=14",
     "node-av": "^6.1.1",
     "playwright": "catalog:",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "mediabunny": "catalog:",
-    "@mediabunny/server": "catalog:",
-    "@mediabunny/dts": "catalog:"
+    "react-router": ">=7",
+    "vite": ">=5"
   },
   "peerDependenciesMeta": {
+    "@docusaurus/core": {
+      "optional": true
+    },
     "@foxworth/boundary": {
       "optional": true
     },
+    "@mediabunny/dts": {
+      "optional": true
+    },
+    "@mediabunny/server": {
+      "optional": true
+    },
     "@rolldown/browser": {
+      "optional": true
+    },
+    "astro": {
+      "optional": true
+    },
+    "mediabunny": {
+      "optional": true
+    },
+    "next": {
       "optional": true
     },
     "node-av": {
@@ -442,13 +434,10 @@
     "react-dom": {
       "optional": true
     },
-    "mediabunny": {
+    "react-router": {
       "optional": true
     },
-    "@mediabunny/server": {
-      "optional": true
-    },
-    "@mediabunny/dts": {
+    "vite": {
       "optional": true
     }
   },
@@ -456,14 +445,14 @@
     "@arethetypeswrong/cli": "^0.18.5",
     "@arethetypeswrong/core": "^0.18.5",
     "@foxworth/boundary": "^0.2.0",
-    "@foxworth/superimg-script": "workspace:*",
+    "@mediabunny/dts": "catalog:",
+    "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",
     "@superimg/adapters": "workspace:*",
     "@superimg/browser-export": "workspace:*",
     "@superimg/build-config": "workspace:*",
     "@superimg/core": "workspace:*",
     "@superimg/edge-runtime": "workspace:*",
-    "@superimg/film": "workspace:*",
     "@superimg/interactive": "workspace:*",
     "@superimg/media": "workspace:*",
     "@superimg/node": "workspace:*",
@@ -477,14 +466,12 @@
     "@types/react-dom": "catalog:",
     "@types/ws": "^8.18.2",
     "happy-dom": "catalog:",
+    "mediabunny": "catalog:",
     "node-av": "^6.2.0",
     "publint": "^0.3.25",
     "react": "catalog:",
     "react-dom": "catalog:",
     "rolldown": "catalog:",
-    "tailwindcss": "catalog:",
-    "mediabunny": "catalog:",
-    "@mediabunny/server": "catalog:",
-    "@mediabunny/dts": "catalog:"
+    "tailwindcss": "catalog:"
   }
 }

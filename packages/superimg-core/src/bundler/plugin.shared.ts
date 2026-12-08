@@ -4,7 +4,16 @@
 //! need a `load` body. Real modules are read from disk by rolldown.
 
 /** Subpaths of @superimg/stdlib that must be bundled (not stripped). */
-export const BUNDLED_STDLIB_SUBPATHS = ["code", "cue", "text", "charts"] as const;
+export const BUNDLED_STDLIB_SUBPATHS = [
+  ".",
+  "arrange",
+  "scene",
+  "code",
+  "code-studio",
+  "cue",
+  "text",
+  "charts",
+] as const;
 
 export type BundledStdlibSubpath = (typeof BUNDLED_STDLIB_SUBPATHS)[number];
 
@@ -34,8 +43,8 @@ export interface SuperimgPluginHandlers {
   resolveSuperimg(): string;
   /** Absolute path or virtual id for interactive authoring. */
   resolveInteractive(): string;
-  /** Absolute path or virtual id for `@foxworth/superimg/film`. */
-  resolveFilm?(): string | null;
+  /** Absolute path or virtual id for retained composition (`@foxworth/superimg/compose`). */
+  resolveCompose?(): string | null;
   /** Absolute path or virtual id for a host-defined authoring facade. */
   resolveAuthoringFacade?(source: string): string | null;
   /** Absolute path or virtual id for a stdlib subpath, or null to strip. */
@@ -58,19 +67,55 @@ export function buildSuperimgPlugin(
       if (source === "@foxworth/superimg") {
         return handlers.resolveSuperimg();
       }
-      if (source === "@foxworth/superimg/interactive/define") {
+      if (source === "@foxworth/superimg/interactive") {
         return handlers.resolveInteractive();
       }
-      if (source === "@foxworth/superimg/film") {
-        return handlers.resolveFilm?.() ?? null;
+      if (source === "@foxworth/superimg/compose") {
+        const target = handlers.resolveCompose?.();
+        if (!target) {
+          throw new Error("@foxworth/superimg/compose is unavailable. Rebuild @superimg/core first.");
+        }
+        return target;
       }
       const facade = handlers.resolveAuthoringFacade?.(source);
       if (facade) return facade;
+
+      if (source === "@foxworth/superimg/stdlib") {
+        const target = handlers.resolveStdlibSubpath(".");
+        if (!target || target === STDLIB_NOOP_ID) {
+          throw new Error("@foxworth/superimg/stdlib is unavailable. Rebuild the stdlib authoring modules.");
+        }
+        return target;
+      }
+
+      if (source === "@foxworth/superimg/arrange") {
+        const target = handlers.resolveStdlibSubpath("arrange");
+        if (!target || target === STDLIB_NOOP_ID) {
+          throw new Error("@foxworth/superimg/arrange is unavailable. Rebuild the arrangement authoring modules.");
+        }
+        return target;
+      }
+
+      if (source === "@foxworth/superimg/scene") {
+        const target = handlers.resolveStdlibSubpath("scene");
+        if (!target || target === STDLIB_NOOP_ID) {
+          throw new Error("@foxworth/superimg/scene is unavailable. Rebuild the scene authoring modules.");
+        }
+        return target;
+      }
 
       if (source === "@foxworth/superimg/charts") {
         const target = handlers.resolveStdlibSubpath("charts");
         if (!target || target === STDLIB_NOOP_ID) {
           throw new Error("@foxworth/superimg/charts is unavailable. Rebuild the chart authoring modules.");
+        }
+        return target;
+      }
+
+      if (source === "@foxworth/superimg/code") {
+        const target = handlers.resolveStdlibSubpath("code-studio");
+        if (!target || target === STDLIB_NOOP_ID) {
+          throw new Error("@foxworth/superimg/code is unavailable. Rebuild the code authoring modules.");
         }
         return target;
       }

@@ -1,90 +1,86 @@
-// Code focus — keep the whole function in view while one step owns the explanation.
-// Code owns highlighting and escaping; the director only changes the focus paint.
-import { video, Frame, Stack, Text, Code, Fill, googleFont } from "@foxworth/superimg";
+// Code Focus — keep the whole function in view while one region owns the explanation.
 
-const STEPS = [
-  {
-    id: "lookup",
-    title: "Check the cache",
-    note: "Return immediately when the value is already available.",
-    code: "const cached = cache.get(id);\nif (cached !== undefined) return cached;",
-  },
-  {
-    id: "load",
-    title: "Load the missing value",
-    note: "Only a cache miss reaches the data source.",
-    code: "const user = await fetchUser(id);",
-  },
-  {
-    id: "remember",
-    title: "Remember the result",
-    note: "The next call with this id can take the fast path.",
-    code: "cache.set(id, user);\nreturn user;",
-  },
-] as const;
+import { video, Frame, Stack, Text, googleFont } from "@foxworth/superimg";
+import { Code, code } from "@foxworth/superimg/code";
+
+const SOURCE = `export async function getUser(id: string): Promise<User> {
+  const cached = cache.get(id);
+  if (cached !== undefined) return cached;
+
+  const user = await fetchUser(id);
+
+  cache.set(id, user);
+  return user;
+}`;
+
+const WALKTHROUGH = code.steps(
+  [
+    {
+      id: "lookup",
+      title: "get-user.ts",
+      code: SOURCE,
+      focus: "2-3",
+      annotations: [{ line: 2, match: "cache.get(id)", kind: "callout", text: "1. Fast path — return immediately on hit" }],
+      hold: "2.4s",
+      state: { step: "1. Check the cache", note: "Return immediately when the value is already available." },
+    },
+    {
+      id: "load",
+      focus: "5",
+      annotations: [{ line: 5, match: "fetchUser(id)", kind: "callout", text: "2. Only a miss touches the network" }],
+      transition: "0.7s",
+      hold: "2.4s",
+      state: { step: "2. Load on miss", note: "Only a cache miss reaches the data source." },
+    },
+    {
+      id: "remember",
+      focus: "7-8",
+      annotations: [{ line: 7, match: "cache.set(id, user)", kind: "callout", text: "3. Populate cache for the next caller" }],
+      transition: "0.7s",
+      hold: "2.6s",
+      state: { step: "3. Remember the result", note: "Subsequent calls take the fast path." },
+    },
+  ],
+  { lang: "ts", theme: "github-light" },
+);
 
 export default video({
-  duration: "10s",
-  poster: "9s",
+  poster: "5.5s",
   fonts: [googleFont("JetBrains+Mono:wght@400;500"), googleFont("Inter:wght@400;600;700")],
-  inlineCss: [
-    "* { margin: 0; box-sizing: border-box; } body { overflow: hidden; }",
-    ".focus-code pre, .focus-code code { font: inherit; line-height: 1.6; background: transparent !important; }",
-  ],
-  editions: { square: { size: { width: 1080, height: 1080 } } },
-  sample: { title: "A cache, in three steps", filename: "get-user.ts", accent: "#285DAB" },
+  editions: {
+    square: { size: { width: 1080, height: 1080 } },
+    portrait: { size: { width: 1080, height: 1920 } },
+  },
+  sample: { title: "A cache, in three steps", accent: "#285DAB" },
+  resolve: () => WALKTHROUGH.resolve(),
   render(ctx) {
-    const { width, height, data, std } = ctx;
-    const t = ctx.director({ enter: "0.6s", explain: "7.8s", hold: "1.6s" });
-    const beat = t.beats({ during: "explain", of: STEPS.map((step) => step.id), cross: "12%" });
-    const narrow = width < height * 1.3;
-    const pad = Math.round(width * 0.065);
-    const contentW = width - pad * 2;
-    const headerH = 128;
-    const gap = 22;
-    const rowH = (height - pad * 2 - headerH - gap * 2) / STEPS.length;
-    const codeW = narrow ? contentW - 48 : Math.round(contentW * 0.59);
-    const codeSize = narrow ? 26 : 31;
+    const { width, height, data, timeline } = ctx;
+    const frame = WALKTHROUGH.sample(timeline.seconds);
+    const padX = Math.round(width * 0.065);
+    const cardW = Math.min(width - padX * 2, 1340);
+    const cardH = Math.round(Math.min(height * 0.62, 640));
 
     return Frame(
       { id: "stage", width, height, fill: "#F2F4F7" },
-      Frame(
-        { id: "sheet", x: pad, y: pad, width: contentW, height: height - pad * 2, motion: t.motion({ id: "sheet", during: "enter", y: 18 }) },
+      Stack(
+        { width: "fill", height: "fill", align: "center", justify: "center", gap: 28, pad: { x: padX, y: 48 } },
         Stack(
-          { width: contentW, gap: 14 },
-          Text({ id: "title", variant: "title", size: narrow ? 44 : 58, color: "#17212F", weight: 700 }, data.title),
-          Text({ id: "filename", variant: "label", size: 23, color: "#586779", fontFamily: "JetBrains Mono, monospace" }, data.filename),
+          { width: cardW, gap: 10 },
+          Text({ id: "step-kicker", variant: "label", size: 18, color: data.accent || "#285DAB", weight: 700, letterSpacing: 1.5 }, (frame.state?.step ?? "").toUpperCase()),
+          Text({ id: "title", variant: "title", size: width < 1200 ? 44 : 56, color: "#17212F", weight: 700 }, data.title),
+          Text({ id: "subtitle", variant: "body", size: width < 1200 ? 22 : 26, color: "#475569" }, frame.state?.note ?? ""),
         ),
-        ...STEPS.map((step, index) => {
-          const focus = beat.crossing
-            ? step.id === beat.from ? 1 - beat.mix : step.id === beat.to ? beat.mix : 0
-            : step.id === beat.name ? 1 : 0;
-          return Frame(
-            { id: `step-${step.id}`, x: 0, y: headerH + index * (rowH + gap), width: contentW, height: rowH, radius: 12, style: { border: `2px solid ${std.color.mix(data.accent, "#D8DEE8", focus)}` } },
-            Fill({ id: `panel-${step.id}`, width: "fill", height: "fill", radius: 12, color: "#FFFFFF" }),
-            Fill({ id: `focus-${step.id}`, x: 0, y: 16, width: 5, height: rowH - 32, radius: 3, color: data.accent, style: { opacity: focus } }),
-            Code({
-              id: `code-${step.id}`,
-              className: "focus-code",
-              x: 24,
-              y: narrow ? 12 : (rowH - 132) / 2,
-              width: codeW,
-              height: 132,
-              code: step.code,
-              lang: "typescript",
-              theme: "github-light",
-              pad: 0,
-              style: { fontFamily: "JetBrains Mono, monospace", fontSize: codeSize, fontVariantLigatures: "none" },
-            }),
-            Frame(
-              { id: `note-${step.id}`, x: narrow ? 24 : codeW + 48, y: narrow ? 122 : 42, width: narrow ? codeW : contentW - codeW - 72, height: narrow ? rowH - 130 : rowH - 70 },
-              Stack(
-                { width: "fill", gap: 10 },
-                Text({ variant: "label", size: narrow ? 25 : 29, color: "#17212F", weight: 700 }, `${index + 1}. ${step.title}`),
-                Text({ variant: "body", size: narrow ? 21 : 25, color: "#586779", style: { opacity: 0.75 + focus * 0.25 } }, step.note),
-              ),
-            ),
-          );
+        Code({
+          id: "cache-walkthrough",
+          source: frame,
+          width: cardW,
+          height: cardH,
+          theme: "github-light",
+          fontSize: "auto",
+          lineNumbers: true,
+          chrome: "minimal",
+          camera: width < height ? "auto" : false,
+          measurer: ctx.measureText,
         }),
       ),
     );

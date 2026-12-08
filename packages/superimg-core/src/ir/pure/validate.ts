@@ -237,7 +237,7 @@ export function validateMediaIR(value: unknown): MediaIR {
       durationSeconds !== totalFrames / fps) {
       throw new MediaIRError("clock_mismatch", "clock must match the retained composition schedule");
     }
-  } else if (root.animated === true && totalFrames !== Math.max(1, Math.ceil(durationSeconds * fps))) {
+  } else if (root.animated === true && totalFrames !== Math.max(1, Math.ceil(Math.round(durationSeconds * fps * 1e6) / 1e6))) {
     throw new MediaIRError(
       "clock_mismatch",
       "clock.totalFrames must equal ceil(durationSeconds * fps)",

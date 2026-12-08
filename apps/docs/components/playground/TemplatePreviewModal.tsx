@@ -3,7 +3,7 @@
 import { useCallback, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import posthog from "posthog-js";
-import { Player, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type PlayerRef } from "@foxworth/superimg/react";
 import { ChevronDown, Copy, Check, Download, ArrowRight } from "lucide-react";
 import {
   Dialog,

@@ -1,6 +1,6 @@
 {
   "name": "@foxworth/superimg-node",
-  "version": "0.1.1-media-library.20261022.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "SuperImg Node operations",
   "engines": {
@@ -63,6 +63,10 @@
       "types": "./dist/baseline.d.ts",
       "import": "./dist/baseline.js"
     },
+    "./baselines": {
+      "types": "./dist/baseline.d.ts",
+      "import": "./dist/baseline.js"
+    },
     "./review/advanced": {
       "types": "./dist/review/advanced.d.ts",
       "import": "./dist/review/advanced.js"
@@ -70,6 +74,26 @@
     "./source/advanced": {
       "types": "./dist/source/advanced.d.ts",
       "import": "./dist/source/advanced.js"
+    },
+    "./plugins": {
+      "types": "./dist/sdk-types/plugins.d.ts",
+      "import": "./dist/plugins.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
+    "./daemon": {
+      "types": "./dist/sdk-types/daemon.d.ts",
+      "import": "./dist/daemon.js"
+    },
+    "./export": {
+      "types": "./dist/export.d.ts",
+      "import": "./dist/export.js"
+    },
+    "./takes": {
+      "types": "./dist/takes.d.ts",
+      "import": "./dist/takes.js"
     }
   },
   "scripts": {
@@ -89,6 +113,7 @@
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@resvg/resvg-wasm": "catalog:",
+    "chokidar": "^6.0.0",
     "execa": "^10.2.1",
     "hono": "catalog:",
     "mediabunny": "catalog:",
@@ -97,12 +122,18 @@
     "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
-    "three": "0.184.0"
+    "three": "0.187.0"
   },
   "peerDependencies": {
+    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/harness": "^0.1.0",
+    "@foxworth/sigil": "^0.1.0",
     "@foxworth/superimg": "workspace:*"
   },
   "devDependencies": {
+    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/harness": "^0.1.0",
+    "@foxworth/sigil": "^0.1.0",
     "@foxworth/superimg": "workspace:*",
     "@superimg/core": "workspace:*",
     "@superimg/interactive": "workspace:*",
@@ -110,5 +141,16 @@
     "@superimg/playwright": "workspace:*",
     "@superimg/stdlib": "workspace:*",
     "@superimg/types": "workspace:*"
+  },
+  "peerDependenciesMeta": {
+    "@foxworth/boundary": {
+      "optional": true
+    },
+    "@foxworth/harness": {
+      "optional": true
+    },
+    "@foxworth/sigil": {
+      "optional": true
+    }
   }
 }

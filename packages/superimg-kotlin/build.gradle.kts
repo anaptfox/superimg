@@ -1,5 +1,7 @@
 import com.android.build.api.dsl.LibraryExtension
+import org.jetbrains.kotlin.compose.compiler.gradle.ComposeCompilerGradlePluginExtension
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import org.jetbrains.kotlin.gradle.plugin.KotlinPlatformType
 
 plugins {
     kotlin("multiplatform") version "2.1.20"
@@ -21,6 +23,9 @@ val hasAndroidSdk: Boolean = run {
 if (hasAndroidSdk) {
     apply(plugin = "com.android.library")
     apply(plugin = "org.jetbrains.kotlin.plugin.compose")
+    extensions.configure<ComposeCompilerGradlePluginExtension> {
+        targetKotlinPlatforms.set(setOf(KotlinPlatformType.androidJvm))
+    }
 }
 
 kotlin {

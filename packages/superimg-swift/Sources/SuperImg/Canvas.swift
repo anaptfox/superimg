@@ -6,6 +6,7 @@ public struct SuperImgAppliedFrame: Sendable {
     public let revision: UInt64
     public let viewport: CGRect
     private let anchors: [DisplayAnchor]
+    private let displayFrame: DisplayListFrame?
     private let transform: CGAffineTransform
     private let artworkBounds: CGRect
 
@@ -21,6 +22,7 @@ public struct SuperImgAppliedFrame: Sendable {
         self.revision = revision
         self.viewport = viewport
         self.anchors = anchors.map { DisplayAnchor(entity: $0.entity, name: $0.name, x: $0.x, y: $0.y) }
+        self.displayFrame = nil
         self.transform = transform
         self.artworkBounds = artworkBounds
     }
@@ -30,6 +32,7 @@ public struct SuperImgAppliedFrame: Sendable {
         revision: UInt64,
         viewport: CGRect,
         displayAnchors: [DisplayAnchor],
+        displayFrame: DisplayListFrame? = nil,
         transform: CGAffineTransform,
         artworkBounds: CGRect
     ) {
@@ -37,6 +40,7 @@ public struct SuperImgAppliedFrame: Sendable {
         self.revision = revision
         self.viewport = viewport
         self.anchors = displayAnchors
+        self.displayFrame = displayFrame
         self.transform = transform
         self.artworkBounds = artworkBounds
     }
@@ -48,6 +52,15 @@ public struct SuperImgAppliedFrame: Sendable {
         guard artworkBounds.contains(local) else { return nil }
         let point = local.applying(transform)
         return viewport.contains(point) ? point : nil
+    }
+
+    /// Hit-test a canvas-local viewport point against the applied `DisplayListFrame`.
+    public func hitTest(_ point: CGPoint, entityOnly: Bool = false) -> DisplayHitMatch? {
+        displayFrame?.hitTest(point, viewportTransform: transform, entityOnly: entityOnly)
+    }
+
+    public func hitTestAll(_ point: CGPoint, entityOnly: Bool = false) -> [DisplayHitMatch] {
+        displayFrame?.hitTestAll(point, viewportTransform: transform, entityOnly: entityOnly) ?? []
     }
 }
 
@@ -109,7 +122,9 @@ public final class SuperImgCanvas: UIView {
 
     /// Called in the same Core Animation transaction as the accepted layer changes.
     public var onFrameApplied: ((SuperImgAppliedFrame) -> Void)?
+    public var onEntityTap: ((DisplayHitMatch) -> Void)?
     public var onError: ((Error) -> Void)?
+    public private(set) var lastAppliedFrame: SuperImgAppliedFrame?
 
     public var seconds: Double {
         switch playback {
@@ -452,11 +467,36 @@ public final class SuperImgCanvas: UIView {
         art.contentsScale = CGFloat(request.viewport.scale)
         art.contents = cgImage
 
-        onFrameApplied?(SuperImgAppliedFrame(
+        let applied = SuperImgAppliedFrame(
             seconds: request.seconds, revision: request.revision, viewport: request.bounds,
-            displayAnchors: frame.anchors, transform: transform, artworkBounds: art.bounds
-        ))
+            displayAnchors: frame.anchors, displayFrame: frame, transform: transform, artworkBounds: art.bounds
+        )
+        lastAppliedFrame = applied
+        onFrameApplied?(applied)
         CATransaction.commit()
+    }
+
+    public func hitTestEntity(at point: CGPoint, entityOnly: Bool = false) -> DisplayHitMatch? {
+        lastAppliedFrame?.hitTest(point, entityOnly: entityOnly)
+    }
+
+    public override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        super.touchesEnded(touches, with: event)
+        guard let touch = touches.first else { return }
+        let pt = touch.location(in: self)
+        let match = hitTestEntity(at: pt, entityOnly: true) ?? hitTestEntity(at: pt, entityOnly: false)
+        if let match { onEntityTap?(match) }
+        if let player = timelinePlayer {
+            let local = match?.localPoint ?? pt
+            let pointer = SuperImgPointerEvent(
+                kind: .tap,
+                x: Double(local.x),
+                y: Double(local.y),
+                entity: match?.entity,
+                atSeconds: seconds
+            )
+            Task { _ = try? await player.dispatchPointer(pointer) }
+        }
     }
 
     private func makeLayer() -> CAShapeLayer {

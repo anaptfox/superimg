@@ -41,6 +41,16 @@ describe("interactive Media IR extension", () => {
     expect(isInteractiveExtension(extension)).toBe(true);
   });
 
+  it("round-trips authored step data and a tape duration without serializing tape methods", () => {
+    const tape = { durationSeconds: 1.5, sample: () => null };
+    const media = defineInteractive({
+      guide: { id: "lesson", steps: [{ id: "one", label: "One", scene: {}, duration: tape, data: { title: "step" }, prompt: "Try", note: "Prose" }] },
+      render: () => Html({ width: "fill", height: "fill", html: "hello" }),
+    });
+    const decoded = parseInteractiveExtension(encodeInteractiveExtension(media));
+    expect(decoded.guide.steps[0]).toMatchObject({ duration: "1.5s", data: { title: "step" }, prompt: "Try", note: "Prose" });
+  });
+
   it("attaches through the generic envelope while leaving the base IR opaque", () => {
     const ir = createMediaIR({ sourceId: "lesson" });
     const attached = attachInteractiveExtension(ir, lesson);

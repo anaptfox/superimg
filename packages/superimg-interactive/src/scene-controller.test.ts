@@ -117,7 +117,7 @@ describe("persistent scene commands", () => {
     await f.controller.hide("actor");
     await f.controller.set("actor", { transform: { x: 10 } });
     await f.controller.use("selected");
-    const camera: SceneCameraPatch = { zoom: 2, fit: { target: "actor", padding: 3 }, follow: { target: "other" } };
+    const camera = { zoom: 2, fit: { target: "actor", padding: 3 }, follow: { target: "other" } } satisfies SceneCameraPatch;
     await f.controller.camera(camera);
     camera.fit!.padding = 99;
     camera.follow!.target = "mutated";

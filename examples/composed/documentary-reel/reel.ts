@@ -1,4 +1,4 @@
-import { escapeHtml } from "@foxworth/superimg/stdlib/text";
+import { escapeHtml } from "@foxworth/superimg/stdlib";
 import type { AudioClip, Duration } from "@foxworth/superimg";
 
 // Shared film stock for "The Persistence of Vision": one palette, one set of

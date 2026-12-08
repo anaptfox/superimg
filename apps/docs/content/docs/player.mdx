@@ -17,7 +17,7 @@ accepted frames, resource readiness, and persistent inspection mode.
 React apps use `@foxworth/superimg/react` for the passive component and playback hooks:
 
 ```tsx
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import launch from "./launch.media";
 
 export function LaunchPreview() {
@@ -39,7 +39,7 @@ export function SourcePreview({ code }: { code: string }) {
 `@foxworth/superimg/react/compile` also exports `useCompiler` and
 `useCompiledMedia`. Keep it out of ordinary application playback bundles.
 
-Interactive explainers use `InteractivePlayer` from `@foxworth/superimg/react/interactive`; see [Scene guides](/docs/scene-guide). Keeping that path on a separate import means ordinary image/video playback does not carry guide, action, query, or hit-target APIs.
+Interactive explainers use `InteractivePlayer` from `@foxworth/superimg/react` and `defineInteractive` from `@foxworth/superimg/interactive`; see [Scene guides](/docs/scene-guide).
 Passing a raw interactive definition to the passive Player fails with
 `INTERACTIVE_PLAYER_REQUIRED` instead of silently inventing a playback clock.
 
@@ -66,3 +66,20 @@ Author nothing about drive. `ctx.timeline.progress` is the clock. Prefer **one l
 `hoverBehavior: "preview-scrub"` stays for gallery cards. Heroes use `drive`.
 
 `Plate({ src })` is only for a photoreal subject that already exists as a short clip. Compile with `superimg plate <file>` (atlas, ≤6s). Page / `Fill` owns the background. Do not generate video in the framework.
+
+## Live ViewModel Inputs & Pointer Triggers
+
+Media definitions can declare typed runtime inputs with `defineInputs()` / `input.*` from `@foxworth/superimg`. Both `createDomPlayer()` and `Player` bind those inputs live without tearing down the mounted stage:
+
+```ts
+const schema = player.getInputSchema();
+await player.setInput("mood", "excited");
+await player.fireTrigger("puff");
+
+// Hit-test or wire stage clicks directly to entity triggers
+const off = player.bindEntityTrigger("character", "puff");
+const hits = player.hitTest(0.5, 0.5);
+```
+
+- `getInputSchema()` / `getInputs()` / `setInput()` / `setInputs()` / `fireTrigger()` let web studios, dev inspectors, and host apps auto-generate live controls.
+- `hitTest(normX, normY)`, `getEntityBounds()`, `onEntityClick(entity, fn)`, and `bindEntityTrigger(entity, triggerKey)` connect pointer clicks on annotated `entity` elements directly to interactive state machines and triggers.

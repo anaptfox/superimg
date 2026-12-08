@@ -5,7 +5,7 @@
  */
 declare module "@theme/SuperImgPlayer" {
   import type { ComponentType, CSSProperties, ReactNode } from "react";
-  import type { PlayerProps } from "@foxworth/superimg/react/player";
+  import type { PlayerProps } from "@foxworth/superimg/react";
 
   export type SuperImgPlayerProps = Omit<PlayerProps, "ref"> & {
     /** Optional corner label over the frame. */
@@ -22,7 +22,7 @@ declare module "@theme/SuperImgPlayer" {
 
 declare module "@theme/AnimatedFigure" {
   import type { ComponentType, ReactNode } from "react";
-  import type { PlayerInput } from "@foxworth/superimg/react/player";
+  import type { PlayerInput } from "@foxworth/superimg/react";
 
   export type AnimatedFigureProps = {
     title: string;

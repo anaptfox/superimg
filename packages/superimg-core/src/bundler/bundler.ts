@@ -32,56 +32,26 @@ export { bundlerOnLog };
 import { toTemplateSourceMap } from "./source-map.js";
 import type { MediaAuthoringFacadeModules } from "./plugin.shared.js";
 import type {
+  FolderLayoutContext,
   TemplateBundle as BundledTemplate,
   TemplateSourceMap as RawSourceMap,
 } from "@superimg/types";
 import { createProgramEntry, type MediaProgramSelection } from "./program-entry.js";
-import { scriptModuleCode } from "./script-module.js";
 import {
-  exportRig,
-  gridToPaths,
-  hasFamiliarRigHeader,
-  isInRigDirectory,
-  isTomlImport,
-  listSharedRigTomlFiles,
-  RIG_FILE_SUFFIX,
-  RIG_QUERY_SUFFIX,
-  rigModuleCode,
-  rigToPet,
-  stripRigQuery,
-  superimgRigVitePlugin,
-  type ExportRigOptions,
-  type ExportRigResult,
-  type FamiliarExportedRig,
-  type RigMoveFrame,
-  type RigPetEntry,
-  type RigShapePath,
-} from "./rig-module.js";
+  CODE_QUERY_SUFFIX,
+  codeImportCacheIdentity,
+  codeModuleSource,
+  isCodeImportQuery,
+  parseCodeQuery,
+  pretokenizeCodeFile,
+  TWOSLASH_QUERY_SUFFIX,
+} from "./code-module.js";
 import { compilerDiagnostics, normalizeCompilerError } from "../errors/compiler-diagnostics.js";
 import { hashBytes, hashTemplateOutputs } from "../ir/pure/serialize.js";
 import type { CompilerDiagnostic } from "@superimg/types";
 export { TEMPLATE_COMPILER_BEHAVIOR };
+export { CODE_QUERY_SUFFIX, TWOSLASH_QUERY_SUFFIX, pretokenizeCodeFile, codeModuleSource, parseCodeQuery, codeImportCacheIdentity };
 export type { MediaProgramSelection } from "./program-entry.js";
-export {
-  exportRig,
-  gridToPaths,
-  hasFamiliarRigHeader,
-  isInRigDirectory,
-  isTomlImport,
-  listSharedRigTomlFiles,
-  RIG_FILE_SUFFIX,
-  RIG_QUERY_SUFFIX,
-  rigModuleCode,
-  rigToPet,
-  stripRigQuery,
-  superimgRigVitePlugin,
-  type ExportRigOptions,
-  type ExportRigResult,
-  type FamiliarExportedRig,
-  type RigMoveFrame,
-  type RigPetEntry,
-  type RigShapePath,
-};
 
 export type { BundledTemplate, RawSourceMap };
 export type { MediaAuthoringFacadeModules } from "./plugin.shared.js";
@@ -130,11 +100,7 @@ export async function bundleNativeSurfaceModule(entryPoint: string, bridgeEntry?
 }
 
 function templateRolldownInput() {
-  return templateBundlerInputOptions({
-    alias: {
-      "@foxworth/superimg/stdlib": "@superimg/stdlib",
-    },
-  });
+  return templateBundlerInputOptions({ alias: {} });
 }
 
 function createTemplatePlugin(authoringFacades?: MediaAuthoringFacadeModules) {
@@ -205,6 +171,19 @@ export interface BundleTemplateOptions {
   authoringFacades?: MediaAuthoringFacadeModules;
   /** Trusted host-provided absolute-path source snapshots. */
   sourceOverrides?: Readonly<Record<string, string>>;
+  /** Optional host/project Rolldown plugins spliced ahead of input snapshotting. */
+  plugins?: readonly import("rolldown").Plugin[];
+  /** Workspace / linked-package resolution options. */
+  resolve?: Readonly<{
+    /** Bare package prefixes resolved from `projectRoot` before the importer's realpath. */
+    readonly dedupe?: readonly string[];
+    /** Resolve `.js` -> `.ts` / `.tsx` in linked workspace TypeScript packages (default: true). */
+    readonly tsExtensions?: boolean;
+  }>;
+  /** Ancestor `_layout.{ts,js,mjs}` file paths ordered outermost -> innermost. */
+  ancestorLayouts?: readonly string[];
+  /** Merged `_config.ts` and route metadata passed to `_layout.ts` hooks. */
+  layoutContext?: FolderLayoutContext;
   /** Observe the exact textual input snapshot consumed by the compiler. */
   onSourceRead?: (file: string, source: string) => void;
   /** Observe local inputs during compilation, including unresolved relative imports. */
@@ -317,9 +296,35 @@ function bindEntryImportMetaUrl(code: string, sourceFile: string): string {
 export async function prepareMediaProgram(entryPoint: string, options: BundleTemplateOptions = {}): Promise<PreparedMediaProgram> {
   const sourceFile = resolve(entryPoint);
   try {
-    const sourceText = options.sourceOverrides?.[sourceFile] ?? await readFile(sourceFile, "utf8");
+    let sourceText = options.sourceOverrides?.[sourceFile] ?? await readFile(sourceFile, "utf8");
+    let effectiveSourceFile = sourceFile;
+    if (options.plugins && options.plugins.length > 0 && !options.sourceOverrides?.[sourceFile]) {
+      for (const plugin of options.plugins) {
+        if (!plugin || typeof plugin !== "object") continue;
+        const loadHook = (plugin as { load?: unknown }).load;
+        const loadFn =
+          typeof loadHook === "function"
+            ? loadHook
+            : loadHook && typeof loadHook === "object" && typeof (loadHook as { handler?: unknown }).handler === "function"
+              ? (loadHook as { handler: (id: string) => unknown }).handler
+              : null;
+        if (!loadFn) continue;
+        const loaded = await loadFn.call({}, sourceFile);
+        if (typeof loaded === "string") {
+          sourceText = loaded;
+          effectiveSourceFile = `${sourceFile}.ts`;
+          break;
+        }
+        if (loaded && typeof loaded === "object" && typeof (loaded as { code?: unknown }).code === "string") {
+          sourceText = (loaded as { code: string }).code;
+          const modType = (loaded as { moduleType?: string }).moduleType;
+          effectiveSourceFile = `${sourceFile}.${modType === "js" ? "js" : "ts"}`;
+          break;
+        }
+      }
+    }
     options.onSourceRead?.(sourceFile, sourceText);
-    return prepareMediaProgramCode(sourceText, { ...options, sourcefile: sourceFile });
+    return prepareMediaProgramCode(sourceText, { ...options, sourcefile: effectiveSourceFile });
   }
   catch (error) { throw normalizeCompilerError(error, "source", sourceFile); }
 }
@@ -439,6 +444,39 @@ async function emitProgram(prepared: PreparedMediaProgram, format: "iife" | "es"
       return `export default new TextEncoder().encode(${JSON.stringify(await content)});`;
     },
   };
+  // `?superimg-code` and `?twoslash` highlight a source file at build time.
+  const codePrefix = "\0superimg-code:";
+  const codeImports = new Map<string, { file: string; query: NonNullable<ReturnType<typeof parseCodeQuery>> }>();
+  const codePlugin: import("rolldown").Plugin = {
+    name: "superimg-code-source",
+    resolveId(id, importer) {
+      if (id.startsWith(codePrefix)) return id;
+      if (!isCodeImportQuery(id)) return null;
+      const query = parseCodeQuery(id)!;
+      if (!importer || !query.path.startsWith(".")) throw new TypeError("Code imports must use a relative file path");
+      const resolved = resolve(dirname(importer), query.path);
+      nativeDependencies.add(resolved); nativeDirectories.add(dirname(resolved)); publishDependencies();
+      const virtual = codePrefix + resolved + id.slice(query.path.length);
+      codeImports.set(virtual, { file: resolved, query });
+      return virtual;
+    },
+    async load(id) {
+      const request = codeImports.get(id);
+      if (!request) return null;
+      const { file, query } = request;
+      // Share the raw snapshot with an ordinary import of the same file.
+      let text = file === prepared.sourceFile ? Promise.resolve(prepared.sourceText) : state.modules.get(file);
+      if (!text) { text = options.sourceOverrides?.[file] === undefined ? readFile(file, "utf8") : Promise.resolve(options.sourceOverrides[file]!); state.modules.set(file, text); }
+      const source = await text;
+      options.onSourceRead?.(file, source);
+      let code = state.modules.get(id);
+      if (!code) {
+        code = pretokenizeCodeFile(file, { ...query, source, cacheDir: join(state.options.projectRoot!, ".superimg", "cache", "code") }).then(codeModuleSource);
+        state.modules.set(id, code);
+      }
+      return { code: await code, moduleType: "js" };
+    },
+  };
   const nativePlugin: import("rolldown").Plugin = {
     name: "superimg-native-surface",
     resolveId(id, importer) {
@@ -477,58 +515,48 @@ ${format === "iife" ? 'if (!outputs) throw new Error("Missing prepared native su
 export default { identity: ${JSON.stringify(result.outputSetIdentity)}, moduleUrl: ${JSON.stringify(base + result.surfaceEntry)}, bridgeUrl: ${JSON.stringify(base + result.bridgeEntry)}, outputs };`;
     },
   };
-  // A film reads its script by importing the file: `import script from "../x.script.md"`.
-  // The module holds only what a film may see, so storyboards and Markdown prose never reach a frame.
-  const scriptPlugin: import("rolldown").Plugin = {
-    name: "superimg-script-source",
-    async load(id) {
-      if (!isAbsolute(id) || !id.toLowerCase().endsWith(".script.md")) return null;
-      let text = state.modules.get(id);
-      if (!text) { text = readFile(id, "utf8"); state.modules.set(id, text); }
-      const source = await text;
-      options.onSourceRead?.(id, source);
-      return { code: scriptModuleCode(source, id), moduleType: "js" };
+  const entry = createProgramEntry(
+    prepared.sourceFile,
+    options.selection,
+    () => [...nativeIds].sort(),
+    {
+      ...(options.ancestorLayouts?.length ? { ancestorLayouts: options.ancestorLayouts } : {}),
+      ...(options.layoutContext ? { layoutContext: options.layoutContext } : {}),
     },
-  };
-  // A film or cast module imports a Familiar rig directly: `import pig from "./pig.toml"`.
-  const rigPrefix = "\0superimg-rig:";
-  const rigPlugin: import("rolldown").Plugin = {
-    name: "superimg-rig-source",
-    resolveId(id, importer) {
-      if (id.startsWith(rigPrefix)) return id;
-      if (!id.endsWith(RIG_QUERY_SUFFIX)) return null;
-      const path = id.slice(0, -RIG_QUERY_SUFFIX.length);
-      if (!importer || !path.startsWith(".") || !path.toLowerCase().endsWith(".toml")) {
-        throw new TypeError("Rig ?rig imports must use a relative .toml file path");
-      }
-      const resolved = resolve(dirname(importer), path);
-      nativeDependencies.add(resolved);
-      nativeDirectories.add(dirname(resolved));
-      publishDependencies();
-      return rigPrefix + resolved;
-    },
-    async load(id) {
-      const hasRigQuery = id.startsWith(rigPrefix);
-      const path = hasRigQuery ? id.slice(rigPrefix.length) : id;
-      if (!isAbsolute(path) || !path.toLowerCase().endsWith(".toml")) return null;
-      const result = await exportRig(path, {
-        projectFrom: prepared.sourceFile,
-        hasRigQuery,
-        ...(options.onSourceRead ? { onSourceRead: options.onSourceRead } : {}),
-      });
-      for (const dependency of result.dependencies) {
-        nativeDependencies.add(dependency);
-        nativeDirectories.add(dirname(dependency));
-        if (!state.modules.has(dependency)) {
-          state.modules.set(dependency, readFile(dependency, "utf8"));
-        }
-      }
-      publishDependencies();
-      return { code: rigModuleCode(result.pet), moduleType: "js" };
-    },
-  };
-  const entry = createProgramEntry(prepared.sourceFile, options.selection, () => [...nativeIds].sort());
+  );
   const input = templateRolldownInput();
+  const projectRoot = options.projectRoot ? resolve(options.projectRoot) : undefined;
+  const dedupePrefixes = options.resolve?.dedupe ?? ["@foxworth/superimg"];
+  const tsExtensions = options.resolve?.tsExtensions !== false;
+  const workspaceResolvePlugin: import("rolldown").Plugin | undefined = projectRoot
+    ? {
+        name: "superimg-workspace-resolve",
+        async resolveId(id, importer, resolveOptions) {
+          if (!importer || id.startsWith(".") || id.startsWith("/") || id.startsWith("\0") || id.startsWith("node:")) {
+            return null;
+          }
+          const rootAnchor = join(projectRoot, "__superimg_workspace_anchor__.js");
+          if (importer === rootAnchor) return null;
+          const matchesDedupe = dedupePrefixes.some(
+            (prefix) => id === prefix || id.startsWith(`${prefix}/`),
+          );
+          if (matchesDedupe) {
+            const fromRoot = await this.resolve(id, rootAnchor, { ...resolveOptions, skipSelf: true });
+            if (fromRoot) return fromRoot;
+          }
+          // For linked workspace packages whose realpath sits outside projectRoot,
+          // fall back to projectRoot's node_modules if normal resolution fails.
+          const importerOutside = !importer.startsWith(`${projectRoot}${sep}`) && importer !== projectRoot;
+          if (importerOutside) {
+            const direct = await this.resolve(id, importer, { ...resolveOptions, skipSelf: true });
+            if (direct) return direct;
+            const fromRoot = await this.resolve(id, rootAnchor, { ...resolveOptions, skipSelf: true });
+            if (fromRoot) return fromRoot;
+          }
+          return null;
+        },
+      }
+    : undefined;
   const snapshotPlugin: import("rolldown").Plugin = {
     name: "superimg-input-snapshot",
     resolveId(id, importer, resolveOptions) {
@@ -551,7 +579,29 @@ export default { identity: ${JSON.stringify(result.outputSetIdentity)}, moduleUr
   let bundle: Awaited<ReturnType<typeof rolldown>> | undefined;
   const debug = { kind: "bundleTemplateWithMap" as const, entry: prepared.sourceFile };
   try {
-    bundle = await rolldown({ input: entry.id, ...input, plugins: [dependencies.plugin, svgPlugin, scriptPlugin, rigPlugin, nativePlugin, snapshotPlugin, entry.plugin, createTemplatePlugin(state.options.authoringFacades)],
+    const rolldownResolve = tsExtensions
+      ? {
+          extensionAlias: {
+            ".js": [".ts", ".tsx", ".js"],
+            ".mjs": [".mts", ".mjs"],
+          },
+        }
+      : undefined;
+    bundle = await rolldown({
+      input: entry.id,
+      ...input,
+      ...(rolldownResolve ? { resolve: { ...((input as { resolve?: object }).resolve ?? {}), ...rolldownResolve } } : {}),
+      plugins: [
+        dependencies.plugin,
+        svgPlugin,
+        codePlugin,
+        nativePlugin,
+        ...(options.plugins ?? []),
+        snapshotPlugin,
+        entry.plugin,
+        createTemplatePlugin(state.options.authoringFacades),
+        ...(workspaceResolvePlugin ? [workspaceResolvePlugin] : []),
+      ],
       onLog(level, log, handler) {
         state.unresolved.observe(log);
         if (state.unresolved.isGuessedGlobal(log)) return;

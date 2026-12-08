@@ -37,4 +37,19 @@ describe("browser diagnostic parity", () => {
     await expect(bundleTemplateBrowser(source)).rejects.toMatchObject({ code: "UNRESOLVED_IMPORT", message: expect.stringContaining('missing-browser'), details: { compilerDiagnostics: expect.arrayContaining([expect.objectContaining({ stage: "resolve", severity: "error", file: "stdin.ts" })]) } });
   });
 
+  it("uses host-supplied code snippets and includes the projected bytes in the input identity", async () => {
+    const entry = 'import snippet from "./snippet.ts?twoslash"; export default snippet;';
+    mock.rolldown.mockImplementation(async options => {
+      const plugin = options.plugins.find((item: { name: string }) => item.name === "superimg-code-source");
+      const id = plugin.resolveId("./snippet.ts?twoslash", "stdin.ts");
+      const code = plugin.load(id);
+      return { generate: async () => ({ output: [{ type: "chunk", code }] }), close: async () => {} };
+    });
+    const first = await bundleTemplateBrowser(entry, { codeSources: { "snippet.ts": "// !focus\nconst first = 1;" } });
+    const second = await bundleTemplateBrowser(entry, { codeSources: { "./snippet.ts": "const second = 2;" } });
+    expect(first.code).toContain('"focusLines":[1]');
+    expect(first.code).toContain("first");
+    expect(second.inputIdentity).not.toBe(first.inputIdentity);
+    await expect(bundleTemplateBrowser(entry)).rejects.toThrow(/Supply .* in codeSources/);
+  });
 });

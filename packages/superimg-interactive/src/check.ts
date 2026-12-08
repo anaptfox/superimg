@@ -40,12 +40,15 @@ export function checkInteractiveScene(
         });
       }
     }
-    for (const target of [step.scene.camera?.fit?.target, step.scene.camera?.follow?.target]) {
-      if (target && !nodes.has(target)) {
+    const camera = step.scene.camera as { fit?: { target?: unknown; targets?: readonly unknown[] } | null; focus?: { target?: unknown } | null; follow?: { target?: unknown } | null } | undefined;
+    const targets = [camera?.fit?.target, ...(camera?.fit?.targets ?? []), camera?.focus?.target, camera?.follow?.target];
+    for (const target of targets) {
+      const id = typeof target === "string" ? target : target && typeof target === "object" && "instance" in target && typeof target.instance === "string" ? target.instance : undefined;
+      if (id && !nodes.has(id) && ![...nodes].some(node => node.endsWith(`/` + id))) {
         issues.push({
           code: "INTERACTIVE_NODE_UNKNOWN",
           stepId: step.id,
-          message: `Guide step \"${step.id}\" references unknown camera node \"${target}\"`,
+          message: `Guide step "${step.id}" references unknown camera node "${id}"`,
         });
       }
     }

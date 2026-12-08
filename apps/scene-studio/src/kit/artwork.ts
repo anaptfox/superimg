@@ -1,4 +1,4 @@
-import type { InteractiveDefinition, SceneCameraPatch, SceneStyleRenderer } from "@foxworth/superimg/interactive/define";
+import type { InteractiveDefinition, SceneCameraPatch, SceneStyleRenderer } from "@foxworth/superimg/interactive";
 
 export interface ArtworkAct<TActId extends string = string> {
   id: TActId;

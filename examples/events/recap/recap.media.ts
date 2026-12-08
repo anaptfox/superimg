@@ -2,7 +2,7 @@
 // Each scene is its own media program and renders on its own; sequence()/time()
 // orders each cut and applies transitions between them.
 
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import intro from "./intro.media.js";
 import content from "./content.media.js";
 import outro from "./outro.media.js";

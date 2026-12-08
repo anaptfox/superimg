@@ -5,7 +5,7 @@ description: >
   format, tone, must-show facts). Use when the user wants a video idea, reel
   script, launch announce outline, explainer structure, or "what should this
   video say" before writing *.media.ts. Hands off to video-designer or superimg.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg Brief

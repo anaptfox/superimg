@@ -69,7 +69,7 @@ export async function prepareNodeMediaExport(input: ExportableMedia, requested: 
     const matrix = Object.freeze(plan.renditions.map(r => {
       const definition = renditions.get(key(r.coordinates))!.definition;
       const fps = definition.config?.fps ?? 30;
-      const totalFrames = !definition.animated ? 1 : definition.composition?.schedule.totalFrames ?? Math.ceil(parseDuration(definition.config?.duration, "duration", fps) * fps);
+      const totalFrames = !definition.animated ? 1 : definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(Math.round(parseDuration(definition.config?.duration, "duration", fps) * fps * 1e6) / 1e6));
       return Object.freeze({ coordinates: Object.freeze({ ...r.coordinates }), canvas: Object.freeze({ ...r.canvas }), clock: Object.freeze({ fps, totalFrames }), format: r.format, path: r.relativePath });
     }));
     const digest = createHash("sha256").update(JSON.stringify({ program: analysis.programDigest, matrix, options, assets: [...renditions.values()].flatMap(r => r.resources.assets), fonts: [...renditions.values()].flatMap(r => r.resources.fonts) })).digest("hex");

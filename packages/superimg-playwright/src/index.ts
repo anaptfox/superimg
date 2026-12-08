@@ -17,8 +17,18 @@ export { FfmpegGifEncoder } from "./ffmpeg-gif-encoder.js";
 export { NodeVideoEncoder } from "./node-encoder.js";
 export type { CapturedFrame, RawRgbaFrame } from "./encoder-frame.js";
 export { resolveNodeVideoQualityOptions, resolveNodeAudioQualityOptions } from "./encoder-quality.js";
-export { SharpStillEncoder } from "./sharp-still-encoder.js";
-export type { StillFormat } from "./sharp-still-encoder.js";
+export {
+  SharpStillEncoder,
+  encodeIndexedPngIfSmallPalette,
+  encodeCompactPng,
+  optimizePngBuffer,
+  isIndexedPng,
+  writeFileAtomic,
+  writeFileAtomicSync,
+  copyFileAtomic,
+  siblingTempPath,
+} from "./sharp-still-encoder.js";
+export type { StillFormat, IndexedPngOptions } from "./sharp-still-encoder.js";
 export { AssetRegistry, openRegisteredAsset, parseRangeHeader } from "./asset-server.js";
 export type { AssetResponse, ByteRange, OpenAssetOptions, ParseRangeResult } from "./asset-server.js";
 

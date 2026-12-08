@@ -53,7 +53,58 @@ function comparePathComponents(left, right) {
   return leftParts.length - rightParts.length;
 }
 
-function sourceTreeDigest() {
+const targetRoots = {
+  define: [
+    "packages/superimg-types",
+    "packages/superimg-stdlib",
+    "packages/superimg-core",
+    "packages/superimg-media",
+    "packages/superimg-player",
+    "packages/superimg-interactive",
+    "packages/superimg",
+  ],
+  player: [
+    "packages/superimg-types",
+    "packages/superimg-stdlib",
+    "packages/superimg-core",
+    "packages/superimg-media",
+    "packages/superimg-player",
+    "packages/superimg-interactive",
+    "packages/superimg",
+  ],
+  edge: [
+    "packages/superimg-types",
+    "packages/superimg-stdlib",
+    "packages/superimg-core",
+    "packages/superimg-media",
+    "packages/superimg",
+  ],
+  browser: [
+    "packages/superimg-types",
+    "packages/superimg-stdlib",
+    "packages/superimg-core",
+    "packages/superimg-media",
+    "packages/superimg-player",
+    "packages/superimg-interactive",
+    "packages/superimg-browser-export",
+    "packages/superimg-adapters",
+    "packages/superimg",
+  ],
+  node: [
+    "packages/superimg-types",
+    "packages/superimg-stdlib",
+    "packages/superimg-core",
+    "packages/superimg-media",
+    "packages/superimg-player",
+    "packages/superimg-interactive",
+    "packages/superimg-playwright",
+    "packages/superimg-node",
+    "packages/superimg-interactions",
+    "packages/superimg",
+  ],
+};
+
+function listRepoSourceFiles(prefixes) {
   const listed = execFileSync(
     "git",
     [
@@ -65,15 +116,19 @@ function sourceTreeDigest() {
       "--others",
       "--exclude-standard",
       "--",
+      ...(prefixes ?? []),
     ],
     { cwd: workspaceRoot },
   );
-  const files = listed
+  return listed
     .toString("utf8")
     .split("\0")
     .filter(Boolean)
     .filter((file) => !file.split("/").some((part) => derivedComponents.has(part)))
     .sort(comparePathComponents);
+}
+
+function hashSourceFiles(files) {
   const digest = createHash("sha256").update(sourceDomain);
   for (const relative of files) {
     const absolute = join(workspaceRoot, relative);
@@ -99,6 +154,18 @@ function sourceTreeDigest() {
     digest.update(kind).update(u64(name.length)).update(name).update(u64(bytes.length)).update(bytes);
   }
   return `sha256:${digest.digest("hex")}`;
+}
+
+function sourceTreeDigest() {
+  return hashSourceFiles(listRepoSourceFiles());
+}
+
+function targetDigests() {
+  const result = {};
+  for (const [name, prefixes] of Object.entries(targetRoots)) {
+    result[name] = hashSourceFiles(listRepoSourceFiles(prefixes));
+  }
+  return result;
 }
 
 const owners = [
@@ -185,7 +252,11 @@ if (!existsSync(join(outputRoot, "index.js"))) {
 
 // The source compiler owns this import query; make its value type available to
 // ordinary TypeScript consumers without requiring a project-level declaration.
-cpSync(join(packageRoot, "src", "native-surface-imports.d.ts"), join(outputRoot, "native-surface-imports.d.ts"));
+const nativeSurfaceImports = readFileSync(join(packageRoot, "src", "native-surface-imports.d.ts"), "utf8");
+// The public build drops the index prefix on the code entry. Keep references local to the package.
+const assembledImports = nativeSurfaceImports
+  .replaceAll('"./index.code.js"', '"./code.js"');
+writeFileSync(join(outputRoot, "native-surface-imports.d.ts"), assembledImports);
 mkdirSync(join(outputRoot, "internal"), { recursive: true });
 cpSync(resolve(packageRoot, "../superimg-stdlib/dist/viz/native-surface-browser.js"), join(outputRoot, "internal", "native-surface-browser.js"));
 const bridgeTypes = readFileSync(resolve(packageRoot, "../superimg-stdlib/dist/viz/native-surface-browser.d.ts"), "utf8");
@@ -198,8 +269,10 @@ if (importedTypes?.join(",") !== "NativeSurfaceFrame,NativeSurfaceHost,NativeSur
   throw new Error("Native surface bridge declaration import changed; update the package assembly");
 }
 writeFileSync(join(outputRoot, "internal", "native-surface-browser.d.ts"), bridgeTypes.replace(bridgeTypeImport, 'import type { NativeSurfaceHost, NativeSurfaceModule, NativeSurfaceFrame } from "../index.js";').replace(/\n?\/\/[#@]\s*sourceMappingURL=[^\n]+\s*$/, "\n"));
-const authoringDeclaration = join(outputRoot, "index.d.ts");
-writeFileSync(authoringDeclaration, `/// <reference path="./native-surface-imports.d.ts" />\n${readFileSync(authoringDeclaration, "utf8")}`);
+for (const entry of ["index.d.ts", "code.d.ts"]) {
+  const declaration = join(outputRoot, entry);
+  writeFileSync(declaration, `/// <reference path="./native-surface-imports.d.ts" />\n${readFileSync(declaration, "utf8")}`);
+}
 
 // Declaration bundling strips lib references from inlined workspace types.
 // Restore the one required by Runtime and ExportBundle on every emitted
@@ -256,13 +329,15 @@ console.log(`Copied bundled fonts → dist/assets/fonts and resvg wasm → dist/
 
 if (process.env.SUPERIMG_SOURCE_TREE_RECEIPT !== "omit") {
   const sourceReceipt = {
-    version: 1,
+    version: 2,
     algorithm: "sha256",
     sourceDigest: sourceTreeDigest(),
+    targets: targetDigests(),
+    targetRoots,
   };
   writeFileSync(
     join(outputRoot, "source-tree-receipt.json"),
     `${JSON.stringify(sourceReceipt, null, 2)}\n`,
   );
-  console.log(`Recorded source tree → dist/source-tree-receipt.json`);
+  console.log(`Recorded source tree (v2 per-target) → dist/source-tree-receipt.json`);
 }

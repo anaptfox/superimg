@@ -1,0 +1,9 @@
+{
+  "name": "superimg-example-field-note-studio",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@foxworth/superimg": "workspace:*",
+    "@superimg/node": "workspace:*"
+  }
+}

@@ -74,6 +74,9 @@ import type { CheckReport, CheckPhase, CheckSample, CheckIssue } from "@foxworth
 export type CheckTarget = "web" | "native";
 export type CheckOptions = NodeCheckOptions & {
   target?: CheckTarget;
+  explainCoverage?: boolean;
+  facts?: string;
+  tolerance?: number;
 };
 
 function normalizeCheckTarget(target: string | undefined): CheckTarget {
@@ -282,44 +285,47 @@ export async function runCheck(resolvedPath: string, options: CheckOptions = {},
   const target = normalizeCheckTarget(options.target);
   if (context) {
     const report = await checkPreparedSource(resolvedPath, options, context);
-    if (target !== "native") return report;
-    return applyNativeTargetCheck(
-      report,
-      options,
-      context.loaded,
-      context.dataOverride,
-      context.preparedReport,
-    );
+    const targeted = target === "native"
+      ? await applyNativeTargetCheck(report, options, context.loaded, context.dataOverride, context.preparedReport)
+      : report;
+    if (options.facts === undefined) return targeted;
+    const preparedReport = context.preparedReport ?? await prepareRuntimeReport(context.runtime, context.loaded.value,
+      interactionCheckInput(resolvedPath, options, context.dataOverride as JsonObject | undefined));
+    const { compareFacts } = await import("./facts.js");
+    const drift = await compareFacts(preparedReport, options.facts, factTolerance(options));
+    return drift === undefined ? targeted : {
+      ...targeted,
+      ok: false,
+      issues: [...targeted.issues, { severity: "error", code: "FACTS_DRIFT", message: drift }],
+    };
   }
   const runtime = createCliValueRuntime();
   try {
     const loaded = await loadCliMediaValue(resolvedPath);
-    let dataOverride: Record<string, unknown> | undefined;
-    if (options.data) {
-      const value = await loadDataInput(options.data, dirname(resolvedPath));
-      if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("--data for check must be a single object (not an array)");
-      dataOverride = value as Record<string, unknown>;
-    }
+    const dataOverride = await checkDataOverride(resolvedPath, options.data);
     const applied = applyDestinationTarget(loaded, options.for, options.edition);
     const effectiveOptions = applied.edition === undefined ? options : { ...options, edition: applied.edition };
-    const preparedReport = target === "native" && applied.loaded.value.kind !== "interactive"
+    const preparedReport = (target === "native" || options.facts !== undefined) && applied.loaded.value.kind !== "interactive"
       ? await prepareRuntimeReport(runtime, applied.loaded.value, {
-          ...(dataOverride === undefined ? {} : { data: dataOverride as JsonObject }),
-          ...(effectiveOptions.selectedEntry === undefined ? {} : { entryId: effectiveOptions.selectedEntry }),
-          ...(effectiveOptions.variant === undefined ? {} : { variantId: effectiveOptions.variant }),
-          ...(effectiveOptions.edition === undefined ? {} : { editionId: effectiveOptions.edition }),
+          ...interactionCheckInput(resolvedPath, effectiveOptions, dataOverride),
           providers: "skip",
         })
       : undefined;
-    const report = await checkPreparedSource(resolvedPath, effectiveOptions, {
+    return await runCheck(resolvedPath, effectiveOptions, {
       runtime,
       loaded: applied.loaded,
       ...(preparedReport !== undefined ? { preparedReport } : {}),
       dataOverride,
     });
-    if (target !== "native") return report;
-    return await applyNativeTargetCheck(report, effectiveOptions, applied.loaded, dataOverride, preparedReport);
   } finally { await runtime.dispose(); }
+}
+
+function factTolerance(options: CheckOptions): number {
+  const tolerance = options.tolerance ?? 0;
+  if (!Number.isFinite(tolerance) || tolerance < 0) {
+    throw new Error("--tolerance must be a finite non-negative number");
+  }
+  return tolerance;
 }
 
 export async function checkCommand(
@@ -327,6 +333,10 @@ export async function checkCommand(
   options: CheckOptions = {},
 ): Promise<void> {
   normalizeCheckTarget(options.target);
+  if (options.tolerance !== undefined && options.facts === undefined) {
+    throw new Error("--tolerance requires --facts");
+  }
+  factTolerance(options);
   const resolvedPath = resolveTemplatePathOrSole(templateArg);
 
   const projectRoot = findProjectRoot(dirname(resolvedPath));
@@ -345,6 +355,7 @@ export async function checkCommand(
       description.sourceKind === "collection" &&
       description.collectionEntries === "provider"
     ) {
+      if (options.facts !== undefined) throw new Error("--facts requires a deterministic projection with available entries");
       if ((options.entry?.length ?? 0) > 0) {
         throw new Error("--entry requires an explicit frozen snapshot for provider collections");
       }
@@ -385,6 +396,9 @@ export async function checkCommand(
       const entryIds = requested.length > 0
         ? requested
         : snapshot.entries.map((entry) => entry.id);
+      if (options.facts !== undefined && entryIds.length !== 1) {
+        throw new Error("--facts requires one collection entry");
+      }
       const seen = new Set<string>();
       for (const id of entryIds) {
         if (seen.has(id)) throw new Error(`Duplicate --entry ${JSON.stringify(id)}`);
@@ -420,12 +434,35 @@ export async function checkCommand(
   emitCheckReports(resolvedPath, reports, options);
 }
 
+function printCoverageExplanation(report: CheckReport): void {
+  const cov = report.coverage ?? report.runtime?.coverage;
+  if (!cov) {
+    console.error(`\n  Coverage (${report.template}): unavailable`);
+    return;
+  }
+  console.error(`\n  Coverage: ${report.template}`);
+  console.error(`    samples: ${cov.samples.length}, checks: ${cov.checks.map((c) => c.id).join(", ") || "none"}`);
+  console.error(
+    `    geometry: sourceEstimated=${cov.geometry.sourceEstimatedNodes}, fontMeasured=${cov.geometry.fontMeasuredNodes}, browserMeasured=${cov.geometry.browserMeasuredNodes}, opaqueRegions=${cov.geometry.opaqueRegions}`,
+  );
+  if (cov.approximateFonts && cov.approximateFonts.length > 0) {
+    console.error(`    approximateFonts: ${cov.approximateFonts.join(", ")}`);
+  }
+  if ((cov.unverifiedTextPaintNodes ?? 0) > 0) {
+    console.error(`    unverifiedTextPaintNodes: ${cov.unverifiedTextPaintNodes}`);
+  }
+  if (cov.unsupported.length > 0) {
+    console.error(`    unsupported: ${cov.unsupported.join(", ")}`);
+  }
+}
+
 function emitCheckReports(
   resolvedPath: string,
   reports: CheckReport[],
   options: CheckOptions,
 ): void {
   if (options.pretty) reports.forEach(printPretty);
+  if (options.explainCoverage) reports.forEach(printCoverageExplanation);
   const ok = reports.every((report) => report.ok);
   if (reports.length > 1 || reports[0]?.coordinates.entryId !== undefined) {
     console.log(JSON.stringify(commandResult({

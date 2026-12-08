@@ -13,3 +13,7 @@ export type { CompositionSourceBases } from "./composition/rebase.js";
 export { replaceOccurrence } from "./composition/replace.js";
 export { diffCompositionSchedules } from "./composition/diff.js";
 export type { CompositionScheduleDiff, ScheduleRangeChange } from "./composition/diff.js";
+export { source } from "./source.js";
+export type { SourceInput, SourceFit, SourceImageOptions, SourceVideoOptions } from "./source.js";
+export { transitions } from "./composition/transitions.js";
+export type { BlurCrossfadeOpts, WipeOpts, DirectionalOpts, MaterializeOpts } from "./composition/transitions.js";

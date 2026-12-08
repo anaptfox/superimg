@@ -47,6 +47,10 @@
       "import": "./dist/motion-presets.js",
       "types": "./dist/motion-presets.d.ts"
     },
+    "./motion-vocabulary": {
+      "import": "./dist/motion-vocabulary.js",
+      "types": "./dist/motion-vocabulary.d.ts"
+    },
     "./responsive": {
       "import": "./dist/responsive.js",
       "types": "./dist/responsive.d.ts"
@@ -55,13 +59,13 @@
       "import": "./dist/subtitle.js",
       "types": "./dist/subtitle.d.ts"
     },
-    "./css": {
-      "import": "./dist/css.js",
-      "types": "./dist/css.d.ts"
-    },
     "./code": {
       "import": "./dist/code.js",
       "types": "./dist/code.d.ts"
+    },
+    "./code-studio": {
+      "import": "./dist/code/index.js",
+      "types": "./dist/code/index.d.ts"
     },
     "./cue": {
       "import": "./dist/cue/index.js",
@@ -71,14 +75,6 @@
       "import": "./dist/director.js",
       "types": "./dist/director.d.ts"
     },
-    "./carousel": {
-      "import": "./dist/carousel.js",
-      "types": "./dist/carousel.d.ts"
-    },
-    "./stack": {
-      "import": "./dist/stack.js",
-      "types": "./dist/stack.d.ts"
-    },
     "./layout-timeline": {
       "import": "./dist/layout-timeline.js",
       "types": "./dist/layout-timeline.d.ts"
@@ -87,17 +83,21 @@
       "import": "./dist/track.js",
       "types": "./dist/track.d.ts"
     },
-    "./backgrounds": {
-      "import": "./dist/backgrounds.js",
-      "types": "./dist/backgrounds.d.ts"
+    "./exposure": {
+      "types": "./dist/exposure.d.ts",
+      "import": "./dist/exposure.js"
     },
-    "./montage": {
-      "import": "./dist/montage.js",
-      "types": "./dist/montage.d.ts"
+    "./noise": {
+      "types": "./dist/noise.d.ts",
+      "import": "./dist/noise.js"
     },
     "./spring": {
       "import": "./dist/spring.js",
       "types": "./dist/spring.d.ts"
+    },
+    "./state-machine": {
+      "import": "./dist/state-machine.js",
+      "types": "./dist/state-machine.d.ts"
     },
     "./stagger": {
       "import": "./dist/stagger.js",
@@ -139,6 +139,14 @@
       "import": "./dist/tree/index.js",
       "types": "./dist/tree/index.d.ts"
     },
+    "./tree/scene": {
+      "import": "./dist/tree/scene.js",
+      "types": "./dist/tree/scene.d.ts"
+    },
+    "./tree/resolve-scene-tree": {
+      "import": "./dist/tree/resolve-scene-tree.js",
+      "types": "./dist/tree/resolve-scene-tree.d.ts"
+    },
     "./tree/lower": {
       "import": "./dist/tree/lower.js",
       "types": "./dist/tree/lower.d.ts"
@@ -158,10 +166,6 @@
     "./media": {
       "import": "./dist/media.js",
       "types": "./dist/media.d.ts"
-    },
-    "./reveal": {
-      "import": "./dist/reveal.js",
-      "types": "./dist/reveal.d.ts"
     },
     "./oscillate": {
       "import": "./dist/oscillate.js",
@@ -248,6 +252,7 @@
     "d3-scale": "^4.0.3",
     "d3-shape": "^3.2.1",
     "date-fns": "^4.4.0",
+    "fflate": "0.8.3",
     "katex": "^0.19.1",
     "path-data-parser": "^0.1.0",
     "roughjs": "4.6.6",

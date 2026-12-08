@@ -19,9 +19,11 @@ import {
   type Marker,
   type MediaDefinition,
   type MediaIR,
+  type MediaOriginRef,
   type PlaybackMode,
   type ResolveBreakdown,
   type ResolveCueFinding,
+  type SuperImgCapabilities,
   type TemplateConfig,
 } from "@superimg/types";
 
@@ -58,6 +60,12 @@ export interface PlayerOptions {
   muted?: boolean;
   /** Initial audio volume 0..1 (default: `1`). */
   volume?: number;
+  /**
+   * Reduced-motion preference forwarded to template render contexts.
+   * `"auto"` (default) reads `window.matchMedia("(prefers-reduced-motion: reduce)")` in browser
+   * and defaults to `false` in SSR/Node. Pass a boolean to override.
+   */
+  reducedMotion?: boolean | "auto";
 }
 
 export interface LoadOptions {
@@ -84,6 +92,12 @@ export interface LoadOptions {
    * Canvas and clock must match the resolved template or load fails.
    */
   mediaIR?: MediaIR;
+  /**
+   * When reloading/hot-swapping media in an already-mounted player, preserve the
+   * current playhead time (clamped to the new media duration) and playing state
+   * before revealing the swapped stage.
+   */
+  preserveTime?: boolean;
 }
 
 export type LoadResult =
@@ -142,6 +156,24 @@ export interface PlayerEvents {
 export interface PlayerPresentation extends RuntimePresentation {
   readonly generation: number;
 }
+
+export interface PlayerEntityBound {
+  readonly entity?: string;
+  readonly sourceRef?: string;
+  readonly nodeId?: string;
+  readonly origin?: MediaOriginRef;
+  readonly tag: string;
+  /** Normalized [0..1] bounds relative to the mounted stage box. */
+  readonly bounds: Readonly<{
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  }>;
+}
+
+export type PlayerHitMatch = PlayerEntityBound;
+export type { SuperImgCapabilities };
 
 export interface PlayerPerformanceSnapshot extends RuntimePerformanceSnapshot {
   readonly generation: number;

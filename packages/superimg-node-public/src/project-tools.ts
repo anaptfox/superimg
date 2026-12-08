@@ -1,7 +1,9 @@
 export {
   addDiscoveredDevAssetUrls,
   checkDuplicateVideoNames,
+  computeMediaRoute,
   DEFAULT_RENDER_CONFIG,
+  discoverAncestorLayouts,
   discoverAssetsFolder,
   discoverMediaSources,
   discoverTemplateAssets,
@@ -26,13 +28,16 @@ export {
   resolveRenderConfig,
   resolveSoleProjectTemplate,
   resolveTemplatePath,
-  resolveTemplatePathOrSole
+  resolveTemplatePathOrSole,
+  selectMediaSources
 } from "../../superimg-node/src/library/project-entry.js";
 export type {
+  DiscoverMediaOptions,
   DiscoveredMediaSource,
   DiscoveredVideo,
   InspectedIRAssets,
   InspectedLocalAsset,
+  MediaRouteMeta,
   ParsedTemplate,
   RenderConfigDefaults,
   ResolvedMediaSource,

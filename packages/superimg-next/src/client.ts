@@ -9,7 +9,7 @@ export {
   type PlayerRef,
   type PlayerInput,
   type LoadResult,
-} from "@foxworth/superimg/react/player";
+} from "@foxworth/superimg/react";
 
 export type { SerializableMediaPayload, MediaPoster } from "@superimg/adapters";
 

@@ -8,12 +8,71 @@ superimg setup
 superimg doctor --json
 superimg dev launch.media.ts
 superimg check launch.media.ts
-superimg inspect launch.media.ts
+superimg inspect report launch.media.ts
 superimg export launch.media.ts --for youtube
 superimg plate subject.mp4
 ```
 
-`setup` installs Chromium headless shell into the account Playwright cache (or `SUPERIMG_BROWSERS_PATH`). `doctor --json` reports `CHROMIUM_OK`, `CHROMIUM_MISSING` (run setup), or `CHROMIUM_LAUNCH_DENIED` (binary present, launch failed — do not re-setup). `list` and discovery do not execute collection providers. `dev` and `inspect` resolve a collection once and select its first entry unless `--entry` is supplied. `check` validates every entry; repeat `--entry` to restrict it. `export` materializes every entry unless restricted.
+`setup` installs Chromium headless shell into the account Playwright cache (or `SUPERIMG_BROWSERS_PATH`). `doctor --json` reports `CHROMIUM_OK`, `CHROMIUM_MISSING` (run setup), or `CHROMIUM_LAUNCH_DENIED` (binary present, launch failed — do not re-setup). `list` and discovery do not execute collection providers. `dev` selects the first entry from one collection snapshot unless `--entry` is supplied. Inspection selects the first static entry by default and leaves provider-backed collections deferred. `check` validates every entry; repeat `--entry` to restrict it. `export` materializes every entry unless restricted.
+
+## Inspect frames and motion
+
+```bash
+superimg inspect still launch.media.ts --at 2s --crop 20,30,240,160
+superimg inspect strip launch.media.ts --from 0s --to 2s --step 6 --cols 4
+superimg inspect onion launch.media.ts --at 2s --ghosts 3
+superimg inspect changed launch.media.ts --at 2s --threshold 8
+superimg inspect motion launch.media.ts --from 1s --to 2s --region 20,30,240,160 --json
+superimg inspect report launch.media.ts --diff 0.35,0.85 --json
+superimg inspect report launch.media.ts --review --rendered-layout
+```
+
+Frame selectors accept seconds (`2s`), milliseconds (`2000ms`), frame indices
+(`60f` or `f:60`), and progress (`40%`). Ranges include both endpoints, with
+`strip` sampling every `--step` frames from the start. PNG commands print the
+artifact path and a short summary. Crops and regions use zero-based
+`x,y,width,height` in authored pixels. Strips use thumbnails up to 480 pixels
+on either axis. Onion skins show up to three prior frames by default, fading
+older poses more heavily. `--json` prints the full result for each subcommand.
+
+`motion` defaults to the entire clip at full canvas resolution. It compares
+each frame to its immediate predecessor, even when that predecessor lies before
+`--from`. Frame zero has no comparison and is excluded from means. A pixel
+counts as changed when any RGBA channel differs by more than `--threshold`
+(default `0`, range `0–255`). Fully transparent pixels ignore hidden RGB.
+
+Changed percentage divides the change count by all pixels in the frame or
+region. Ink moved percentage divides that count, including pixels cleared to
+background, by the current non-background pixel count. It can exceed 100% and
+is undefined when there is no current ink. Background is the most frequent
+color across the current frame unless you pass `--bg` (for example `'#fff'`).
+Each repeated `--region` uses the same background as the full frame. JSON
+provides a `frames` array and summaries, with `null` for undefined comparisons.
+The worst frame is the first frame with the highest changed percentage.
+`--csv` prints one row per frame and region, with empty cells for undefined
+values.
+
+The previous `inspect <file> --at 2s --png` syntax retains its JSON output for
+one release and warns on stderr. Use `inspect still` for one PNG, or
+`inspect report` for semantic inspection, `--diff`, `--rendered-layout`, and
+authored `--review` packets.
+
+## Frame selection and facts
+
+`inspect --at 0.5` selects half a second. You can also use `500ms`, `0.5s`,
+`12f`, or `f:12`. Use `50%` to select progress through the frame range.
+
+```bash
+superimg facts lesson.media.ts --frames 0..23 --json > expected.json
+superimg check lesson.media.ts --facts expected.json --tolerance 1e-3
+```
+
+The range is inclusive. Without `--frames`, the report covers one complete
+playthrough. It includes declared facts, per-frame reports, and minimum, maximum,
+and mean for numeric samples. Checks use the snapshot's frame range. The
+tolerance is absolute and defaults to zero. Strings and booleans match exactly.
+For a collection, choose one static entry with `--entry` when generating and
+checking the snapshot.
 
 ## Export destinations
 
@@ -42,6 +101,14 @@ superimg export cards --variant dark --for instagram-square
 ```
 
 `--entry` on ordinary or interactive media fails. Providers execute once per command snapshot, before rendition planning.
+
+## Inspect samples
+
+```bash
+superimg inspect launch.media.ts --at 0.5s,50%,12f
+```
+
+Each sample needs explicit units. Use seconds (`0.5s`), milliseconds (`500ms`), progress (`50%`), or a zero-based frame (`12f` or `f:12`). These selectors also work with `superimg check --at`.
 
 ## Still selection
 

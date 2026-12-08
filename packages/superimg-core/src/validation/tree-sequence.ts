@@ -1,6 +1,24 @@
 import type { SemanticTreeNode, TreeCheckIssue } from "./tree.js";
 const nodePath = (node: SemanticTreeNode, index: number) => node.path ?? `/${index}`;
 
+const OVERLAY_SLOT_CONTAINERS = new Set(["Vector", "VectorGroup", "Frame", "Stack", "Html"]);
+
+function isReusableSlotTransition(
+  prev: SemanticTreeNode | undefined,
+  next: SemanticTreeNode | undefined,
+): boolean {
+  if (!prev || !next) return false;
+  if (prev.tag !== next.tag) return true;
+  if (prev.text !== undefined && next.text !== undefined && prev.text !== next.text) return true;
+  if (prev.contentHash !== undefined && next.contentHash !== undefined && prev.contentHash !== next.contentHash) {
+    return true;
+  }
+  if (OVERLAY_SLOT_CONTAINERS.has(prev.tag) && prev.childCount !== next.childCount) {
+    return true;
+  }
+  return false;
+}
+
 export function scanIdentityFlicker(
   samples: Array<{
     progress: number;
@@ -25,6 +43,7 @@ export function scanIdentityFlicker(
         progress: sample.progress,
         frame: sample.frame,
         present: Boolean(node),
+        node,
         opacity: node?.motion?.opacity,
         path: node ? nodePath(node, index) : undefined,
       };
@@ -33,7 +52,11 @@ export function scanIdentityFlicker(
       const prev = series[i - 1]!;
       const mid = series[i]!;
       const next = series[i + 1]!;
-      const vanished = prev.present && !mid.present && next.present;
+      const vanished =
+        prev.present &&
+        !mid.present &&
+        next.present &&
+        !isReusableSlotTransition(prev.node, next.node);
       const opacityDip =
         prev.present &&
         mid.present &&

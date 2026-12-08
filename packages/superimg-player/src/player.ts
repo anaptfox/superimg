@@ -7,6 +7,7 @@ import type {
   RuntimeState,
   RuntimeStore,
 } from "@superimg/media";
+import type { RecordedPlayerKeyframe } from "./dom-player.js";
 import type { PlayerAudioController } from "./player-audio.js";
 import { DriveController } from "./player-drive.js";
 import { HoverController } from "./player-hover.js";
@@ -15,13 +16,18 @@ import type {
   DriveSource,
   HoverBehavior,
   Marker,
+  MediaInputSchema,
+  MediaInputsSpec,
   MediaIR,
   PlaybackMode,
   JsonObject,
   CompositionSchedule,
   ResolveBreakdown,
   ResolveCueFinding,
+  SuperImgCapabilities,
 } from "@superimg/types";
+import { normalizeInputSchema, resolveInputValues } from "@superimg/types";
+import { browserPlayerCapabilities, hitTestStage, queryStageEntityBounds } from "./player-stage-query.js";
 import {
   loadErrorResult,
   openPlayerSession,
@@ -30,6 +36,7 @@ import {
   supersededLoadResult,
 } from "./player-load.js";
 import { LatestLoadTransaction } from "./load-transaction.js";
+import { LatestSeekQueue } from "./seek-queue.js";
 import {
   addCheckpoint as navAddCheckpoint,
   getCurrentCheckpoint as navGetCurrentCheckpoint,
@@ -51,7 +58,9 @@ import {
   toRenderedPayload,
   type LoadOptions,
   type LoadResult,
+  type PlayerEntityBound,
   type PlayerEvents,
+  type PlayerHitMatch,
   type PlayerInput,
   type PlayerOptions,
   type PlayerUpdate,
@@ -63,6 +72,8 @@ export type {
   PlayerOptions,
   LoadOptions,
   LoadResult,
+  PlayerEntityBound,
+  PlayerHitMatch,
   PlayerInput,
   PlayerUpdate,
   PlayerEvents,
@@ -81,6 +92,37 @@ export class Player {
   private markerList: Marker[] = [];
   private resolvedCueFindings: readonly ResolveCueFinding[] = [];
   private resolvedBreakdown: ResolveBreakdown | null = null;
+  private currentInputSchema: MediaInputSchema | null = null;
+  private currentInputs: Record<string, unknown> = {};
+  private recordingPath = false;
+  private recordedKeyframes: RecordedPlayerKeyframe[] = [];
+  private entityClickHandlers = new Set<{ entity: string; handler: (match: PlayerHitMatch, event: MouseEvent) => void }>();
+  private clickAttached = false;
+  private readonly handleContainerClick = (event: MouseEvent): void => {
+    if (this.disposed || this.entityClickHandlers.size === 0) return;
+    const rect = this.container.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const normX = (event.clientX - rect.left) / rect.width;
+    const normY = (event.clientY - rect.top) / rect.height;
+    const matches = hitTestStage(this.stage, normX, normY);
+    if (matches.length === 0) return;
+    for (const entry of this.entityClickHandlers) {
+      const hit = entry.entity === "*"
+        ? matches[0]
+        : matches.find((m) => m.entity === entry.entity);
+      if (hit) entry.handler(hit, event);
+    }
+  };
+  private syncClickAttachment(): void {
+    const needed = !this.disposed && this.entityClickHandlers.size > 0;
+    if (needed && !this.clickAttached) {
+      this.container.addEventListener("click", this.handleContainerClick);
+      this.clickAttached = true;
+    } else if (!needed && this.clickAttached) {
+      this.container.removeEventListener("click", this.handleContainerClick);
+      this.clickAttached = false;
+    }
+  }
   private size: import("@superimg/types").CanvasSize | undefined;
   private options: {
     playbackMode: PlaybackMode;
@@ -108,6 +150,9 @@ export class Player {
   private explicitPlaybackMode = false;
   /** Only the newest prepared candidate may commit. */
   private readonly loadTransaction = new LatestLoadTransaction();
+  private reducedMotionMode: boolean | "auto";
+  private reducedMotionValue = false;
+  private reducedMotionDisposer: () => void = () => undefined;
 
   constructor(options: PlayerOptions) {
     if (typeof options.container === "string") {
@@ -131,6 +176,8 @@ export class Player {
     };
     this.audioMuted = options.muted ?? false;
     this.audioVolume = Math.max(0, Math.min(1, options.volume ?? 1));
+    this.reducedMotionMode = options.reducedMotion ?? "auto";
+    this.syncReducedMotionMode(false);
 
     if (options.drive && options.hoverBehavior === "preview-scrub") {
       console.warn(
@@ -154,6 +201,12 @@ export class Player {
 
   async load(input: PlayerInput, options: LoadOptions = {}): Promise<LoadResult> {
     if (this.disposed) throw new Error("Player is disposed");
+    const prevState = this.session?.getState();
+    const preserveSeconds =
+      options.preserveTime && prevState && prevState.fps > 0
+        ? prevState.currentFrame / prevState.fps
+        : null;
+    const preservePlaying = Boolean(options.preserveTime && prevState?.isPlaying);
     const outcome = await this.loadTransaction.run({
       // Prepare + validate the next session *before* tearing down so a failed
       // load keeps the last valid preview (Studio compile-error contract).
@@ -180,8 +233,14 @@ export class Player {
           const mod = prepared.sessionInput as { config?: { temporal?: string } };
           nextPlaybackMode = mod?.config?.temporal === "loop" ? "loop" : "once";
         }
+        const carrier = Object.create(prepared.sessionInput) as PlayerInput;
+        Object.defineProperty(carrier, Symbol.for("superimg.reducedMotion"), {
+          value: () => this.reducedMotionValue,
+          enumerable: false,
+          configurable: true,
+        });
         nextSession = await openPlayerSession(
-          prepared,
+          { ...prepared, sessionInput: carrier },
           options,
           playerMode,
           nextPlaybackMode,
@@ -215,6 +274,10 @@ export class Player {
         this.container.appendChild(nextStage);
         await nextSession.mount(nextStage);
         await candidateReady;
+        if (preserveSeconds !== null && preserveSeconds > 0 && initialState.duration > 0) {
+          const clampedSeconds = Math.min(preserveSeconds, initialState.duration);
+          await nextSession.seekTimeSeconds(clampedSeconds);
+        }
         disposeCandidateEvents();
         let nextAudioController: PlayerAudioController | null = null;
         const authoredAudio = (prepared.sessionInput as { config?: { audio?: import("@superimg/types").AudioValue } })?.config?.audio;
@@ -250,6 +313,15 @@ export class Player {
         this.markerList = candidate.prepared.markers;
         this.resolvedCueFindings = candidate.prepared.cueFindings ? Object.freeze([...candidate.prepared.cueFindings]) : [];
         this.resolvedBreakdown = candidate.prepared.breakdown ?? null;
+        const rawInputsSpec = (candidate.prepared.sessionInput as { inputs?: MediaInputsSpec }).inputs;
+        this.currentInputSchema = rawInputsSpec ? normalizeInputSchema(rawInputsSpec) : null;
+        const initialData = {
+          ...((candidate.prepared.sessionInput as { sample?: Record<string, unknown> }).sample ?? {}),
+          ...(options.data ?? {}),
+        };
+        this.currentInputs = this.currentInputSchema
+          ? { ...resolveInputValues(this.currentInputSchema, initialData) }
+          : initialData;
         this.session = candidate.session;
         this.resolveCues = candidate.prepared.resolveCues;
         this.generation++;
@@ -270,6 +342,9 @@ export class Player {
         }
         this.wireSessionEvents(this.session);
         this.installDrive();
+        if (preservePlaying) {
+          this.play();
+        }
 
         const sessionState = this.session.getState();
         return {
@@ -290,6 +365,136 @@ export class Player {
     const err = outcome.error instanceof Error ? outcome.error : new Error(String(outcome.error));
     this.emit("error", err);
     return loadErrorResult(outcome.error);
+  }
+
+  get capabilities(): SuperImgCapabilities {
+    return browserPlayerCapabilities(this.options.audio);
+  }
+
+  getInputSchema(): MediaInputSchema | null {
+    return this.currentInputSchema;
+  }
+
+  getInputs(): Readonly<Record<string, unknown>> {
+    return Object.freeze({ ...this.currentInputs });
+  }
+
+  async setInput(key: string, value: unknown): Promise<void> {
+    await this.setInputs({ [key]: value });
+  }
+
+  async setInputs(patch: Readonly<Record<string, unknown>>): Promise<void> {
+    if (!this.session) throw new PlayerNotReadyError("setInputs");
+    this.currentInputs = this.currentInputSchema
+      ? { ...resolveInputValues(this.currentInputSchema, { ...this.currentInputs, ...patch }) }
+      : { ...this.currentInputs, ...patch };
+    if (this.recordingPath) {
+      this.recordedKeyframes.push({
+        atSeconds: Number(this.currentTimeSeconds.toFixed(4)),
+        data: { ...patch },
+      });
+    }
+    await this.session.update({ data: { ...this.currentInputs } });
+  }
+
+  async fireTrigger(key: string): Promise<number> {
+    if (!this.session) throw new PlayerNotReadyError("fireTrigger");
+    const prev = typeof this.currentInputs[key] === "number" && Number.isFinite(this.currentInputs[key] as number)
+      ? (this.currentInputs[key] as number)
+      : 0;
+    const nextCount = prev + 1;
+    this.currentInputs = { ...this.currentInputs, [key]: nextCount };
+    if (this.recordingPath) {
+      this.recordedKeyframes.push({
+        atSeconds: Number(this.currentTimeSeconds.toFixed(4)),
+        trigger: key,
+      });
+    }
+    await this.session.update({ data: { ...this.currentInputs } });
+    return nextCount;
+  }
+
+  setReducedMotion(mode: boolean | "auto"): void {
+    this.reducedMotionMode = mode;
+    this.syncReducedMotionMode(true);
+  }
+
+  hitTest(normX: number, normY: number): readonly PlayerHitMatch[] {
+    return hitTestStage(this.stage, normX, normY);
+  }
+
+  getEntityBounds(): readonly PlayerEntityBound[] {
+    return queryStageEntityBounds(this.stage);
+  }
+
+  onEntityClick(entity: string, handler: (match: PlayerHitMatch, event: MouseEvent) => void): () => void {
+    const entry = { entity, handler };
+    this.entityClickHandlers.add(entry);
+    this.syncClickAttachment();
+    return () => {
+      this.entityClickHandlers.delete(entry);
+      this.syncClickAttachment();
+    };
+  }
+
+  bindEntityTrigger(entity: string, triggerKey: string): () => void {
+    return this.onEntityClick(entity, () => {
+      void this.fireTrigger(triggerKey).catch(() => undefined);
+    });
+  }
+
+  startRecordingPath(): void {
+    this.recordingPath = true;
+    this.recordedKeyframes = [];
+    if (this.session) {
+      this.recordedKeyframes.push({
+        atSeconds: Number(this.currentTimeSeconds.toFixed(4)),
+        data: { ...this.currentInputs },
+      });
+    }
+  }
+
+  stopRecordingPath(): readonly RecordedPlayerKeyframe[] {
+    this.recordingPath = false;
+    const out = [...this.recordedKeyframes].sort((a, b) => a.atSeconds - b.atSeconds);
+    this.recordedKeyframes = [];
+    return out;
+  }
+
+  private syncReducedMotionMode(rerenderOnChange: boolean): void {
+    this.reducedMotionDisposer();
+    this.reducedMotionDisposer = () => undefined;
+    const prev = this.reducedMotionValue;
+    if (typeof this.reducedMotionMode === "boolean") {
+      this.reducedMotionValue = this.reducedMotionMode;
+    } else {
+      const mql =
+        typeof window !== "undefined" && typeof window.matchMedia === "function"
+          ? window.matchMedia("(prefers-reduced-motion: reduce)")
+          : null;
+      this.reducedMotionValue = Boolean(mql?.matches);
+      if (mql) {
+        const handleChange = (event: MediaQueryListEvent) => {
+          if (this.reducedMotionMode !== "auto") return;
+          const next = Boolean(event.matches);
+          if (next === this.reducedMotionValue) return;
+          this.reducedMotionValue = next;
+          if (!this.disposed && this.session && this.session.getState().isReady) {
+            void this.session.renderFrame(this.session.getState().currentFrame).catch(() => undefined);
+          }
+        };
+        if (typeof mql.addEventListener === "function") {
+          mql.addEventListener("change", handleChange);
+          this.reducedMotionDisposer = () => mql.removeEventListener("change", handleChange);
+        } else if (typeof mql.addListener === "function") {
+          mql.addListener(handleChange);
+          this.reducedMotionDisposer = () => mql.removeListener(handleChange);
+        }
+      }
+    }
+    if (rerenderOnChange && prev !== this.reducedMotionValue && !this.disposed && this.session && this.session.getState().isReady) {
+      void this.session.renderFrame(this.session.getState().currentFrame).catch(() => undefined);
+    }
   }
 
   async update(update: PlayerUpdate): Promise<void> {
@@ -322,6 +527,8 @@ export class Player {
     this.audioController?.pause();
   }
 
+  private readonly seekQueue = new LatestSeekQueue<{ frame: number } | { progress: number } | { seconds: number }>();
+
   async seek(to: { frame: number } | { progress: number } | { seconds: number }): Promise<void> {
     const session = this.requireSession("seek");
     const result = "frame" in to ? await session.seekFrame(to.frame)
@@ -329,6 +536,20 @@ export class Player {
         : await session.seekProgress(to.progress);
     assertAcceptedSeek(result, "frame" in to ? to.frame : undefined);
     this.audioController?.seek(result.frame / this.fps, this.isPlaying);
+  }
+
+  /** Serialized latest-wins seek for scrubbing/take switching without superseded rejections. */
+  seekLatest(to: { frame: number } | { progress: number } | { seconds: number }): Promise<void> {
+    this.requireSession("seekLatest");
+    return this.seekQueue.enqueue(to, async (target) => {
+      if (this.disposed || !this.session) return;
+      const session = this.session;
+      const result = "frame" in target ? await session.seekFrame(target.frame)
+        : "seconds" in target ? await session.seekTimeSeconds(target.seconds)
+          : await session.seekProgress(target.progress);
+      assertAcceptedSeek(result, "frame" in target ? target.frame : undefined);
+      this.audioController?.seek(result.frame / this.fps, this.isPlaying);
+    });
   }
 
   /** Mute or unmute WebAudio preview playback. */
@@ -557,9 +778,13 @@ export class Player {
     this.disposed = true;
     this.generation++;
     this.loadTransaction.invalidate();
+    this.reducedMotionDisposer();
+    this.reducedMotionDisposer = () => undefined;
     this.driveController?.dispose();
     this.driveController = null;
     this.teardownPlayback();
+    this.entityClickHandlers.clear();
+    this.syncClickAttachment();
     this.hoverController.dispose();
     this.checkpointResolverInstance = null;
     this.checkpointCache = null;

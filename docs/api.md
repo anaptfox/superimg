@@ -10,7 +10,8 @@ import {
   svg,
   ogImage,
   collection,
-  compose,
+} from "@foxworth/superimg";
+import {
   sequence,
   together,
   choose,
@@ -18,7 +19,7 @@ import {
   replaceOccurrence,
   diffCompositionSchedules,
   source,
-} from "@foxworth/superimg";
+} from "@foxworth/superimg/compose";
 ```
 
 ### `video(input)`
@@ -269,7 +270,7 @@ line/bar migration.
 `sequence`, `together`, and `choose` create a reusable `Program` with named child occurrences. `time` projects that program to a deterministic video definition. Keep the program value when making another projection; a timed projection is a final media definition, not a child.
 
 ```ts
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import opener from "./parts/opener.media.js";
 import demo from "./parts/demo.media.js";
 import result from "./parts/result.media.js";
@@ -337,7 +338,7 @@ The diff is conservative. It reports `cacheSafe: false`; schedule equality alone
 
 Child `resolve()` runs once per selected occurrence and job after scoped data is applied. Its returned duration updates the parent schedule before rendering. The authored child needs a provisional duration so `time()` can form an initial synchronous media definition.
 
-Child assets keep their local names inside `render(ctx)`. `time()` promotes portable declarations to root keys such as `chapter/demo/logo`, so two children can each call `ctx.asset("logo")` without sharing bytes. Declare a child asset with explicit `{ bytes, mimeType }` or an absolute HTTP(S) URL. For relative sources, call `rebaseCompositionSources(program, { "chapter/demo": new URL("./parts/demo/", import.meta.url) })` before `time()`. The map keys are qualified leaf paths; each base must be an absolute file or HTTP(S) URL. This clones the Program and resolves relative asset, font, and audio sources without guessing from the process directory. Hosts can instead import `prepareProgram` from `@foxworth/superimg/composition/prepare` and provide `sourceBases` and an asset provider; preparation is per job and returns occurrence-qualified declarations and a prepared Program. See [the same-name asset example](../examples/composed/namespaced-assets/) and [the relative-source example](../examples/composed/portable-stage/).
+Child assets keep their local names inside `render(ctx)`. `time()` promotes portable declarations to root keys such as `chapter/demo/logo`, so two children can each call `ctx.asset("logo")` without sharing bytes. Declare a child asset with explicit `{ bytes, mimeType }` or an absolute HTTP(S) URL. For relative sources, call `rebaseCompositionSources(program, { "chapter/demo": new URL("./parts/demo/", import.meta.url) })` before `time()`. The map keys are qualified leaf paths; each base must be an absolute file or HTTP(S) URL. This clones the Program and resolves relative asset, font, and audio sources without guessing from the process directory. Hosts can instead import `prepareProgram` from `@foxworth/superimg/compose` and provide `sourceBases` and an asset provider; preparation is per job and returns occurrence-qualified declarations and a prepared Program. See [the same-name asset example](../examples/composed/namespaced-assets/) and [the relative-source example](../examples/composed/portable-stage/).
 
 Direct files are ordinary reusable definitions. `source.image({ src, size, fit })` and `source.svg({ src, size, fit })` accept an absolute `file:` URL or `{ bytes, mimeType }`. `source.video({ src, size, fps, duration, trim?, fit? })` uses the same source forms and samples video frames deterministically. Pass a positive duration, or `trim.to` to derive one. Video source audio is not included; add an explicit child audio clip when needed. Source bytes are copied at construction, and the render job freezes file URL bytes before export.
 
@@ -361,7 +362,7 @@ keeps named parts and qualified child paths available to the host.
 
 ```ts
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 
 const player = new Player({ container: element });
 const deck = present(player, story, {
@@ -390,7 +391,7 @@ start with `routes: { explanation: "beginner" }` and later call
 
 Browser hosts with file-backed children can call `prepareProgram(program,
 { size, fps, routes, sourceBases, assets })` from
-`@foxworth/superimg/composition/prepare` before `present()`. This prepares one job's
+`@foxworth/superimg/compose` before `present()`. This prepares one job's
 selected occurrences and returns `program`, `plan`, `composition`, and
 `assetDeclarations`. Re-prepare when
 the host changes a route whose children need different file sources.
@@ -420,9 +421,8 @@ A required string `id` field is automatic. Otherwise `entryId` is required. Retu
 ## Interactive
 
 ```ts
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
-import { createInteractivePlayer } from "@foxworth/superimg/interactive/player";
-import { InteractivePlayer } from "@foxworth/superimg/react/interactive";
+import { defineInteractive, createInteractivePlayer } from "@foxworth/superimg/interactive";
+import { InteractivePlayer } from "@foxworth/superimg/react";
 ```
 
 Interactive definitions are singular live experiences with a guide and host-supplied data. The package owns semantic scenes, actions, hit targets, navigation, checks, and guide layout.
@@ -537,3 +537,45 @@ not change.
 
 See [Native Media Interactions](./interactions.md) for the four paths, interaction
 vocabulary, and downstream host ownership boundary.
+
+## Typed ViewModel Inputs, Codegen & State Machines
+
+Declare typed runtime inputs on any `video()`, `image()`, `svg()`, or `defineInteractive()` definition:
+
+```ts
+import { defineInputs, input, video } from "@foxworth/superimg";
+import { defineStateMachine, evaluateStateMachine, morphPath, resolveSpatialLayout } from "@foxworth/superimg/stdlib";
+import { generateInputBindings, verify, encodeDisplayListBinary, decodeDisplayListBinary } from "@foxworth/superimg/runtime";
+
+const rigInputs = defineInputs({
+  mood: input.enum(["calm", "excited"], "calm"),
+  glow: input.number(3, { min: 0, max: 12 }),
+  puff: input.trigger({ label: "Puff" }),
+});
+
+const rigMachine = defineStateMachine({
+  initial: "idle",
+  states: {
+    idle: { scale: 1, color: "#f97316" },
+    puffed: { scale: 1.25, color: "#ef4444" },
+  },
+  transitions: [
+    { from: "idle", to: "puffed", trigger: "puff", duration: 0.4, easing: { duration: 0.4, bounce: 0.25 } },
+    { from: "puffed", to: "idle", trigger: "relax", duration: 0.3, easing: "easeOutCubic" },
+  ],
+});
+```
+
+- **`generateInputBindings(schema, { lang: "ts" | "swift" | "kotlin", name })`** emits strict TypeScript, Swift `Codable`, or Kotlin `@Serializable` bindings from any `defineInputs()` schema or media definition.
+- **`evaluateStateMachine(machine, events, atSeconds)`** is 100% pure and deterministic (handling mid-flight interruption with pose capture, Apple springs, and hex color blending across Web, Swift, Kotlin, `recordPath()`, and `verify()`).
+- **`VectorPath` `trimStart`/`trimEnd`/`trimOffset`**, **`VectorPaintProps` `feather`**, and **`morphPath(dA, dB, t, opts?)`** provide portable stroke reveals, soft feathered glows, and arbitrary-segment cubic path morphing across Web, SVG, Apple, and Android.
+- **`verify(media, { contactSheet, loop, critics, stateMachines })`** and **`diffTrajectories(before, after)`** run closed-loop temporal, audio, state-machine, and provenance-attributed layout verification without shelling out to `ffmpeg`.
+- **`defineMediaLib()`** (`@foxworth/superimg-node/plugins`) and **`defineConfig({ libs })`** (`@foxworth/superimg-node/config`) let downstream genre frameworks plug transforms, packs, and critics into SuperImg with zero core coupling.
+
+## File-based projects and Node exports
+
+Set `mediaDir` in `superimg.config.ts` to choose the source directory. For example, with `mediaDir: "src"`, the file `src/episodes/(season-1)/ep01/index.media.ts` has route ID `episodes/ep01`. Parenthesized folders group sources without adding a route segment. Folders beginning with an underscore can hold shared code.
+
+Export a `defineLayout({ compose })` value from `_layout.ts` to wrap the media below that folder. Nested wrappers run from the nearest folder outward. For a folder of entries sharing one template, provide `create(entry, ctx)` and export the layout’s `defineEntry` function for the children. The context supplies the resolved configuration and child route.
+
+Import `exportNodeMedia` or `exportNodeBatch` from `@foxworth/superimg-node/export`. Pass `projectRoot`, a source selector, and optionally an in-memory `projectConfig`. The export API coordinates Chromium slots within the project. Set `SUPERIMG_MAX_BROWSERS` to change the default of one concurrent browser export.

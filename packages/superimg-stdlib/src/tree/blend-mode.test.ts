@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Frame, Vector, vector } from "./index.js";
-import { needsBrowser } from "./classify.js";
+import { checkNativePortability, needsBrowser } from "./classify.js";
 import { lowerSvg } from "./lower-svg.js";
 
 describe("SVG lane mix-blend-mode support", () => {
@@ -53,5 +53,23 @@ describe("SVG lane mix-blend-mode support", () => {
     const verdict = needsBrowser(tree);
     expect(verdict.browser).toBe(true);
     expect(verdict.reasons.some((r) => r.reason === "style:mixBlendMode")).toBe(true);
+  });
+
+  it("accepts all typed MediaBlendMode values on props in SVG while gating native portability", () => {
+    const tree = Frame(
+      { width: 200, height: 200, fill: "#000000" },
+      Vector(
+        { width: 200, height: 200, viewBox: { x: 0, y: 0, width: 200, height: 200 } },
+        vector.group(
+          { id: "blend-darken", blendMode: "darken" },
+          vector.rect({ x: 10, y: 10, width: 40, height: 40, fill: "#38bdf8", blendMode: "exclusion" }),
+        ),
+      ),
+    );
+    expect(needsBrowser(tree).browser).toBe(false);
+    expect(lowerSvg(tree, { width: 200, height: 200 })).toContain("mix-blend-mode:darken");
+    const nativeVerdict = checkNativePortability(tree);
+    expect(nativeVerdict.portable).toBe(false);
+    expect(nativeVerdict.reasons).toContainEqual({ nodeId: "blend-darken", reason: "blendMode" });
   });
 });

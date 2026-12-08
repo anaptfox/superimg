@@ -1,5 +1,5 @@
 import { useRef } from "react";
-import { Player, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type PlayerRef } from "@foxworth/superimg/react";
 import preview, { previews } from "../../_shared/preview.media";
 
 export default function App() {

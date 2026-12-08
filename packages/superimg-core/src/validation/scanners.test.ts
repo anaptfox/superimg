@@ -18,3 +18,20 @@ describe("numeric markup validation", () => {
     '<div style="opacity:Infinity">',
   ])("rejects invalid numeric output: %s", html => expect(numericIssues(html)).toHaveLength(1));
 });
+
+describe("Code primitive undefined/null scanning", () => {
+  it("ignores null and undefined text inside data-si-primitive=\"Code\"", () => {
+    const html = `<div data-si-primitive="Code" style="background:#1e1e1e;color:#d4d4d4"><div style="position:absolute"><div><span>const</span> x = <span>null</span> ?? <span>undefined</span>;</div></div></div>`;
+    expect(scanHtmlIssues(html)).toEqual([]);
+  });
+
+  it("still flags undefined/null in style attributes and non-Code HTML", () => {
+    const badStyle = `<div data-si-primitive="Code" style="color:undefined"><div><span>ok</span></div></div>`;
+    expect(scanHtmlIssues(badStyle).some((i) => i.code === "UNDEFINED_IN_OUTPUT" && i.severity === "error")).toBe(true);
+
+    const badOutside = `<div data-si-primitive="Code"><div><span>undefined</span></div></div><p>undefined</p><span>null</span>`;
+    const issues = scanHtmlIssues(badOutside);
+    expect(issues.some((i) => i.code === "UNDEFINED_IN_OUTPUT")).toBe(true);
+    expect(issues.some((i) => i.code === "NULL_IN_OUTPUT")).toBe(true);
+  });
+});

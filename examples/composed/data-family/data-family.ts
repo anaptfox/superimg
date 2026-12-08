@@ -1,4 +1,4 @@
-import { sequence } from "@foxworth/superimg";
+import { sequence } from "@foxworth/superimg/compose";
 import card from "./parts/card.media.js";
 
 // The same authored source is used twice. Each occurrence has its own data and

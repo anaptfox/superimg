@@ -1,4 +1,4 @@
-import { time } from "@foxworth/superimg";
+import { time } from "@foxworth/superimg/compose";
 import { lesson, lessonFps, lessonSize } from "./path-lesson.js";
 
 // The beginner route is the sample export. The advanced route is selected by

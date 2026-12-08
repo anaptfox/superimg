@@ -19,7 +19,6 @@ const monorepoCli = join(cliPackage, "dist", "cli.js");
 const REMOVED_ROOT_EXPORTS = [
   "lower",
   "walkMediaTree",
-  "planNarration",
   "MEDIA_ELEMENT",
   "TemplateCompilationError",
   "ValidationError",
@@ -406,9 +405,11 @@ describe("package surface", { timeout: TIMEOUT_MS, hookTimeout: TIMEOUT_MS }, ()
         const root = await import("@foxworth/superimg");
         const present = removed.filter((name) => name in root);
         const kept = {};
-        for (const name of ["compose", "preparedNarrationAudio", "h", "video", "isMediaElement"]) {
+        for (const name of ["preparedNarrationAudio", "h", "video", "isMediaElement"]) {
           kept[name] = typeof root[name];
         }
+        const composeSubpath = await import("@foxworth/superimg/compose");
+        kept.sequence = typeof composeSubpath.sequence;
         let interactionsCode = null;
         try {
           await import("@foxworth/superimg/interactions");
@@ -445,11 +446,11 @@ describe("package surface", { timeout: TIMEOUT_MS, hookTimeout: TIMEOUT_MS }, ()
     };
     expect(observed.present).toEqual([]);
     expect(observed.kept).toEqual({
-      compose: "function",
       preparedNarrationAudio: "function",
       h: "function",
       video: "function",
       isMediaElement: "function",
+      sequence: "function",
     });
     expect(observed.interactionsCode).toBe("ERR_PACKAGE_PATH_NOT_EXPORTED");
     expect(observed.mount).toBe("function");

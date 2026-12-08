@@ -29,13 +29,35 @@ describe("superimg package boundaries", () => {
   it("exposes runtime, player, and ir without operations or a bin", () => {
     const pkg = packageJson();
     const exports = pkg.exports;
+    expect(exports["./stdlib"]).toBeTruthy();
+    expect(exports["./compose"]).toBeTruthy();
+    expect(exports["./scene"]).toBeTruthy();
+    expect(exports["./interactive"]).toBeTruthy();
     expect(exports["./runtime"]).toBeTruthy();
     expect(exports["./runtime/html"]).toBeTruthy();
     expect(exports["./ir"]).toBeTruthy();
     expect(exports["./player"]).toBeTruthy();
+    expect(exports["./next"]).toBeTruthy();
+    expect(exports["./astro"]).toBeTruthy();
+    expect(exports["./react-router"]).toBeTruthy();
+    expect(exports["./tanstack-start"]).toBeTruthy();
+    expect(exports["./docusaurus"]).toBeTruthy();
     expect(exports["./player/deck"]).toBeUndefined();
-    expect(exports["./player/program"]).toBeTruthy();
-    expect(exports["./composition/prepare"]).toBeTruthy();
+    expect(exports["./player/dom"]).toBeUndefined();
+    expect(exports["./player/program"]).toBeUndefined();
+    expect(exports["./composition/prepare"]).toBeUndefined();
+    expect(exports["./stdlib/math"]).toBeUndefined();
+    expect(exports["./stdlib/easing"]).toBeUndefined();
+    expect(exports["./stdlib/arrange"]).toBeUndefined();
+    expect(exports["./stdlib/code"]).toBeUndefined();
+    expect(exports["./interactive/define"]).toBeUndefined();
+    expect(exports["./interactive/player"]).toBeUndefined();
+    expect(exports["./react/player"]).toBeUndefined();
+    expect(exports["./react/interactive"]).toBeUndefined();
+    expect(exports["./react/session"]).toBeUndefined();
+    expect(exports["./runtime/describe"]).toBeUndefined();
+    expect(exports["./protocol"]).toBeDefined();
+    expect(exports["./takes"]).toBeDefined();
     expect(exports["./operations"]).toBeUndefined();
     expect(pkg.bin).toBeUndefined();
     expect(exports["./media"]).toBeUndefined();
@@ -62,8 +84,8 @@ describe("superimg package boundaries", () => {
       "src/runtime.edge.ts",
       "src/runtime.html.ts",
       "src/index.player.ts",
-      "src/index.program.ts",
-      "src/index.composition-prepare.ts",
+      "src/index.compose.ts",
+      "src/index.stdlib.ts",
       "src/index.ir.ts",
     ]) {
       const text = readFileSync(join(pkgRoot, rel), "utf8");

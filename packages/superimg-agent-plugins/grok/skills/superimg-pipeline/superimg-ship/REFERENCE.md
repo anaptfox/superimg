@@ -3,14 +3,14 @@ name: superimg-ship
 description: >
   Check and export SuperImg media, collections, destinations, custom sizes,
   schema-0 artifacts, and atomic bundles.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg Ship
 
 ```bash
 just cli check path/to/foo.media.ts --for 1080x1920 --craft
-just cli inspect path/to/foo.media.ts --for 1080x1920 --at 0.8s,1.9s,6.2s --review
+just cli inspect report path/to/foo.media.ts --for 1080x1920 --at 0.8s,1.9s,6.2s --review
 just cli export path/to/foo.media.ts --for 1080x1920 --review -o foo-9x16.mp4
 just cli export path/to/foo.media.ts --for youtube --for instagram-square
 ```
@@ -19,7 +19,7 @@ For collections, check/export all entries by default and repeat `--entry` to res
 
 `--for` on `check`, `inspect`, and `export` accepts organic destination IDs or custom `WIDTHxHEIGHT[.format]`. Animated-to-still requires `--poster` or `--at TIME` in seconds (`0s`, `1.5s`, `1500ms`). Inspect/check accept explicit seconds, milliseconds, `f:N`/`Nf`, or explicit progress such as `50%`.
 
-`check` must be green before calling export done. `UNPAINTED_STAGE` and `LOW_CONTRAST_TEXT` mean the PNG can look blank — paint `Fill` and contrasting Text. `RAW_SVG_IN_HTML` means raw `<svg>` was placed inside `Html()` instead of `Vector(...)` + `vector.*`. `SPARSE_FOCAL` means the square stage is mostly empty; design a square edition, do not crop landscape. `1080x1080` / `instagram-square` without a 1:1 edition (or square root) fails `MISSING_EDITION`. Bundles without a media file: `superimg cortex bundle.json --for 1080x1080.png --at 0` (value-first write, not a `media.export` receipt).
+`check` must be green before calling export done. `UNPAINTED_STAGE` and `LOW_CONTRAST_TEXT` mean the PNG can look blank — paint `Fill` and contrasting Text. `HTML_REQUIRES_OPAQUE` warns that check cannot inspect an `Html()` box. Use `Vector()` with `vector.*` or `vsvg` for drawings. `SPARSE_FOCAL` means the square stage is mostly empty; design a square edition, do not crop landscape. `1080x1080` / `instagram-square` without a 1:1 edition (or square root) fails `MISSING_EDITION`. Bundles without a media file: `superimg cortex bundle.json --for 1080x1080.png --at 0` (value-first write, not a `media.export` receipt).
 
 Use `-o <file>` on single-artifact exports when a direct output file path is needed (`-o out.mp4`); otherwise export preflights the full matrix and publishes the bundle atomically. Report the receipt and distinguish focused checks from full repository verification.
 

@@ -477,4 +477,21 @@ describe("IframePresenter incremental presentation", () => {
       expect(doc.getElementById("root")?.innerHTML).not.toMatch(/script|onclick|evil/i);
     } finally { presenter.dispose(); container.remove(); }
   });
+
+  it("does not bump target revision when adding or removing plain Magic Move token spans", async () => {
+    const container = document.createElement("div");
+    document.body.append(container);
+    const presenter = new IframePresenter();
+    try {
+      presenter.attach(container);
+      await presenter.present('<main><span id="tok-1">const</span></main>', 320, 180);
+      const revision = presenter.getDomRevision();
+      await presenter.present('<main><span id="tok-1">const</span><span id="tok-2">x</span></main>', 320, 180);
+      expect(presenter.getDomRevision()).toBe(revision);
+      await presenter.present('<main><span id="tok-1">const</span></main>', 320, 180);
+      expect(presenter.getDomRevision()).toBe(revision);
+      await presenter.present('<main><div><button data-si-actions="click">go</button></div></main>', 320, 180);
+      expect(presenter.getDomRevision()).toBeGreaterThan(revision);
+    } finally { presenter.dispose(); container.remove(); }
+  });
 });

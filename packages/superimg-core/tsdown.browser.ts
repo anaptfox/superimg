@@ -12,6 +12,7 @@ export default defineConfig({
     source: "src/source.ts",
     "player-composition": "src/player-composition.ts",
     "player-core": "src/player-core.ts",
+    "player-resolve": "src/player-resolve.ts",
   },
   clean: true,
   outDir: "dist/browser",

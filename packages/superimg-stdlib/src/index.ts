@@ -5,8 +5,8 @@
  * Individual modules can also be imported directly:
  *
  * @example
- * import { easeOutCubic } from '@foxworth/superimg/stdlib/easing';
- * import { lerp } from '@foxworth/superimg/stdlib/math';
+ * import { easeOutCubic } from '@foxworth/superimg/stdlib';
+ * import { lerp } from '@foxworth/superimg/stdlib';
  */
 
 export * from "./easing";
@@ -14,23 +14,20 @@ export * from "./math";
 export * from "./color";
 export * from "./date";
 export * from "./text";
-export * from "./css";
 export * from "./responsive";
 export * from "./subtitle";
 export * from "./code";
-export { createDirector, layoutPhases, mergeMotion, type PhaseConfig, type MotionEasing, type MotionOpts,
+export { createDirector, layoutPhases, mergeMotion, composeMotion, type PhaseConfig, type MotionEasing, type MotionOpts,
   type MotionResult, type MotionValue, type TweenOpts, type ValueOpts, type ValueResult,
   type BeatsOpts, type BeatState,
   type Director, type DirectorOf, type DirectorContext, type DirectorOpts, type ClipOpts, type DirectorClip,
-  type NormalizedPhase, type SemanticEasing } from "./director.js";
-export { carousel, type Carousel, type CarouselOpts, type CarouselItemState } from "./carousel.js";
-export { stack, stackSlotWindows, type StackOpts, type StackItemState } from "./stack.js";
-export type { Stack as StackWidget } from "./stack.js";
+  type NormalizedPhase, type SemanticEasing,
+  type MotionRole, type EnterVerb, type ExitPath, type CubicBezierTuple, type AppleSpringConfig } from "./director.js";
 export { layoutTimeline, type LayoutTimelineResult } from "./layout-timeline.js";
 export { createTrack, type Track, type TrackSource } from "./track.js";
-export * from "./backgrounds";
-export * from "./montage";
 export * from "./spring";
+export * from "./exposure.js";
+export { noise, noise as seededNoise, boil, type NoiseOptions, type FbmOptions, type BoilOptions } from "./noise.js";
 export {
   stagger,
   staggerLead,
@@ -40,13 +37,17 @@ export {
   type StaggerMsOptions,
   type StaggerPlan,
   type StaggerOptions,
+  type StaggerFrom,
 } from "./stagger";
+export * from "./motion-vocabulary";
 export * from "./timing";
 export * from "./phase-recipes";
 export * from "./motion-presets";
 export * from "./interpolate";
 export * from "./path";
+export { path as motionPath } from "./path";
 export * from "./svg";
+export * as svgMath from "./svg/base";
 export * as layout from "./layout";
 export * from "./safe-area";
 export {
@@ -56,6 +57,8 @@ export {
   needsBrowser,
   layoutTree,
   walkMediaTree,
+  measureVectorBounds,
+  inkFor,
   Frame,
   Stack,
   Text,
@@ -142,7 +145,6 @@ export {
   type MediaVideoResult,
   type MediaYoutubeResult,
 } from "./media";
-export { revealFx as reveal } from "./reveal";
 export {
   ready,
   token as readyToken,
@@ -193,3 +195,5 @@ export { visual, Instance, Scene, resolveSceneTree, collectSceneSnapshots } from
 export { subjectSet } from "./tree/subjects.js";
 export type { SubjectDesign, SubjectEntity, SubjectSample, SubjectSet } from "./tree/subjects.js";
 export type { SubjectBinding, SubjectValue } from "./scene-types.js";
+
+export { Raster, vsvg, svgFragment, type RasterProps, type TextRun, type VectorColorMatrixProps } from "./tree/index.js";

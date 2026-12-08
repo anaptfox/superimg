@@ -3,7 +3,7 @@
 "use client";
 
 import { useRef, useEffect, forwardRef, useImperativeHandle, memo, useCallback } from "react";
-import { Player, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type PlayerRef } from "@foxworth/superimg/react";
 import type { CanvasSize, PlayerInput } from "@foxworth/superimg/react";
 import { useVisibility } from "./useVisibility";
 

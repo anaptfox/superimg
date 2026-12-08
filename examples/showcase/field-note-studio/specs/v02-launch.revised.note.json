@@ -1,0 +1,12 @@
+{
+  "id": "superimg-v02-launch",
+  "kicker": "FIELD NOTE · RELEASE 0.2",
+  "title": "One Program. Every Surface.",
+  "summary": "Typed ViewModels, pure Apple-spring state machines, and SIDL v1 binary display lists compile cleanly from Web DOM to Metal and Skia.",
+  "metricLabel": "SIDL BINARY FOOTPRINT",
+  "metricValue": "2.7x smaller",
+  "metricDetail": "verified across 3 showcases",
+  "theme": "obsidian",
+  "durationSeconds": 6,
+  "badgeOffsetY": 28
+}

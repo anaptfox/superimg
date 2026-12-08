@@ -59,7 +59,7 @@ beat counts, ranges, and total clip duration; split larger reviews by scene.
 
 ```bash
 just cli check examples/showcase/sand-city/sand-city.media.ts --craft --json
-just cli inspect examples/showcase/sand-city/sand-city.media.ts --review --review-clips --json
+just cli inspect report examples/showcase/sand-city/sand-city.media.ts --review --review-clips --json
 ```
 
 The default packet contains labeled frames and a contact sheet. Crops and

@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import { shipPathsTemplate } from "@/content/templates/ship-paths";
 
 type PlayerTemplate = Parameters<typeof Player>[0]["media"];

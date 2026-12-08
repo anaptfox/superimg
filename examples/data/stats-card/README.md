@@ -13,7 +13,7 @@ The sample is illustrative. It makes no live market requests.
 
 ```bash
 just cli check examples/data/stats-card/stats-card.media.ts --pretty
-just cli inspect examples/data/stats-card/stats-card.media.ts --at 73% --png
+just cli inspect still examples/data/stats-card/stats-card.media.ts --at 73%
 just cli export examples/data/stats-card/stats-card.media.ts --for youtube
 ```
 

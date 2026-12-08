@@ -3,6 +3,8 @@ import { h } from "./h.js";
 import { lower } from "./lower.js";
 import { lowerSvg } from "./lower-svg.js";
 import { walkMediaTree } from "./walk.js";
+import { vsvg } from "./vector-markup.js";
+import { ref, scopeVectorRefs } from "./vector-ref.js";
 import { Vector, vector } from "./vector.js";
 
 function scene() {
@@ -69,6 +71,44 @@ describe("native vector materials", () => {
     expect(nested).not.toContain("position:absolute");
   });
 
+  it("keeps local names distinct from nested Vector scope paths", () => {
+    const outer = ref("0-x");
+    const inner = ref("x");
+    const tree = Vector({ width: 50, height: 50 },
+      Vector({ width: 20, height: 20 },
+        vector.defs(vector.linearGradient({ id: inner })),
+        vector.rect({ width: 10, height: 10, fill: inner })),
+      vector.defs(vector.linearGradient({ id: outer })),
+      vector.rect({ width: 30, height: 30, fill: outer }));
+    const scoped = scopeVectorRefs(tree);
+    const [nested, outerDefs, outerRect] = scoped.children;
+    const [innerDefs, innerRect] = (nested as typeof tree).children;
+    const innerId = ((innerDefs as typeof tree).children[0] as typeof tree).props.id;
+    const outerId = ((outerDefs as typeof tree).children[0] as typeof tree).props.id;
+    expect(innerId).not.toBe(outerId);
+    expect((innerRect as typeof tree).props.fill).toBe(`url(#${innerId})`);
+    expect((outerRect as typeof tree).props.fill).toBe(`url(#${outerId})`);
+  });
+
+  it("preserves a nested vsvg viewport without a viewBox", () => {
+    const children = vsvg`
+      <svg x="30" y="20" width="50%" height="50%">
+        <rect id="inset" width="20" height="10"/>
+      </svg>
+      <svg width="40" height="30" viewBox="1 2 20 15"/>
+    `;
+    expect(children[0]?.props.viewBox).toBeUndefined();
+    const scene = Vector({ width: 200, height: 100 }, ...children);
+    for (const output of [lower(scene), lowerSvg(scene)]) {
+      const viewports = output.match(/<svg data-si-primitive="VectorViewport"[^>]*>/g);
+      expect(viewports?.[0]).toContain('x="30" y="20" width="50%" height="50%"');
+      expect(viewports?.[0]).not.toContain("viewBox");
+      expect(viewports?.[1]).toContain('viewBox="1 2 20 15"');
+    }
+    expect(walkMediaTree(scene, { width: 200, height: 100 }).find(n => n.id === "inset")?.bounds)
+      .toEqual({ x: 30, y: 20, width: 20, height: 10 });
+  });
+
   it("rewrites a bare fill or stroke that names a paint definition in the same vector", () => {
     const html = lower(Vector({ width: 40, height: 40 },
       vector.defs(vector.linearGradient({ id: "sky", x1: 0, y1: 0, x2: 0, y2: 1 },
@@ -128,5 +168,16 @@ describe("native vector materials", () => {
       expect(markup).toContain('image-rendering="pixelated"');
       expect(markup).not.toContain("<VectorImage");
     }
+  });
+});
+
+describe("vector group transform origin", () => {
+  it("scales and rotates about originX/originY in HTML lowering, like the SVG path", () => {
+    const tree = Vector({ width: 200, height: 100 },
+      vector.group({ id: "g", transform: { scale: 0.5, rotate: 30, originX: 100, originY: 50 } },
+        vector.rect({ id: "r", x: 0, y: 0, width: 200, height: 100, fill: "#abc" })));
+    expect(lower(tree)).toContain('transform="translate(100 50) rotate(30) scale(0.5 0.5) translate(-100 -50)"');
+    expect(lower(Vector({ width: 10, height: 10 }, vector.group({ id: "s", transform: { scale: 2 } }))))
+      .toContain('transform="scale(2 2)"');
   });
 });

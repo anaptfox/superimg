@@ -1,0 +1,386 @@
+#!/usr/bin/env node
+/**
+ * Downstream packed-tarball canary: extracts `dist-release/foxworth-superimg-*.tgz`
+ * into an isolated consumer directory and verifies strict TypeScript compilation
+ * plus Node runtime execution across Fireside-style JSON-IR and Podium-style
+ * Program authoring patterns.
+ */
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const repoRoot = resolve(__dirname, "..");
+const distReleaseDir = join(repoRoot, "dist-release");
+
+if (!existsSync(distReleaseDir)) {
+  throw new Error(`Missing ${distReleaseDir}. Run \`just pack-release\` first.`);
+}
+
+const superimgTgz = readdirSync(distReleaseDir).find((name) =>
+  /^foxworth-superimg-\d.*\.tgz$/u.test(name),
+);
+if (!superimgTgz) {
+  throw new Error(`No foxworth-superimg-*.tgz found in ${distReleaseDir}.`);
+}
+const tarballPath = join(distReleaseDir, superimgTgz);
+const tscBin = join(repoRoot, "node_modules", ".bin", "tsc");
+
+const workDir = mkdtempSync(join(tmpdir(), "superimg-canary-"));
+try {
+  const pkgTarget = join(workDir, "node_modules", "@foxworth", "superimg");
+  mkdirSync(pkgTarget, { recursive: true });
+  execFileSync("tar", ["-xzf", tarballPath, "-C", pkgTarget, "--strip-components=1"], {
+    stdio: "pipe",
+  });
+
+  // Expose ONLY declared runtime dependencies from the workspace store so the canary
+  // stays 100% offline/fast while still catching any undeclared runtime import!
+  const packedPkg = JSON.parse(readFileSync(join(pkgTarget, "package.json"), "utf8"));
+  const superimgNodeModules = join(repoRoot, "packages", "superimg", "node_modules");
+  for (const depName of Object.keys(packedPkg.dependencies ?? {})) {
+    const source = existsSync(join(superimgNodeModules, depName))
+      ? join(superimgNodeModules, depName)
+      : join(repoRoot, "node_modules", depName);
+    if (!existsSync(source)) {
+      throw new Error(`Declared runtime dependency "${depName}" missing from workspace node_modules`);
+    }
+    const dest = join(workDir, "node_modules", depName);
+    mkdirSync(dirname(dest), { recursive: true });
+    symlinkSync(source, dest);
+  }
+
+  writeFileSync(
+    join(workDir, "package.json"),
+    JSON.stringify({ name: "superimg-canary-consumer", private: true, type: "module" }, null, 2),
+  );
+
+  const consumerTs = join(workDir, "consumer.ts");
+  writeFileSync(
+    consumerTs,
+    `import {
+  video,
+  image,
+  Frame,
+  Fill,
+  Stack,
+  Text,
+  Vector,
+  vector,
+  measureVectorBounds,
+  defineInputs,
+  input,
+  type AudioMixOptions,
+  type MediaBlendMode,
+  type MediaChild,
+  type MediaNode,
+  type ResolveFn,
+} from "@foxworth/superimg";
+import { sequence, time, programTransitions } from "@foxworth/superimg/compose";
+import {
+  easeOutUi,
+  stagger,
+  resolveSpatialLayout,
+  defineStateMachine,
+  evaluateStateMachine,
+  morphPath,
+} from "@foxworth/superimg/stdlib";
+import { renderToHtml, renderStillHtml } from "@foxworth/superimg/runtime/html";
+import { Code } from "@foxworth/superimg/code";
+import {
+  SUPERIMG_PROTOCOL_VERSION,
+  SUPERIMG_HARNESS_OPERATIONS,
+  describeCapabilities,
+  type OutlinePart,
+  type SpatialPin,
+  type SuperImgProtocolEnvelope,
+} from "@foxworth/superimg/protocol";
+import { createMemoryTakeStore } from "@foxworth/superimg/takes";
+import {
+  extractOutlineParts,
+  inspectMotion,
+  inspectTrajectories,
+  diffTrajectories,
+  renderContactSheet,
+  checkCraft,
+  verify,
+  generateInputBindings,
+  encodeDisplayListBinary,
+  decodeDisplayListBinary,
+} from "@foxworth/superimg/runtime";
+import { superimgHostVite } from "@foxworth/superimg/vite";
+import { defineInteractive, recordPath } from "@foxworth/superimg/interactive";
+
+// 1. Type-level checks: vector.* assignability, MediaBlendMode, ResolveFn, AudioMixOptions
+const blend: MediaBlendMode = "darken";
+const rect: MediaChild = vector.rect({ x: 10, y: 20, width: 30, height: 40, fill: "#38bdf8", blendMode: blend });
+const group: MediaNode = vector.group({ transform: { x: 100, y: 50, scale: 2 }, blendMode: "exclusion" }, rect);
+const bounds = measureVectorBounds(group);
+if (!bounds || bounds.x !== 120 || bounds.y !== 90 || bounds.width !== 60 || bounds.height !== 80) {
+  throw new Error("Unexpected measureVectorBounds: " + JSON.stringify(bounds));
+}
+
+const resolveHook: ResolveFn = () => ({ duration: 2.2 });
+const mix: AudioMixOptions = { ducking: true, duckingLevel: 0.25 };
+void resolveHook;
+void mix;
+
+// 2. Fireside-style JSON-IR media with decimal duration (2.2s @ 25fps -> 55 frames, not 56) + onReport
+const storyFilm = video({
+  size: { width: 1080, height: 1080 },
+  fps: 25,
+  duration: "2.2s",
+  render(ctx) {
+    const d = ctx.director({ enter: "25%", hold: "75%" });
+    const hero = d.cast("lead", { enter: "rise", easing: "easeOutUi" });
+    const waves = stagger.wave(3, 0.5, { eachMs: 40, windowSeconds: 1 });
+    ctx.report("shot", "intro");
+    ctx.report("frames", ctx.timeline.totalFrames);
+    ctx.report("eased", Math.round(easeOutUi(0.5) * 1000) / 1000);
+    ctx.report("wave0", waves[0] ?? 0);
+    const codeChip: MediaChild = Code({ code: "const n = 1;", blendMode: "multiply" });
+    return Frame(
+      { width: ctx.width, height: ctx.height },
+      Fill({ color: "#0f172a" }),
+      Vector({ width: ctx.width, height: ctx.height, viewBox: { x: 0, y: 0, width: 1080, height: 1080 } }, group),
+      Stack(
+        { direction: "column", motion: hero, entity: "hero-stack", sourceRef: "canary.ts:10" },
+        Text(
+          { color: "#f8fafc", size: 48, entity: "hero-title", semantic: { origin: { file: "canary.ts", line: 12 } } },
+          "Canary",
+        ),
+        codeChip,
+      ),
+    );
+  },
+});
+
+const reported: Array<[string, unknown]> = [];
+const html = renderToHtml({
+  media: storyFilm,
+  seconds: 0,
+  composite: false,
+  onReport: (key, value) => reported.push([key, value]),
+});
+if (!html.includes("Canary") || !html.includes('data-si-entity="hero-title"') || !html.includes("data-si-origin=")) {
+  throw new Error("Rendered HTML missing expected text or entity/origin annotations");
+}
+const framesEntry = reported.find(([k]) => k === "frames");
+if (!framesEntry || framesEntry[1] !== 55) {
+  throw new Error("Expected decimal-tolerant totalFrames=55, got: " + JSON.stringify(reported));
+}
+
+// 3. Podium-style Program (sequence + time)
+const opener = image({
+  size: { width: 1280, height: 720 },
+  render: () => Frame({ width: 1280, height: 720 }, Fill({ color: "#111827" }), Text({ color: "#fff", size: 40 }, "Slide 1")),
+});
+const deckProgram = sequence([{ id: "opening", content: opener, hold: "1s" }]);
+const timedDeck = time(deckProgram, { size: { width: 1280, height: 720 }, fps: 30 });
+const deckHtml = renderStillHtml(timedDeck, { frame: 0, composite: false });
+if (!deckHtml.includes("Slide 1")) {
+  throw new Error("Timed Program render missing Slide 1");
+}
+
+// 4. Phase 1 APIs: protocol, takes, outline, capabilities, review/craft, transitions, vite
+if (SUPERIMG_PROTOCOL_VERSION !== 1 || !SUPERIMG_HARNESS_OPERATIONS.OUTLINE) {
+  throw new Error("Unexpected protocol constants");
+}
+const caps = describeCapabilities();
+if (!caps.hitTest || !caps.reducedMotion) {
+  throw new Error("Unexpected capabilities manifest: " + JSON.stringify(caps));
+}
+const outline: readonly OutlinePart[] = extractOutlineParts(deckProgram, { width: 1280, height: 720, fps: 30 });
+if (outline.length !== 1 || outline[0]?.id !== "opening") {
+  throw new Error("Unexpected extractOutlineParts: " + JSON.stringify(outline));
+}
+const motionReport = inspectMotion(storyFilm);
+if (!motionReport.phases || motionReport.phases.length !== 2) {
+  throw new Error("Unexpected inspectMotion phases");
+}
+const sheet = renderContactSheet(storyFilm, { times: [0, 1.1], columns: 2, tileSize: 240 });
+if (sheet.sampleCount !== 2 || !sheet.html.includes("Canary")) {
+  throw new Error("Unexpected renderContactSheet output");
+}
+const craft = checkCraft(storyFilm, { times: [0, 1.1] });
+if (typeof craft.ok !== "boolean" || craft.temporal.sampleCount !== 2) {
+  throw new Error("Unexpected checkCraft report");
+}
+const takeStore = createMemoryTakeStore();
+if (!Array.isArray(await takeStore.list())) {
+  throw new Error("Unexpected takes memory store");
+}
+if (programTransitions.blurCrossfade().preset !== "blurCrossfade") {
+  throw new Error("Unexpected programTransitions preset");
+}
+const vitePlugins = superimgHostVite();
+if (!Array.isArray(vitePlugins) || vitePlugins.length < 4) {
+  throw new Error("Unexpected superimgHostVite plugins");
+}
+
+// 5. Phase 1.5 checks: trajectories, causal diff, unified verify(), 2D spatial layout, Boundary-aligned protocol envelope & SpatialPin
+const traj = inspectTrajectories(storyFilm, { times: [0, 1.1] });
+const trajDiff = diffTrajectories(traj, traj);
+if (!trajDiff.equal) {
+  throw new Error("Identical trajectories should diff equal");
+}
+const verified = verify(storyFilm, { times: [0, 1.1], contactSheet: { columns: 2, tileSize: 200 } });
+if (!verified.contactSheet || verified.temporal.sampleCount !== 2) {
+  throw new Error("Unexpected verify() report");
+}
+const layout = resolveSpatialLayout(
+  [{ id: "bubble", width: 200, height: 80, anchor: { x: 400, y: 400, width: 60, height: 60 } }],
+  { bounds: { x: 0, y: 0, width: 1080, height: 1080 } },
+);
+if (!layout.allClear || !layout.byId["bubble"]) {
+  throw new Error("Unexpected resolveSpatialLayout result");
+}
+const pin: SpatialPin = {
+  id: "pin-1",
+  createdAt: new Date().toISOString(),
+  atSeconds: 1.1,
+  normX: 0.5,
+  normY: 0.5,
+  entity: "hero",
+  note: "Tighten margin",
+};
+const env: SuperImgProtocolEnvelope<SpatialPin> = {
+  ok: true,
+  requestId: "req-1",
+  delivery: "committed",
+  value: pin,
+};
+if (!env.ok || env.value.id !== "pin-1") {
+  throw new Error("Unexpected protocol envelope");
+}
+const interactiveDemo = defineInteractive<{ n: number }>({
+  size: { width: 640, height: 360 },
+  sample: { n: 1 },
+  guide: { id: "demo", steps: [{ id: "s1", label: "S1", duration: "1s", scene: {} }] },
+  render: (ctx) => Frame({ width: ctx.width, height: ctx.height }, Text({ id: "val" }, String(ctx.data.n))),
+});
+const recordedVideo = recordPath(interactiveDemo, [{ atSeconds: 0, data: { n: 7 } }], { durationSeconds: 1 });
+if (recordedVideo.media !== "video") {
+  throw new Error("Unexpected recordPath media output");
+}
+// Typed VideoDefinition<TData> (like recordPath output) must pass directly to verify() without casts
+const recordedVerified = verify(recordedVideo, { times: [0, 0.5] });
+if (!recordedVerified.ok) {
+  throw new Error("Unexpected recordedVideo verify failure: " + JSON.stringify(recordedVerified.findings));
+}
+
+// 6. Batch A + B checks: typed inputs + codegen, pure stateMachine, vector trim/feather/morphPath, binary DisplayList codec
+const rigInputs = defineInputs({
+  mood: input.enum(["calm", "excited"], "calm"),
+  glow: input.number(3, { min: 0, max: 12 }),
+  puff: input.trigger({ label: "Puff" }),
+});
+const swiftBindings = generateInputBindings(rigInputs, { lang: "swift", name: "RigInputs" });
+const kotlinBindings = generateInputBindings(rigInputs, { lang: "kotlin", name: "RigInputs" });
+if (!swiftBindings.includes("struct RigInputs") || !kotlinBindings.includes("data class RigInputs")) {
+  throw new Error("Unexpected generated input bindings");
+}
+const characterRig = defineStateMachine({
+  initial: "idle",
+  states: {
+    idle: { scale: 1, color: "#f97316" },
+    puffed: { scale: 1.25, color: "#ef4444" },
+  },
+  transitions: [
+    { from: "idle", to: "puffed", trigger: "puff", duration: 0.4, easing: "spring" },
+    { from: "puffed", to: "idle", trigger: "relax", duration: 0.3, easing: "easeOutCubic" },
+  ],
+});
+const smSample = evaluateStateMachine(characterRig, [{ atSeconds: 0, trigger: "puff" }], 0.2);
+if (smSample.state !== "puffed" || smSample.values.scale <= 1) {
+  throw new Error("Unexpected stateMachine evaluation: " + JSON.stringify(smSample));
+}
+const morphed = morphPath("M 0 0 L 100 0 L 100 100 Z", "M 10 10 Q 50 0 90 90", 0.5);
+if (!morphed.startsWith("M") || !morphed.includes("C")) {
+  throw new Error("Unexpected morphPath output: " + morphed);
+}
+const trimPathHtml = renderStillHtml(
+  image({
+    size: { width: 200, height: 100 },
+    inputs: rigInputs,
+    render: (ctx) =>
+      Frame(
+        { width: ctx.width, height: ctx.height },
+        Vector(
+          { viewBox: { x: 0, y: 0, width: 200, height: 100 } },
+          vector.path({
+            d: morphed,
+            stroke: "#38bdf8",
+            strokeWidth: 4,
+            trimStart: 0.1,
+            trimEnd: 0.8,
+            feather: Number(ctx.data.glow ?? 3),
+          }),
+        ),
+      ),
+  }),
+  { frame: 0, composite: false },
+);
+if (!trimPathHtml.includes('pathLength="1"') || !trimPathHtml.includes("feGaussianBlur")) {
+  throw new Error("Rendered vector missing trim or feather lowering");
+}
+const encodedDl = encodeDisplayListBinary({
+  kind: "@foxworth/superimg/display-list",
+  schemaVersion: 1,
+  width: 200,
+  height: 100,
+  ops: [
+    {
+      id: "p1",
+      kind: "path",
+      bounds: { x: 0, y: 0, width: 200, height: 100 },
+      opacity: 1,
+      d: "M 0 0 L 100 100",
+      trimStart: 0.1,
+      trimEnd: 0.9,
+      feather: 2.5,
+      entity: "ribbon",
+    },
+  ],
+  anchors: [],
+  issues: [],
+});
+const decodedDl = decodeDisplayListBinary(encodedDl);
+if (decodedDl.ops.length !== 1 || decodedDl.ops[0]?.feather !== 2.5) {
+  throw new Error("Unexpected binary DisplayList round-trip");
+}
+
+console.log("✓ Downstream canary passed (strict .d.ts compile + Phase 0, 1, 1.5 & Batch A/B public APIs)");
+`,
+    "utf8",
+  );
+
+  // Strict typecheck AND emit JS from the isolated consumer directory
+  execFileSync(
+    tscBin,
+    [
+      "--strict",
+      "--target",
+      "ES2022",
+      "--module",
+      "NodeNext",
+      "--moduleResolution",
+      "NodeNext",
+      "--skipLibCheck",
+      "--outDir",
+      join(workDir, "out"),
+      consumerTs,
+    ],
+    { cwd: workDir, stdio: "inherit" },
+  );
+
+  // Execute the compiled consumer against the packed tarball
+  execFileSync(process.execPath, [join(workDir, "out", "consumer.js")], {
+    cwd: workDir,
+    stdio: "inherit",
+  });
+} finally {
+  rmSync(workDir, { recursive: true, force: true });
+}

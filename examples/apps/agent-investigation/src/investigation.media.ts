@@ -1,5 +1,5 @@
 import { video } from '@foxworth/superimg';
-import { arrange, type ArrangeRequest, type IntervalMotionPhase } from '@foxworth/superimg/stdlib/arrange';
+import { arrange, type ArrangeRequest, type IntervalMotionPhase } from '@foxworth/superimg/arrange';
 import { DURATION, makeRequest, SIZE } from './requests.ts';
 
 export function phaseAt(progress: number): IntervalMotionPhase {

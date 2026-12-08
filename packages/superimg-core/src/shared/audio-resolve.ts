@@ -163,6 +163,7 @@ export function resolveAudioTimeline(
       parseClipDuration(clip.fadeIn, `clip "${clip.id}".fadeIn`, ctx.fps, 0) ?? 0;
     const fadeOutSeconds =
       parseClipDuration(clip.fadeOut, `clip "${clip.id}".fadeOut`, ctx.fps, 0) ?? 0;
+    const syncAtSeconds = parseClipDuration(clip.syncAt, `clip "${clip.id}".syncAt`, ctx.fps);
 
     resolved.push({
       id: clip.id!,
@@ -171,6 +172,7 @@ export function resolveAudioTimeline(
       src: clip.src,
       role,
       atSeconds,
+      ...(syncAtSeconds !== undefined ? { syncAtSeconds } : {}),
       placementDurationSeconds: Math.max(0, placementDurationSeconds),
       trimInSeconds,
       trimOutSeconds,

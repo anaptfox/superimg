@@ -6,6 +6,7 @@
 
 import { createNoise2D, createNoise3D } from 'simplex-noise';
 import Alea from './alea';
+export { span, env, seededRandom, type WindowEasing } from './window.js';
 
 /**
  * Linear interpolation between two values.

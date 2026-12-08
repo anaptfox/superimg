@@ -1,12 +1,18 @@
 //! Layout-aware media tree → real SVG. Browser-only nodes are omitted; `needsBrowser` reports them.
 
-import { tokenize, type HighlightToken, type ThemeName } from "../code.js";
 import type { TextMeasurer } from "../svg/measure.js";
 import { isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
 import { clampReveal, lowerLaidOutVector, sliceStringLinesByReveal } from "./lower.js";
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
 import { DEFAULT_TEXT_COLOR } from "./primitives.js";
+import {
+  isStructuredCodeProps,
+  type CodePathOverlay,
+  type CodeRectOverlay,
+  type CodeRun,
+  type StructuredCodeProps,
+} from "./structured-code.js";
 import {
   fmt,
   isPlainColor,
@@ -15,10 +21,6 @@ import {
   type SvgMotion,
 } from "./svg-paint.js";
 import { typographyForPaint } from "./typography.js";
-
-const CODE_FONT_SIZE = 14;
-const CODE_LINE_HEIGHT = 1.45;
-const CODE_FONT_FAMILY = "ui-monospace, SFMono-Regular, Menlo, monospace";
 
 const GROUP_TYPES = new Set(["Frame", "Stack", "Safe", "Spacer"]);
 
@@ -41,8 +43,15 @@ function finite(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
+// XML 1.0 forbids C0 control characters except TAB (0x09), LF (0x0A), and CR (0x0D).
+const XML_INVALID_CTRL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
 function escapeText(value: string): string {
-  return value.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+  return value
+    .replace(XML_INVALID_CTRL, "")
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;");
 }
 
 function escapeAttr(value: string): string {
@@ -171,6 +180,15 @@ function presentation(el: MediaElement, paint: ResolvedPaint, state: SvgState, c
   const box = boxOf(el);
   const attrs: string[] = [];
   if (typeof el.props.id === "string" && el.props.id) attrs.push(`id="${escapeAttr(el.props.id)}"`);
+  if (typeof el.props.entity === "string" && el.props.entity) {
+    attrs.push(`data-si-entity="${escapeAttr(el.props.entity)}"`);
+  }
+  if (typeof el.props.sourceRef === "string" && el.props.sourceRef) {
+    attrs.push(`data-si-source-ref="${escapeAttr(el.props.sourceRef)}"`);
+  }
+  if (el.props.semantic?.origin && typeof el.props.semantic.origin.file === "string") {
+    attrs.push(`data-si-origin="${escapeAttr(JSON.stringify(el.props.semantic.origin))}"`);
+  }
   if (paint.motion) attrs.push(`transform="${motionTransform(paint.motion, box)}"`);
   const opacity = opacityValue(paint);
   if (opacity !== undefined && Math.abs(opacity - 1) > 1e-4) attrs.push(`opacity="${fmt(opacity)}"`);
@@ -228,61 +246,11 @@ function anchorOf(align: string, box: MediaLayout): { anchor: "start" | "middle"
   return { anchor: "start", x: box.x };
 }
 
-function tokenLines(tokens: readonly HighlightToken[]): HighlightToken[][] {
-  const lines: HighlightToken[][] = [[]];
-  for (const token of tokens) {
-    const parts = token.text.split("\n");
-    parts.forEach((part, index) => {
-      if (index > 0) lines.push([]);
-      if (part) lines[lines.length - 1]!.push({ text: part, color: token.color });
-    });
-  }
-  return lines;
-}
-
-function tspanLines(
-  lines: readonly (readonly HighlightToken[])[],
-  x: number,
-  firstDy: number,
-  advance: number,
-  foreground: string,
-): string {
-  return lines.map((line, index) => {
-    const dy = index === 0 ? firstDy : advance;
-    const inner = line.map((token) => {
-      const fill = token.color && token.color !== foreground ? ` fill="${escapeAttr(token.color)}"` : "";
-      return `<tspan${fill}>${escapeText(token.text)}</tspan>`;
-    }).join("");
-    return `<tspan x="${fmt(x)}" dy="${fmt(dy)}">${inner}</tspan>`;
-  }).join("");
-}
-
 function plainLines(lines: readonly string[], x: number, firstDy: number, advance: number): string {
   return lines.map((line, index) => {
     const dy = index === 0 ? firstDy : advance;
     return `<tspan x="${fmt(x)}" dy="${fmt(dy)}">${escapeText(line)}</tspan>`;
   }).join("");
-}
-
-function sliceTokensByReveal(
-  tokens: readonly HighlightToken[],
-  totalChars: number,
-  reveal: number,
-): HighlightToken[] {
-  let remaining = Math.round(reveal * totalChars);
-  if (remaining <= 0) return [];
-  if (remaining >= totalChars) return [...tokens];
-  const out: HighlightToken[] = [];
-  for (const token of tokens) {
-    if (remaining <= 0) break;
-    const chars = Array.from(token.text);
-    const slice = chars.slice(0, remaining).join("");
-    remaining -= Math.min(remaining, chars.length);
-    if (slice.length > 0) {
-      out.push({ text: slice, color: token.color });
-    }
-  }
-  return out;
 }
 
 function serializeText(el: MediaElement, state: SvgState): string {
@@ -325,41 +293,218 @@ function serializeImage(el: MediaElement, state: SvgState): string {
   const src = typeof el.props.src === "string" ? el.props.src : "";
   const radius = paint.radius !== undefined && paint.radius > 0 ? paint.radius : undefined;
   const clip = paint.clip || radius !== undefined;
-  const image = `<image href="${escapeAttr(src)}" xlink:href="${escapeAttr(src)}" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" preserveAspectRatio="${imageAspect(el.props.fit)}"/>`;
+  const image = `<image href="${escapeAttr(src)}" xlink:href="${escapeAttr(src)}" x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}" preserveAspectRatio="${imageAspect(el.props.fit)}"${el.props.pixelArt === true ? ' image-rendering="pixelated"' : ""}/>`;
   const attrs = presentation(el, paint, state, clip);
   if (attrs.length === 0) return image;
   return wrap("g", attrs, image);
 }
 
+function svgTextDecoration(underline?: boolean, strikethrough?: boolean): string | undefined {
+  if (underline && strikethrough) return "underline line-through";
+  if (underline) return "underline";
+  if (strikethrough) return "line-through";
+  return undefined;
+}
+
+function serializeCodeOverlayRect(rect: CodeRectOverlay, originX: number, originY: number): string {
+  const rx = originX + rect.x;
+  const ry = originY + rect.y;
+  const rw = Math.max(0, rect.width);
+  const rh = Math.max(0, rect.height);
+  const attrs = [
+    `x="${fmt(rx)}"`,
+    `y="${fmt(ry)}"`,
+    `width="${fmt(rw)}"`,
+    `height="${fmt(rh)}"`,
+  ];
+  if (rect.radius !== undefined && rect.radius > 0) {
+    attrs.push(`rx="${fmt(rect.radius)}"`, `ry="${fmt(rect.radius)}"`);
+  }
+  attrs.push(`fill="${escapeAttr(rect.fill ?? "none")}"`);
+  if (rect.stroke) {
+    attrs.push(`stroke="${escapeAttr(rect.stroke)}"`, `stroke-width="${fmt(rect.strokeWidth ?? 1)}"`);
+  }
+  if (rect.opacity !== undefined && Math.abs(rect.opacity - 1) > 1e-4) {
+    attrs.push(`opacity="${fmt(rect.opacity)}"`);
+  }
+  let out = `<rect ${attrs.join(" ")}/>`;
+  if (rect.borderLeft && rect.borderLeft.width > 0) {
+    const opAttr = rect.opacity !== undefined && Math.abs(rect.opacity - 1) > 1e-4 ? ` opacity="${fmt(rect.opacity)}"` : "";
+    out += `<rect x="${fmt(rx)}" y="${fmt(ry)}" width="${fmt(rect.borderLeft.width)}" height="${fmt(rh)}" fill="${escapeAttr(rect.borderLeft.color)}"${opAttr}/>`;
+  }
+  return out;
+}
+
+function serializeCodeOverlayPaths(
+  paths: readonly CodePathOverlay[],
+  originX: number,
+  originY: number,
+): string {
+  if (paths.length === 0) return "";
+  const inner = paths
+    .map((p) => {
+      const attrs = [
+        `d="${escapeAttr(p.d)}"`,
+        `fill="${escapeAttr(p.fill ?? "none")}"`,
+      ];
+      if (p.stroke) attrs.push(`stroke="${escapeAttr(p.stroke)}"`);
+      if (p.strokeWidth !== undefined) attrs.push(`stroke-width="${fmt(p.strokeWidth)}"`);
+      if (p.opacity !== undefined && Math.abs(p.opacity - 1) > 1e-4) {
+        attrs.push(`opacity="${fmt(p.opacity)}"`);
+      }
+      return `<path ${attrs.join(" ")}/>`;
+    })
+    .join("");
+  if (originX === 0 && originY === 0) return inner;
+  return `<g transform="translate(${fmt(originX)} ${fmt(originY)})">${inner}</g>`;
+}
+
+function serializeCodeRunTspan(run: CodeRun, foreground: string): string {
+  const attrs: string[] = [];
+  if (run.color && run.color !== foreground) attrs.push(`fill="${escapeAttr(run.color)}"`);
+  if (run.bold) attrs.push('font-weight="700"');
+  if (run.italic) attrs.push('font-style="italic"');
+  const deco = svgTextDecoration(run.underline, run.strikethrough);
+  if (deco) attrs.push(`text-decoration="${deco}"`);
+  if (run.opacity !== undefined && Math.abs(run.opacity - 1) > 1e-4) {
+    attrs.push(`fill-opacity="${fmt(run.opacity)}"`);
+  }
+  const attrStr = attrs.length > 0 ? ` ${attrs.join(" ")}` : "";
+  return `<tspan${attrStr}>${escapeText(run.text)}</tspan>`;
+}
+
 function serializeCode(el: MediaElement, state: SvgState): string {
   const paint = resolvePaint(el);
   const box = boxOf(el);
-  const source = typeof el.props.code === "string" ? el.props.code : childText(el);
-  const theme = (typeof el.props.theme === "string" ? el.props.theme : "dark-plus") as ThemeName;
-  const colored = tokenize(source, theme);
-  const reveal = clampReveal(el.props.reveal);
-  const tokens = reveal !== undefined && reveal < 1
-    ? sliceTokensByReveal(colored.tokens, Array.from(source).length, reveal)
-    : colored.tokens;
-  const pad = resolvePad(el.props.pad);
-  const size = CODE_FONT_SIZE;
-  const advance = CODE_LINE_HEIGHT * size;
-  const metrics = verticalMetrics(state, CODE_FONT_FAMILY, size, 400, undefined);
-  const baseline = baselineOffset(advance, metrics.ascent, metrics.descent);
-  const x = box.x + pad.left;
-  const y = box.y + pad.top;
-  const lines = tokenLines(tokens);
-  if (el.props.lineNumbers === true) {
-    const width = String(lines.length).length;
-    for (let i = 0; i < lines.length; i++) {
-      const gutter = `${String(i + 1).padStart(width, " ")} `;
-      lines[i]!.unshift({ text: gutter, color: colored.foreground });
+  if (!isStructuredCodeProps(el.props)) {
+    const inner = paintShapes(box, paint, state);
+    return wrap("g", presentation(el, paint, state, true), inner);
+  }
+  const props = el.props as StructuredCodeProps & Record<string, unknown>;
+  const pad = resolvePad(props.pad);
+  const fontSize = finite(props.fontSize) ?? 14;
+  const lineHeight = finite(props.lineHeight) ?? 1.45;
+  const fontWeight = Math.round(finite(props.fontWeight) ?? 400);
+  const cellWidth = finite(props.cellWidth) ?? fontSize * 0.6;
+  const lineBox = fontSize * lineHeight;
+  const metrics = verticalMetrics(state, props.fontFamily, fontSize, fontWeight, undefined);
+  const baseline = baselineOffset(lineBox, metrics.ascent, metrics.descent);
+
+  const cam = props.camera;
+  const camX = cam && finite(cam.x) !== undefined ? cam.x : 0;
+  const camY = cam && finite(cam.y) !== undefined ? cam.y : 0;
+  const camZoom = cam && finite(cam.zoom) !== undefined ? cam.zoom : 1;
+  const hasCamera = cam !== undefined && (camX !== 0 || camY !== 0 || camZoom !== 1);
+  const originX = (hasCamera ? 0 : box.x) + pad.left;
+  const originY = (hasCamera ? 0 : box.y) + pad.top;
+
+  const sceneParts: string[] = [];
+  const allRects = props.rects ?? [];
+  for (const r of allRects) {
+    if (r.layer !== "over") sceneParts.push(serializeCodeOverlayRect(r, originX, originY));
+  }
+  const allPaths = props.paths ?? [];
+  const underPaths = allPaths.filter((p) => p.layer !== "over");
+  if (underPaths.length > 0) {
+    sceneParts.push(serializeCodeOverlayPaths(underPaths, originX, originY));
+  }
+
+  if (props.gutter) {
+    for (const cell of props.gutter.cells) {
+      if (!cell.text) continue;
+      const fill = cell.color ?? props.gutter.color;
+      const op = cell.opacity ?? props.gutter.opacity;
+      const opAttr = op !== undefined && Math.abs(op - 1) > 1e-4 ? ` opacity="${fmt(op)}"` : "";
+      sceneParts.push(
+        `<text x="${fmt(originX)}" y="${fmt(originY + cell.y + baseline)}" font-family="${escapeAttr(props.fontFamily)}" font-size="${fmt(fontSize)}" font-weight="${fontWeight}" fill="${escapeAttr(fill)}"${opAttr} xml:space="preserve">${escapeText(cell.text)}</text>`,
+      );
     }
   }
-  const text = `<text y="${fmt(y)}" font-family="${escapeAttr(CODE_FONT_FAMILY)}" font-size="${fmt(size)}" font-weight="400" fill="${escapeAttr(colored.foreground)}" xml:space="preserve">${tspanLines(lines, x, baseline, advance, colored.foreground)}</text>`;
-  const bg = fillRect(box, colored.background, paint.radius);
-  const inner = `${bg}${text}${paint.border ? strokeRect(box, paint.border, paint.radius) : ""}`;
-  return wrap("g", presentation(el, paint, state, paint.clip), inner);
+
+  if (props.tokens && props.tokens.length > 0) {
+    for (const tok of props.tokens) {
+      if (tok.background) {
+        const bgW = Array.from(tok.text).length * cellWidth;
+        sceneParts.push(
+          `<rect x="${fmt(originX + tok.x)}" y="${fmt(originY + tok.y)}" width="${fmt(bgW)}" height="${fmt(lineBox)}" fill="${escapeAttr(tok.background)}"/>`,
+        );
+      }
+      if (!tok.text) continue;
+      const tx = tok.tx ?? 0;
+      const ty = tok.ty ?? 0;
+      const scale = tok.scale ?? 1;
+      const hasTransform = tx !== 0 || ty !== 0 || Math.abs(scale - 1) > 1e-4;
+      const attrs = [
+        `x="${hasTransform ? "0" : fmt(originX + tok.x)}"`,
+        `y="${hasTransform ? fmt(baseline) : fmt(originY + tok.y + baseline)}"`,
+        `font-family="${escapeAttr(props.fontFamily)}"`,
+        `font-size="${fmt(fontSize)}"`,
+        `font-weight="${tok.bold ? 700 : fontWeight}"`,
+        `fill="${escapeAttr(tok.color ?? props.foreground)}"`,
+      ];
+      if (tok.italic) attrs.push('font-style="italic"');
+      const deco = svgTextDecoration(tok.underline, tok.strikethrough);
+      if (deco) attrs.push(`text-decoration="${deco}"`);
+      if (tok.opacity !== undefined && Math.abs(tok.opacity - 1) > 1e-4) {
+        attrs.push(`opacity="${fmt(tok.opacity)}"`);
+      }
+      attrs.push('xml:space="preserve"');
+      const textEl = `<text ${attrs.join(" ")}>${escapeText(tok.text)}</text>`;
+      if (hasTransform) {
+        const scalePart = Math.abs(scale - 1) > 1e-4 ? ` scale(${fmt(scale)})` : "";
+        sceneParts.push(
+          `<g transform="translate(${fmt(originX + tok.x + tx)} ${fmt(originY + tok.y + ty)})${scalePart}">${textEl}</g>`,
+        );
+      } else {
+        sceneParts.push(textEl);
+      }
+    }
+  } else if (props.lines && props.lines.length > 0) {
+    const lineX = originX + (props.gutter?.width ?? 0);
+    for (const line of props.lines) {
+      let colOffset = 0;
+      for (const run of line.runs) {
+        const chars = Array.from(run.text).length;
+        if (run.background && chars > 0) {
+          sceneParts.push(
+            `<rect x="${fmt(lineX + colOffset * cellWidth)}" y="${fmt(originY + line.y)}" width="${fmt(chars * cellWidth)}" height="${fmt(lineBox)}" fill="${escapeAttr(run.background)}"/>`,
+          );
+        }
+        colOffset += chars;
+      }
+      const nonEmptyRuns = line.runs.filter((r) => r.text.length > 0);
+      if (nonEmptyRuns.length === 0) continue;
+      const attrs = [
+        `x="${fmt(lineX)}"`,
+        `y="${fmt(originY + line.y + baseline)}"`,
+        `font-family="${escapeAttr(props.fontFamily)}"`,
+        `font-size="${fmt(fontSize)}"`,
+        `font-weight="${fontWeight}"`,
+        `fill="${escapeAttr(props.foreground)}"`,
+      ];
+      if (line.opacity !== undefined && Math.abs(line.opacity - 1) > 1e-4) {
+        attrs.push(`opacity="${fmt(line.opacity)}"`);
+      }
+      attrs.push('xml:space="preserve"');
+      const tspans = nonEmptyRuns.map((run) => serializeCodeRunTspan(run, props.foreground)).join("");
+      sceneParts.push(`<text ${attrs.join(" ")}>${tspans}</text>`);
+    }
+  }
+
+  for (const r of allRects) {
+    if (r.layer === "over") sceneParts.push(serializeCodeOverlayRect(r, originX, originY));
+  }
+  const overPaths = allPaths.filter((p) => p.layer === "over");
+  if (overPaths.length > 0) {
+    sceneParts.push(serializeCodeOverlayPaths(overPaths, originX, originY));
+  }
+
+  const content = hasCamera
+    ? `<g transform="translate(${fmt(box.x + camX)} ${fmt(box.y + camY)}) scale(${fmt(camZoom)})">${sceneParts.join("")}</g>`
+    : sceneParts.join("");
+  const bg = fillRect(box, props.background, paint.radius);
+  const border = paint.border ? strokeRect(box, paint.border, paint.radius) : "";
+  return wrap("g", presentation(el, paint, state, true), `${bg}${content}${border}`);
 }
 
 function serializeVector(el: MediaElement, state: SvgState): string {

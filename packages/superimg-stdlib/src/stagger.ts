@@ -8,20 +8,27 @@
  * 30–80ms gaps with a hard 500ms total cascade cap.
  */
 
-import { clamp01 } from "./easing";
-import { tween } from "./tween";
-import type { EasingName, EasingFn } from "./easing";
+import * as easings from "./easing";
+import { clamp01, EASING_NAMES, type EasingFn, type EasingName } from "./easing";
 import { msToFraction } from "./timing.js";
+
+const EASING_NAME_SET = new Set<string>(EASING_NAMES);
+
+export type StaggerFrom = "start" | "end" | "center" | "edges" | number;
 
 export interface StaggerOptions {
   /** Delay between item starts as fraction of total (0-1). Mutually exclusive with duration. */
   each?: number;
   /** Each item's animation window as fraction of total (0-1). Mutually exclusive with each. */
   duration?: number;
-  /** Direction: which items start first. Default: "start" */
-  from?: "start" | "end" | "center" | "edges";
+  /** Direction or focal index: which items start first. Default: "start" */
+  from?: StaggerFrom;
   /** Per-item easing. Default: easeOutCubic */
   easing?: EasingName | EasingFn;
+  /** Easing applied across item start delays (e.g. "easeOutQuad" makes early gaps wider). Default: linear */
+  delayEase?: EasingName | EasingFn;
+  /** Cap staggered wave ranks; items at rank >= maxStaggered share rank (maxStaggered - 1)'s delay. */
+  maxStaggered?: number;
 }
 
 export interface StaggerItem<T> {
@@ -48,6 +55,8 @@ export interface StaggerMsOptions {
   windowSeconds: number;
   from?: StaggerOptions["from"];
   easing?: StaggerOptions["easing"];
+  delayEase?: StaggerOptions["delayEase"];
+  maxStaggered?: StaggerOptions["maxStaggered"];
 }
 
 export interface StaggerPlan {
@@ -58,28 +67,30 @@ export interface StaggerPlan {
 }
 
 /**
- * Compute fraction options that honor eachMs + capMs.
- * Shrinks each when (n-1)*eachMs would exceed capMs.
+ * Compute fraction options that honor eachMs + capMs (and optional maxStaggered / from).
+ * Shrinks each when steps * eachMs would exceed capMs.
  */
 export function staggerPlan(
   count: number,
-  opts: Pick<StaggerMsOptions, "eachMs" | "capMs" | "windowSeconds">,
+  opts: Pick<StaggerMsOptions, "eachMs" | "capMs" | "windowSeconds" | "maxStaggered" | "from">,
 ): StaggerPlan {
   const eachMs0 = opts.eachMs ?? 50;
   const capMs = opts.capMs ?? 500;
   const n = Math.max(1, count);
-  const totalGap = Math.min(capMs, eachMs0 * Math.max(0, n - 1));
-  const eachMs = n <= 1 ? 0 : totalGap / (n - 1);
+  const { maxRank } = computeRanks(n, opts.from ?? "start", opts.maxStaggered);
+  const steps = Math.max(0, maxRank);
+  const totalGap = Math.min(capMs, eachMs0 * steps);
+  const eachMs = steps <= 0 ? 0 : totalGap / steps;
   const each = msToFraction(eachMs, opts.windowSeconds);
   const totalGapSec = totalGap / 1000;
   const durSec = Math.max(0.05, opts.windowSeconds - totalGapSec);
   const duration = Math.min(1, durSec / Math.max(1e-9, opts.windowSeconds));
   // When window is very short, each may push past 1 — clamp via duration path
-  if (each * (n - 1) >= 0.95) {
-    const cappedEach = n <= 1 ? 0 : 0.5 / (n - 1);
+  if (steps > 0 && each * steps >= 0.95) {
+    const cappedEach = 0.5 / steps;
     return {
       each: cappedEach,
-      duration: Math.max(0.05, 1 - cappedEach * (n - 1)),
+      duration: Math.max(0.05, 1 - cappedEach * steps),
       eachMs,
       totalMs: totalGap,
     };
@@ -120,39 +131,46 @@ function staggerImpl<T>(
     const p = applyEasing(clamp01(progress), easing);
     if (isArray) {
       return [{
-        item: countOrItems[0]!,
+        item: countOrItems[0] as T,
         progress: p,
         index: 0,
         active: p > 0 && p < 1,
         done: p >= 1,
-        startMs: 0,
-        eachMs: meta?.eachMs,
-        totalStaggerMs: meta?.totalMs,
+        ...(meta !== undefined
+          ? { startMs: 0, eachMs: meta.eachMs, totalStaggerMs: meta.totalMs }
+          : {}),
       }];
     }
     return [p];
   }
 
-  let each: number;
+  const { delays, maxRank } = computeDelays(
+    count,
+    options?.from ?? "start",
+    options?.delayEase,
+    options?.maxStaggered,
+  );
+
+  let totalDelaySpan: number;
   let dur: number;
   if (options?.each != null) {
-    each = options.each;
-    dur = Math.max(0.05, 1 - each * (count - 1));
+    totalDelaySpan = options.each * maxRank;
+    dur = Math.max(0.05, 1 - totalDelaySpan);
   } else if (options?.duration != null) {
     dur = options.duration;
-    each = (1 - dur) / (count - 1);
+    totalDelaySpan = 1 - dur;
+  } else if (maxRank <= 0) {
+    totalDelaySpan = 0;
+    dur = 1;
   } else {
-    each = 1 / (count + 1);
-    dur = 1 - each * (count - 1);
+    const each = 1 / (maxRank + 2);
+    totalDelaySpan = each * maxRank;
+    dur = 1 - totalDelaySpan;
   }
 
-  const delays = computeDelays(count, options?.from ?? "start");
-
   const results: number[] = [];
-  const starts: number[] = [];
   for (let i = 0; i < count; i++) {
-    const start = (delays[i] ?? 0) * each * (count - 1);
-    starts.push(start);
+    const start = (delays[i] ?? 0) * totalDelaySpan;
     const end = start + dur;
     let itemProgress: number;
     if (start === end) {
@@ -165,16 +183,18 @@ function staggerImpl<T>(
 
   if (isArray) {
     return results.map((p, i) => ({
-      item: (countOrItems as T[])[i]!,
+      item: countOrItems[i] as T,
       progress: p,
       index: i,
       active: p > 0 && p < 1,
       done: p >= 1,
-      startMs: meta
-        ? (starts[i] ?? 0) * (meta.totalMs / Math.max(1e-9, each * (count - 1) || 1)) * (meta.eachMs > 0 ? 1 : 0)
-        : undefined,
-      eachMs: meta?.eachMs,
-      totalStaggerMs: meta?.totalMs,
+      ...(meta !== undefined
+        ? {
+            startMs: (delays[i] ?? 0) * meta.totalMs,
+            eachMs: meta.eachMs,
+            totalStaggerMs: meta.totalMs,
+          }
+        : {}),
     }));
   }
 
@@ -188,25 +208,18 @@ function staggerMsImpl<T>(
   opts: StaggerMsOptions,
 ): StaggerItem<T>[] {
   const plan = staggerPlan(items.length, opts);
-  const staggered = staggerImpl(
+  return staggerImpl(
     items,
     progress,
     {
       each: plan.each,
-      from: opts.from,
       easing: opts.easing ?? "easeOutCubic",
+      ...(opts.from !== undefined ? { from: opts.from } : {}),
+      ...(opts.delayEase !== undefined ? { delayEase: opts.delayEase } : {}),
+      ...(opts.maxStaggered !== undefined ? { maxStaggered: opts.maxStaggered } : {}),
     },
     { eachMs: plan.eachMs, totalMs: plan.totalMs },
   ) as StaggerItem<T>[];
-
-  const delays = computeDelays(items.length, opts.from ?? "start");
-  for (let i = 0; i < staggered.length; i++) {
-    const entry = staggered[i]!;
-    entry.startMs = (delays[i] ?? 0) * plan.totalMs;
-    entry.eachMs = plan.eachMs;
-    entry.totalStaggerMs = plan.totalMs;
-  }
-  return staggered;
 }
 
 export interface StaggerFn {
@@ -215,6 +228,10 @@ export interface StaggerFn {
   lead: typeof staggerLead;
   plan: typeof staggerPlan;
   ms: {
+    <T>(items: T[], progress: number, opts: StaggerMsOptions): StaggerItem<T>[];
+    (count: number, progress: number, opts: StaggerMsOptions): number[];
+  };
+  wave: {
     <T>(items: T[], progress: number, opts: StaggerMsOptions): StaggerItem<T>[];
     (count: number, progress: number, opts: StaggerMsOptions): number[];
   };
@@ -230,45 +247,98 @@ function staggerBase<T>(
 
 export const stagger = staggerBase as StaggerFn;
 
+function resolveEasingFn(easing: EasingName | EasingFn): EasingFn {
+  if (typeof easing === "function") return easing;
+  if (EASING_NAME_SET.has(easing)) {
+    const fn = (easings as unknown as Record<string, unknown>)[easing];
+    if (typeof fn === "function") return fn as EasingFn;
+  }
+  throw new Error(`Unknown easing "${easing}". Valid names: ${EASING_NAMES.join(", ")}`);
+}
+
 function applyEasing(t: number, easing: EasingName | EasingFn | undefined): number {
   if (!easing || t === 0 || t === 1) return t;
-  return tween(0, 1, t, easing);
+  return resolveEasingFn(easing)(clamp01(t));
+}
+
+function computeRanks(
+  count: number,
+  from: StaggerFrom,
+  maxStaggered?: number,
+): { ranks: number[]; maxRank: number } {
+  if (count <= 1) return { ranks: count === 1 ? [0] : [], maxRank: 0 };
+
+  const last = count - 1;
+  const rawRanks: number[] = [];
+
+  if (typeof from === "number") {
+    const origin = Number.isFinite(from) ? Math.max(0, Math.min(last, from)) : 0;
+    let minDist = Infinity;
+    for (let i = 0; i < count; i++) {
+      const d = Math.abs(i - origin);
+      rawRanks.push(d);
+      if (d < minDist) minDist = d;
+    }
+    for (let i = 0; i < count; i++) {
+      rawRanks[i] = (rawRanks[i] ?? 0) - minDist;
+    }
+  } else {
+    switch (from) {
+      case "start":
+        for (let i = 0; i < count; i++) rawRanks.push(i);
+        break;
+      case "end":
+        for (let i = 0; i < count; i++) rawRanks.push(last - i);
+        break;
+      case "center": {
+        const mid = last / 2;
+        const minDist = count % 2 === 0 ? 0.5 : 0;
+        for (let i = 0; i < count; i++) {
+          rawRanks.push(Math.abs(i - mid) - minDist);
+        }
+        break;
+      }
+      case "edges": {
+        const mid = last / 2;
+        for (let i = 0; i < count; i++) {
+          rawRanks.push(mid - Math.abs(i - mid));
+        }
+        break;
+      }
+    }
+  }
+
+  const capRank =
+    maxStaggered !== undefined && Number.isFinite(maxStaggered)
+      ? Math.max(0, Math.floor(maxStaggered) - 1)
+      : Infinity;
+
+  let maxRank = 0;
+  const ranks = rawRanks.map((r) => {
+    const capped = Math.min(r, capRank);
+    if (capped > maxRank) maxRank = capped;
+    return capped;
+  });
+
+  return { ranks, maxRank };
 }
 
 /**
  * Compute normalized delay multipliers (0-1) for each index.
  * 0 = starts first, 1 = starts last.
  */
-function computeDelays(count: number, from: "start" | "end" | "center" | "edges"): number[] {
-  const last = count - 1;
-  const delays: number[] = [];
-
-  switch (from) {
-    case "start":
-      for (let i = 0; i < count; i++) delays.push(i / last);
-      break;
-    case "end":
-      for (let i = 0; i < count; i++) delays.push((last - i) / last);
-      break;
-    case "center": {
-      const mid = last / 2;
-      const maxDist = mid;
-      for (let i = 0; i < count; i++) {
-        delays.push(maxDist === 0 ? 0 : Math.abs(i - mid) / maxDist);
-      }
-      break;
-    }
-    case "edges": {
-      const mid = last / 2;
-      const maxDist = mid;
-      for (let i = 0; i < count; i++) {
-        delays.push(maxDist === 0 ? 0 : 1 - Math.abs(i - mid) / maxDist);
-      }
-      break;
-    }
+function computeDelays(
+  count: number,
+  from: StaggerFrom,
+  delayEase?: EasingName | EasingFn,
+  maxStaggered?: number,
+): { delays: number[]; maxRank: number } {
+  const { ranks, maxRank } = computeRanks(count, from, maxStaggered);
+  if (maxRank <= 0) {
+    return { delays: ranks.map(() => 0), maxRank: 0 };
   }
-
-  return delays;
+  const delays = ranks.map((r) => applyEasing(r / maxRank, delayEase));
+  return { delays, maxRank };
 }
 
 export interface StaggerLeadOptions extends StaggerOptions {
@@ -310,11 +380,28 @@ function staggerMsOverload(
   const plan = staggerPlan(countOrItems, opts);
   return staggerImpl(countOrItems, progress, {
     each: plan.each,
-    from: opts.from,
     easing: opts.easing ?? "easeOutCubic",
+    ...(opts.from !== undefined ? { from: opts.from } : {}),
+    ...(opts.delayEase !== undefined ? { delayEase: opts.delayEase } : {}),
+    ...(opts.maxStaggered !== undefined ? { maxStaggered: opts.maxStaggered } : {}),
   }) as number[];
+}
+
+function staggerWaveOverload(
+  countOrItems: number | unknown[],
+  progress: number,
+  opts: StaggerMsOptions,
+): number[] | StaggerItem<unknown>[] {
+  return staggerMsOverload(countOrItems, progress, {
+    ...opts,
+    eachMs: opts.eachMs ?? 55,
+    capMs: opts.capMs ?? 450,
+    delayEase: opts.delayEase ?? "easeOutQuad",
+    maxStaggered: opts.maxStaggered ?? 6,
+  });
 }
 
 stagger.lead = staggerLead;
 stagger.plan = staggerPlan;
 stagger.ms = staggerMsOverload as StaggerFn["ms"];
+stagger.wave = staggerWaveOverload as StaggerFn["wave"];

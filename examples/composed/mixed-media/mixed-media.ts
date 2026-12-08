@@ -1,4 +1,4 @@
-import { sequence } from "@foxworth/superimg";
+import { sequence } from "@foxworth/superimg/compose";
 import landscapeStill from "./parts/landscape-still.media.js";
 import portraitStill from "./parts/portrait-still.media.js";
 import squareVideo from "./parts/square-video.media.js";

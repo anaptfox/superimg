@@ -1,4 +1,4 @@
-import type { SceneNodeSnapshot, SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneNodeSnapshot, SceneSnapshot } from "@foxworth/superimg/interactive";
 
 export interface SceneBranch {
   readonly node: SceneNodeSnapshot;

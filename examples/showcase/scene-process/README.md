@@ -19,7 +19,7 @@ inputs from its clock. Static and interactive wrappers use their data directly.
 
 ```sh
 just cli check examples/showcase/scene-process/scene-process.media.ts
-just cli inspect examples/showcase/scene-process/scene-process.media.ts --at 2.4s --png
+just cli inspect still examples/showcase/scene-process/scene-process.media.ts --at 2.4s
 just cli export examples/showcase/scene-process/scene-process.media.ts --for 640x360.mp4
 just cli export examples/showcase/scene-process/scene-process-poster.media.ts --for 640x360.png
 just cli export examples/showcase/scene-process/scene-process-vector.media.ts --for 640x360.svg

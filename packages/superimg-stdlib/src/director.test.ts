@@ -610,4 +610,29 @@ describe("director — beats()", () => {
     if (beat.crossing) throw new Error("expected settled");
     expect(beat.name).toBe("insights");
   });
+
+  it("resolves cue/phase names ending in s, ms, or % without treating them as time literals", () => {
+    const d = createDirector(
+      {
+        timeline: {
+          progress: 0.5,
+          seconds: 5,
+          durationSeconds: 10,
+          frame: 150,
+          totalFrames: 300,
+          fps: 30,
+        },
+      },
+      {
+        acts: { intro: [0, 4], status: [4, 10] },
+        cues: { axis: [2, 6], items: [4, 8] },
+      },
+    );
+    expect(d.span("axis", "linear")).toBeCloseTo(0.75, 5);
+    expect(d.span("axis", "easeOutCubic")).toBeGreaterThan(0.75);
+    expect(d.span("items", "linear")).toBeCloseTo(0.25, 5);
+    expect(d.span("status", "linear")).toBeCloseTo(1 / 6, 5);
+    expect(d.span("0s", "10s", "linear")).toBeCloseTo(0.5, 5);
+    expect(d.span("2000ms", "6000ms", "linear")).toBeCloseTo(0.75, 5);
+  });
 });

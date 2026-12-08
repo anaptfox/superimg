@@ -1,4 +1,4 @@
-import { time } from "@foxworth/superimg";
+import { time } from "@foxworth/superimg/compose";
 import { Player } from "@foxworth/superimg/player";
 import { lesson, lessonFps, lessonSize, type LessonPath } from "../../../composed/path-lesson/path-lesson.js";
 

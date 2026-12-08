@@ -1,7 +1,7 @@
 /** @vitest-environment happy-dom */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { define, video } from "@superimg/types";
+import { define, defineInputs, input, video } from "@superimg/types";
 import { Frame, Text } from "@superimg/stdlib/tree";
 import { createDomPlayer } from "./dom-player.js";
 import { Player } from "./player.js";
@@ -400,6 +400,135 @@ describe("createDomPlayer", () => {
     expect(player.volume).toBe(0.25);
     player.play();
     player.pause();
+    player.dispose();
+  });
+
+  it("detects prefers-reduced-motion, updates live while mounted, and forwards reducedMotion to render context", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    let matches = true;
+    const listeners = new Set<(event: MediaQueryListEvent) => void>();
+    const originalMatchMedia = window.matchMedia;
+    window.matchMedia = vi.fn().mockImplementation((query: string) => ({
+      matches: query === "(prefers-reduced-motion: reduce)" ? matches : false,
+      media: query,
+      onchange: null,
+      addEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.add(cb);
+      },
+      removeEventListener: (_type: string, cb: (event: MediaQueryListEvent) => void) => {
+        listeners.delete(cb);
+      },
+      addListener: () => {},
+      removeListener: () => {},
+      dispatchEvent: () => true,
+    })) as unknown as typeof window.matchMedia;
+
+    try {
+      const rmMedia = define({
+        config: { width: 320, height: 180, fps: 10, duration: 1 },
+        render: (ctx) =>
+          Frame({ width: "fill", height: "fill" }, Text({}, `rm:${String(ctx.reducedMotion)}`)),
+      });
+
+      const autoPlayer = createDomPlayer({ container: host });
+      let latestHtml = "";
+      autoPlayer.on("rendered", (payload) => {
+        latestHtml = payload.html;
+      });
+      await autoPlayer.load(rmMedia);
+      expect(latestHtml).toContain("rm:true");
+
+      matches = false;
+      for (const listener of listeners) {
+        listener({ matches: false } as MediaQueryListEvent);
+      }
+      await vi.waitFor(() => {
+        expect(latestHtml).toContain("rm:false");
+      });
+
+      autoPlayer.dispose();
+      expect(listeners.size).toBe(0);
+
+      matches = true;
+      const forcedOff = createDomPlayer({ container: host, reducedMotion: false });
+      let forcedOffHtml = "";
+      forcedOff.on("rendered", (payload) => {
+        forcedOffHtml = payload.html;
+      });
+      await forcedOff.load(rmMedia);
+      expect(forcedOffHtml).toContain("rm:false");
+      forcedOff.dispose();
+    } finally {
+      window.matchMedia = originalMatchMedia;
+    }
+  });
+
+  it("supports typed inputs, live setInput/fireTrigger, and pointer onEntityClick/bindEntityTrigger", async () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+    const rigInputs = defineInputs({
+      mood: input.enum(["calm", "excited"], "calm"),
+      puff: input.trigger({ label: "Puff" }),
+    });
+    const media = define({
+      config: { width: 200, height: 100, fps: 10, duration: 1 },
+      inputs: rigInputs,
+      render: (ctx) =>
+        Frame(
+          { width: 200, height: 100 },
+          Text(
+            { entity: "character", x: 0, y: 0, width: 200, height: 100 },
+            `mood:${String(ctx.data.mood)}|puff:${String(ctx.data.puff ?? 0)}`,
+          ),
+        ),
+    });
+
+    const player = createDomPlayer({ container: host });
+    let latestHtml = "";
+    player.on("rendered", (payload) => {
+      latestHtml = payload.html;
+    });
+    const loaded = await player.load(media);
+    expect(loaded.status).toBe("success");
+    expect(player.getInputSchema()?.mood?.kind).toBe("enum");
+    expect(latestHtml).toContain("mood:calm|puff:0");
+
+    await player.setInput("mood", "excited");
+    expect(latestHtml).toContain("mood:excited|puff:0");
+
+    const count = await player.fireTrigger("puff");
+    expect(count).toBe(1);
+    expect(latestHtml).toContain("mood:excited|puff:1");
+
+    const boxRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
+    host.getBoundingClientRect = boxRect;
+    const stageEl = host.querySelector<HTMLElement>("[data-superimg-dom-stage]");
+    if (stageEl) {
+      stageEl.getBoundingClientRect = boxRect;
+      const iframe = stageEl.querySelector("iframe") as HTMLIFrameElement | null;
+      const doc = iframe?.contentDocument;
+      const rootEl = doc?.getElementById("scale-wrapper") ?? doc?.getElementById("root") ?? doc?.body ?? stageEl;
+      rootEl.getBoundingClientRect = boxRect;
+      const entityEl = rootEl.querySelector<HTMLElement>('[data-si-entity="character"]');
+      if (entityEl) entityEl.getBoundingClientRect = boxRect;
+    }
+
+    const clicked: string[] = [];
+    const offClick = player.onEntityClick("character", (match) => {
+      clicked.push(match.entity ?? "");
+    });
+    const offTrigger = player.bindEntityTrigger("character", "puff");
+
+    host.dispatchEvent(new MouseEvent("click", { clientX: 100, clientY: 50, bubbles: true }));
+    await vi.waitFor(() => {
+      expect(latestHtml).toContain("mood:excited|puff:2");
+    });
+    expect(clicked).toEqual(["character"]);
+
+    offClick();
+    offTrigger();
     player.dispose();
   });
 });

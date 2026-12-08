@@ -3,11 +3,12 @@
 
 import { existsSync, statSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { loadProjectConfig } from "@foxworth/superimg-node/config";
 import { diffTakes, formatTakeDiff } from "@superimg/core/takes";
 import { findProjectRoot } from "../utils/find-project-root.js";
 import { commandResult } from "../utils/command-result.js";
-import { listMediaTakeFiles } from "../takes/capture.js";
 import {
+  listMediaTakeFiles,
   findTakeInSearch,
   hashFileSync,
   isProjectFile,
@@ -25,7 +26,7 @@ import {
   type TakeFile,
   type TakeHit,
   type TakeRecord,
-} from "../takes/store.js";
+} from "@foxworth/superimg-node/takes";
 
 type TakeOptions = {
   json?: boolean;
@@ -67,35 +68,40 @@ function mediaQuery(media: string | undefined): { root: string; mediaDir?: strin
   return { root: mediaDir, mediaDir, mediaFile: takeRelativePath(mediaDir, absolute) };
 }
 
-function listed(query: { root: string; mediaDir?: string; mediaFile?: string }): TakeHit[] {
+function listed(query: { root: string; mediaDir?: string; mediaFile?: string }, stateDir: string): TakeHit[] {
   if (query.mediaDir) {
-    return listTakes(query.mediaDir)
+    return listTakes(query.mediaDir, stateDir)
       .filter((record) => query.mediaFile === undefined || record.mediaFile === query.mediaFile)
       .map((record) => ({ mediaDir: query.mediaDir!, record }));
   }
-  return searchTakes(query.root);
+  return searchTakes(query.root, stateDir);
 }
 
-function located(id: string, media: string | undefined): TakeHit {
+async function stateDirectory(root: string): Promise<string> {
+  return (await loadProjectConfig(projectRootOr(root))).config.stateDir ?? ".superimg";
+}
+
+async function located(id: string, media: string | undefined): Promise<TakeHit & { stateDir: string }> {
   const query = mediaQuery(media);
-  if (!query.mediaDir) return findTakeInSearch(query.root, id);
+  const stateDir = await stateDirectory(query.root);
+  if (!query.mediaDir) return { ...findTakeInSearch(query.root, id, undefined, stateDir), stateDir };
   const matches = matchTakes(
-    listTakes(query.mediaDir).filter((record) => query.mediaFile === undefined || record.mediaFile === query.mediaFile),
+    listTakes(query.mediaDir, stateDir).filter((record) => query.mediaFile === undefined || record.mediaFile === query.mediaFile),
     id,
   );
   if (matches.length === 0) fail("TAKE_NOT_FOUND", `No take matches ${id}`);
   if (matches.length > 1) fail("TAKE_AMBIGUOUS", `${id} matches more than one take: ${matches.map((record) => record.id).join(", ")}`);
-  return { mediaDir: query.mediaDir, record: matches[0]! };
+  return { mediaDir: query.mediaDir, record: matches[0]!, stateDir };
 }
 
-function publicTake(hit: TakeHit): TakeRecord & { directory: string } {
-  return { ...hit.record, directory: takeDirectory(hit.mediaDir, hit.record.id) };
+function publicTake(hit: TakeHit, stateDir: string): TakeRecord & { directory: string } {
+  return { ...hit.record, directory: takeDirectory(hit.mediaDir, hit.record.id, stateDir) };
 }
 
-function humanTake(hit: TakeHit): string {
+function humanTake(hit: TakeHit, stateDir: string): string {
   const record = hit.record;
   const duration = record.duration === undefined ? "" : `  ${record.duration}s`;
-  const poster = record.poster ? takeDirectory(hit.mediaDir, record.id) + "/" + record.poster : "-";
+  const poster = record.poster ? takeDirectory(hit.mediaDir, record.id, stateDir) + "/" + record.poster : "-";
   const lines = [
     `${record.id}${duration}  ${record.updatedAt}  ${poster}`,
     `  ${record.label ?? "unlabelled"}  ${record.mediaFile}`,
@@ -110,9 +116,11 @@ function humanTake(hit: TakeHit): string {
 }
 
 export async function takesListCommand(media: string | undefined, options: { json?: boolean } = {}): Promise<void> {
-  const hits = listed(mediaQuery(media));
-  const takes = hits.map(publicTake);
-  emit(options.json, { takes }, takes.length === 0 ? "No takes." : hits.map(humanTake).join("\n\n"));
+  const query = mediaQuery(media);
+  const stateDir = await stateDirectory(query.root);
+  const hits = listed(query, stateDir);
+  const takes = hits.map((hit) => publicTake(hit, stateDir));
+  emit(options.json, { takes }, takes.length === 0 ? "No takes." : hits.map((hit) => humanTake(hit, stateDir)).join("\n\n"));
 }
 
 export async function takesFeedbackCommand(id: string, options: TakeOptions & {
@@ -124,9 +132,10 @@ export async function takesFeedbackCommand(id: string, options: TakeOptions & {
 }): Promise<void> {
   const good = options.good && options.good.length > 0 ? options.good : undefined;
   const bad = options.bad && options.bad.length > 0 ? options.bad : undefined;
-  const hit = located(id, options.media);
+  const hit = await located(id, options.media);
   const record = recordFeedback({
     mediaDir: hit.mediaDir,
+    stateDir: hit.stateDir,
     id: hit.record.id,
     ...(good ? { good } : {}),
     ...(bad ? { bad } : {}),
@@ -134,14 +143,14 @@ export async function takesFeedbackCommand(id: string, options: TakeOptions & {
     ...(options.label !== undefined ? { label: options.label } : {}),
     ...(options.replace ? { replace: true } : {}),
   });
-  const next = publicTake({ mediaDir: hit.mediaDir, record });
-  emit(options.json, { take: next }, humanTake({ mediaDir: hit.mediaDir, record }));
+  const next = publicTake({ ...hit, record }, hit.stateDir);
+  emit(options.json, { take: next }, humanTake({ ...hit, record }, hit.stateDir));
 }
 
 export async function takesRestoreCommand(id: string, options: TakeOptions & {
   listFiles?: (templatePath: string) => Promise<readonly string[]>;
 } = {}): Promise<void> {
-  const hit = located(id, options.media);
+  const hit = await located(id, options.media);
   const mediaPath = resolve(hit.mediaDir, hit.record.mediaFile);
   assertNotScratch(mediaPath);
   if (!existsSync(mediaPath)) {
@@ -153,9 +162,10 @@ export async function takesRestoreCommand(id: string, options: TakeOptions & {
   const paths = options.listFiles
     ? await options.listFiles(mediaPath)
     : await currentTakeFiles(mediaPath, hit.mediaDir, hit.record.files);
-  const current = sourcesFromFiles(hit.mediaDir, [...new Set([resolve(mediaPath), ...paths.map((file) => resolve(hit.mediaDir, file))])]);
+  const current = sourcesFromFiles(hit.mediaDir, [...new Set([resolve(mediaPath), ...paths.map((file) => resolve(hit.mediaDir, file))])], hit.stateDir);
   const outcome = restoreTake({
     mediaDir: hit.mediaDir,
+    stateDir: hit.stateDir,
     id: hit.record.id,
     mediaFile: hit.record.mediaFile,
     current,
@@ -167,8 +177,8 @@ export async function takesRestoreCommand(id: string, options: TakeOptions & {
     ? `saved ${outcome.saved.id}\nrestored ${outcome.target.id}\nwrote ${outcome.wrote.length} file${outcome.wrote.length === 1 ? "" : "s"}${skippedText}`
     : `already ${outcome.target.id}`;
   emit(options.json, {
-    saved: outcome.saved ? publicTake({ mediaDir: hit.mediaDir, record: outcome.saved }) : null,
-    restored: publicTake({ mediaDir: hit.mediaDir, record: outcome.target }),
+    saved: outcome.saved ? publicTake({ ...hit, record: outcome.saved }, hit.stateDir) : null,
+    restored: publicTake({ ...hit, record: outcome.target }, hit.stateDir),
     wrote: outcome.wrote,
     omitted: outcome.omitted,
     skipped: outcome.skipped,
@@ -204,8 +214,8 @@ export async function takesShowCommand(
   file: string,
   options: TakeOptions & { write?: (chunk: Uint8Array | string) => void } = {},
 ): Promise<void> {
-  const hit = located(id, options.media);
-  const shown = readTakeFile(hit.mediaDir, hit.record.id, file);
+  const hit = await located(id, options.media);
+  const shown = readTakeFile(hit.mediaDir, hit.record.id, file, hit.stateDir);
   if (options.json) {
     const text = asText(shown.bytes);
     emit(true, {
@@ -222,20 +232,11 @@ export async function takesFromCommand(file: string, options: { json?: boolean }
   const absolute = resolve(file);
   if (!existsSync(absolute) || !statSync(absolute).isFile()) fail("TAKE_NOT_FOUND", `Rendition file does not exist: ${absolute}`);
   const sha256 = hashFileSync(absolute);
-  const hits = takesForRendition(projectRootOr(dirname(absolute)), sha256);
+  const root = projectRootOr(dirname(absolute));
+  const stateDir = await stateDirectory(root);
+  const hits = takesForRendition(root, sha256, stateDir);
   if (hits.length === 0) fail("TAKE_NOT_FOUND", `No take recorded rendition ${sha256}`);
-  emit(options.json, { takes: hits.map(publicTake) }, hits.map(humanTake).join("\n\n"));
-}
-
-function readTakeScriptMarkdown(hit: TakeHit): string | undefined {
-  const scriptEntry = hit.record.files.find((file) => file.path.toLowerCase().endsWith(".script.md"));
-  if (!scriptEntry) return undefined;
-  try {
-    const shown = readTakeFile(hit.mediaDir, hit.record.id, scriptEntry.path);
-    return asText(shown.bytes);
-  } catch {
-    return undefined;
-  }
+  emit(options.json, { takes: hits.map((hit) => publicTake(hit, stateDir)) }, hits.map((hit) => humanTake(hit, stateDir)).join("\n\n"));
 }
 
 export async function takesDiffCommand(
@@ -243,14 +244,9 @@ export async function takesDiffCommand(
   toId: string,
   options: TakeOptions = {},
 ): Promise<void> {
-  const fromHit = located(fromId, options.media);
-  const toHit = located(toId, options.media);
-  const fromScript = readTakeScriptMarkdown(fromHit);
-  const toScript = readTakeScriptMarkdown(toHit);
-  const diff = diffTakes(fromHit.record, toHit.record, {
-    ...(fromScript !== undefined ? { fromScript } : {}),
-    ...(toScript !== undefined ? { toScript } : {}),
-  });
+  const fromHit = await located(fromId, options.media);
+  const toHit = await located(toId, options.media);
+  const diff = diffTakes(fromHit.record, toHit.record);
   emit(options.json, { diff }, formatTakeDiff(diff));
 }
 

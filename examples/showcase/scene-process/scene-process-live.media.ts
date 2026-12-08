@@ -1,4 +1,4 @@
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { INITIAL_PROCESS, type ProcessData } from "./model";
 import { renderProcess } from "./scene";
 

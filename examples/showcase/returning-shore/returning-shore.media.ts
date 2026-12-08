@@ -1,5 +1,5 @@
 import { video } from '@foxworth/superimg';
-import { defineInteractive } from '@foxworth/superimg/interactive/define';
+import { defineInteractive } from '@foxworth/superimg/interactive';
 import { MATERIAL_FONTS } from '../_material/resources';
 import { INITIAL_SHORE, sampleShore, observeShore, type ShoreData } from './model';
 import { renderShore } from './render';

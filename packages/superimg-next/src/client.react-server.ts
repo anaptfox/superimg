@@ -25,6 +25,6 @@ export type {
   PlayerRef,
   PlayerInput,
   LoadResult,
-} from "@foxworth/superimg/react/player";
+} from "@foxworth/superimg/react";
 export type { SerializableMediaPayload, MediaPoster } from "@superimg/adapters";
 export type { MediaPlayerIslandProps } from "./components/MediaPlayerIsland.js";

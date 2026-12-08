@@ -60,6 +60,10 @@ All native runtimes share the byte-for-byte **DisplayList v1** JSON contract val
 | `opacity` | `number` | Yes | Finite, clamped in `[0.0, 1.0]` |
 | `blendMode` | `string` | No | `"normal" \| "multiply" \| "screen" \| "overlay"` |
 | `clips` | `DisplayClip[]` | No | Nested clip rectangles `[{ x, y, width, height, radius? }]` |
+| `entity` | `string` | No | Non-unique semantic entity identifier inherited from the authored tree |
+| `sourceRef` | `string` | No | Optional source reference (e.g. `"shots/open.md#L12"`) |
+| `origin` | `MediaOriginRef` | No | Structured authoring provenance (`{ file, line?, column?, path?, blockId? }`) for cross-OS `SpatialPin` & causal diffing |
+| `feather` | `number` | No | Soft edge feather / Gaussian blur radius (`>= 0`, SVG `<feGaussianBlur>`, Apple `CIGaussianBlur`, Android `BlurMaskFilter`) |
 
 ### `DisplayOp` Variant Fields
 
@@ -74,6 +78,9 @@ All native runtimes share the byte-for-byte **DisplayList v1** JSON contract val
 | `"path"` | `fill` | `DisplayPaint` | No | Path fill paint |
 | `"path"` | `fillRule` | `string` | No | `"nonzero" \| "evenodd"` (default `"nonzero"`) |
 | `"path"` | `stroke` | `DisplayStroke` | No | Path stroke |
+| `"path"` | `trimStart` | `number` | No | Normalized stroked path trim start in `[0..1]` |
+| `"path"` | `trimEnd` | `number` | No | Normalized stroked path trim end in `[0..1]` |
+| `"path"` | `trimOffset` | `number` | No | Normalized wrap-around phase offset for stroked path trim |
 | `"image"` | `asset` | `string` | Yes | Key in artifact `assetMap` / host sprite table |
 | `"image"` | `fit` | `string` | Yes | `"cover" \| "contain" \| "fill"` |
 | `"image"` | `pixelArt` | `boolean` | No | When `true`, sample with nearest-neighbor filtering |
@@ -153,9 +160,17 @@ interface SuperImgNativeBridge {
     },
   ): DisplayListFrame;
 
+  /** Compact `SIDL` v1 binary transport (string-table deduplicated IEEE-754 little-endian buffer). */
+  sampleArtifactBinary(id: string, request: NativeSampleRequest): Uint8Array;
+  sampleArtifactBinaryBase64(id: string, request: NativeSampleRequest): string;
+
   disposeArtifact(id: string): void;
 }
 ```
+
+### Compact Binary Wire Format (`SIDL` v1)
+
+For high-FPS native playback, `encodeDisplayListBinary()` / `decodeDisplayListBinary()` (`@foxworth/superimg/runtime`) and matching zero-dependency native decoders ([DisplayListBinary.swift](../packages/superimg-swift/Sources/SuperImg/DisplayListBinary.swift), [DisplayListBinary.kt](../packages/superimg-kotlin/src/commonMain/kotlin/dev/superimg/DisplayListBinary.kt)) encode `DisplayListFrame` with a 4-byte `"SIDL"` header, deduplicated UTF-8 string table, presence bitmasks, and IEEE-754 little-endian floats. `SuperImgArtifact.sample()` in Swift prefers `sampleArtifactBinaryBase64` automatically (falling back to JSON for older runtimes), and Kotlin `SuperImgArtifactSession.load(..., preferBinary = true)` enables the same fast path on QuickJS/Hermes.
 
 ### Platform Engine Bindings
 
@@ -173,7 +188,8 @@ interface SuperImgNativeBridge {
 |---|---|---|---|
 | `Frame`, `Stack`, `Spacer`, `Safe` | Full | Full (via DisplayList) | Full (via DisplayList) |
 | `Fill` (solid, linear, radial gradients) | Full | DisplayList v1 `DisplayPaint` | Full (`LinearGradient` / `RadialGradient`) |
-| `Vector` (`rect`, `circle`, `ellipse`, `path`, `fillRule`) | Full | DisplayList v1 + CoreGraphics | Full (`SvgPathParser` + `Path`) |
+| `Vector` (`rect`, `circle`, `ellipse`, `path`, `fillRule`, `trim*`, `feather`) | Full | CoreGraphics + `CIGaussianBlur` | `SvgPathParser` + `PathMeasure` + `BlurMaskFilter` |
+| Binary `DisplayList` transport (`SIDL` v1) | `encodeDisplayListBinary` / `decodeDisplayListBinary` | `DisplayListBinaryDecoder` (default in `SuperImgArtifact`) | `DisplayListBinaryDecoder` (`preferBinary = true`) |
 | `Image` (`cover`, `contain`, `fill`, `pixelArt`, `radius`) | Full | DisplayList v1 + `CALayer` | Full (`Bitmap` + `FilterQuality`) |
 | `Text` (pre-wrapped lines, weights, italic, letterSpacing) | Full | DisplayList v1 + CoreText | Full (`Typeface` + `Canvas.drawText`) |
 | Clips, 2D affine matrices, opacity, blend modes | Full | CoreGraphics / Core Animation | `Canvas.clipPath` / `Matrix` / `saveLayer` |

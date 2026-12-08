@@ -186,6 +186,32 @@ describe("--target native check and compile", { concurrent: false }, () => {
     });
   }, 30_000);
 
+  it("emits typed Swift Inputs bindings with --swift-out and Zero-JS timeline.sidl.json with --zero-js", async () => {
+    const outRoot = await mkdtemp(join(tmpdir(), "superimg-native-codegen-"));
+    roots.push(outRoot);
+    const outDir = join(outRoot, "interactive.superimg");
+    const swiftDir = join(outRoot, "GeneratedSwift");
+    const interactiveFixture = join(REPO_ROOT, "tests/native-e2e/fixtures/04-interactive-state-machine.media.ts");
+
+    const compileReport = await runCompile(interactiveFixture, {
+      target: "native",
+      output: outDir,
+      swiftOut: swiftDir,
+      zeroJs: true,
+      json: true,
+    });
+    expect(compileReport.ok).toBe(true);
+    expect(compileReport.swiftBindingPath).toBeDefined();
+    expect(existsSync(compileReport.swiftBindingPath!)).toBe(true);
+    const swiftSrc = await readFile(compileReport.swiftBindingPath!, "utf8");
+    expect(swiftSrc).toContain("public struct M04InteractiveStateMachineInputs");
+    expect(swiftSrc).toContain("public var label: String");
+    expect(swiftSrc).toContain("public enum Theme: String");
+    expect(swiftSrc).toContain("public enum Trigger: String");
+    expect(compileReport.zeroJsTimelinePath).toBeDefined();
+    expect(existsSync(compileReport.zeroJsTimelinePath!)).toBe(true);
+  }, 30_000);
+
   it("rejects unknown --target values", async () => {
     await expect(
       runCheck(HELLO_WORLD_PATH, { target: "ios" as "web" }),

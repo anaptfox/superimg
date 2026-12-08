@@ -39,6 +39,11 @@ jobs:
             turbo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}-
             turbo-${{ runner.os }}-${{ runner.arch }}-
 
+      - name: Fetch vendored private dependencies
+        env:
+          GH_TOKEN: ${{ secrets.VENDOR_REPO_TOKEN || github.token }}
+        run: node scripts/vendor-sync.mjs --no-install
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
@@ -68,3 +73,38 @@ jobs:
         run: |
           pnpm exec turbo run build --filter=!docs --force --summarize
           pnpm exec turbo run build --filter=!docs --summarize
+
+  native-apple:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: pnpm/action-setup@v6.1.1
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+          cache: pnpm
+
+      - name: Fetch vendored private dependencies
+        env:
+          GH_TOKEN: ${{ secrets.VENDOR_REPO_TOKEN || github.token }}
+        run: node scripts/vendor-sync.mjs --no-install
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Chromium for Web <-> Apple pixel parity
+        run: pnpm exec playwright install chromium
+
+      - name: Build render stack
+        run: pnpm run build:render
+
+      - name: Run Apple Swift test suite (CoreGraphics, Metal 120Hz, Interactive, Zero-JS, Audio MP4)
+        working-directory: packages/superimg-swift
+        run: swift test
+
+      - name: Run Web (Chromium) <-> Apple (CG + Metal + Zero-JS + Swift codegen) parity E2E
+        run: node scripts/run-apple-parity-e2e.mjs

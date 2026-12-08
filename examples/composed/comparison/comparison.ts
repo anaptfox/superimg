@@ -1,4 +1,4 @@
-import { together } from "@foxworth/superimg";
+import { together } from "@foxworth/superimg/compose";
 import alternative from "./parts/alternative.media.js";
 import baseline from "./parts/left.media.js";
 import detail from "./parts/detail.media.js";

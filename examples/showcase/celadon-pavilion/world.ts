@@ -101,7 +101,7 @@ function createWorld({ canvas, width, height, dpr }: { canvas: HTMLCanvasElement
     renderer.setPixelRatio(dpr); renderer.setSize(width, height, false);
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.95;
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap;
     const scene = new THREE.Scene();
     scene.background = new THREE.Color(0xe7d6a6);
     const pmrem = new THREE.PMREMGenerator(renderer);

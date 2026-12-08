@@ -77,6 +77,66 @@ const x = std.spring(0, 500, timeline.progress, {
 });
 ```
 
+## Frame-by-Frame Animation
+
+Use zero-based scene frames for holds and exposure sheets:
+
+```ts
+const heldFrame = std.onN(timeline.frame, 2); // 0, 0, 2, 2, …
+const blink = std.exposure([["open", 4], ["closed", 2], ["open", 2]], { loop: true });
+const { key, index, frameInDrawing } = blink.at(timeline.frame);
+const { total, rows } = blink.toDopeSheet();
+```
+
+`std.onN.seconds(seconds, n, fps)` returns the held frame timestamp in seconds.
+`std.exposure("AAAABBCC")` groups runs of the same character. Tuples preserve
+each authored hold. `index` counts exposures and `frameInDrawing` counts frames
+since the current hold started. The sheet reports the total frame count,
+`drawings` (the number of exposures), and distinct `keys` in first-use order.
+It clamps before and after the sheet by default, or wraps in both directions
+with `loop: true`. Each dope-sheet row has a drawing key and cells with
+`index`, `startFrame`, and `frames`, so a renderer can paint a bar per cell.
+
+### Seeded Noise and Line Boil
+
+`std.noise(x, y?, z?, { seed })` gives smooth value noise in **−1 to 1**.
+Omitted axes and seeds default to zero. `std.noise.fbm` layers the same kind of
+noise at multiple frequencies and normalizes the result into the same range.
+Its defaults are four octaves, gain 0.5, and lacunarity 2.
+
+```ts
+const grain = std.noise.fbm(x / 32, y / 32, { seed: 7, octaves: 3 });
+const displace = std.boil({ every: 2, size: 1.5, seed: 7 });
+const [dx, dy] = displace(timeline.frame, x, y);
+```
+
+`boil` samples a spatial field at the given drawing coordinates. The field
+holds for `every` frames before changing seed. Each offset is bounded by
+`±size` in coordinate units, with a 32-unit spacing between noise lattice points.
+
+### Physical Spring Sampling
+
+`std.spring.exact(config)(seconds)` samples the continuous oscillator in seconds.
+`std.spring.stepped(config, { dt, method: "semi-implicit-euler" })(frame)`
+updates velocity and then position once per step. Frame zero returns the
+initial position. Each call replays the steps from frame zero, so it supports
+seeking and its cost grows with the requested frame. Use a sufficiently small
+`dt` for the stiffness and damping to keep the integration stable.
+
+```ts
+const config = { k: 156.25, c: 12.5, m: 1, from: 0, to: 1, v0: 0 };
+const exact = std.spring.exact(config);
+const stepped = std.spring.stepped(config, { dt: 1 / 24, method: "semi-implicit-euler" });
+const zeta = std.spring.dampingRatio(config); // 0.5
+const fraction = std.spring.overshoot(zeta); // 0.1630335…
+```
+
+From rest, the exact solution peaks near 0.290 seconds at **16.30%**
+overshoot, given by `exp(-πζ / √(1−ζ²))`. One semi-implicit Euler step per
+frame at 24 fps gives a sampled peak of **10.65%** at frame 6 (0.25 seconds)
+for these parameters. `spring.overshoot` returns zero for critical or
+overdamping when starting from rest.
+
 ## Multi-Keyframe Interpolation
 
 `std.interpolate()` takes numeric progress, paired input/output ranges, and an optional easing name or function.

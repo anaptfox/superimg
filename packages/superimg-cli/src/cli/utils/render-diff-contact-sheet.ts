@@ -2,11 +2,10 @@
 
 import {
   existsSync,
-  mkdirSync,
   statSync,
-  writeFileSync,
 } from "node:fs";
-import { basename, dirname, join, resolve } from "node:path";
+import { basename, join, resolve } from "node:path";
+import type { OverlayOptions } from "sharp";
 import {
   readMediaArtifact,
   templateFromArtifact,
@@ -15,7 +14,7 @@ import type { MediaIR } from "@superimg/types";
 import { createPreparedStdlibForTemplate, googleFontSpecs } from "@superimg/core";
 import { buildCompositeHtml } from "@superimg/core/edge";
 import { renderTemplateFrame } from "@superimg/core/testing";
-import { PlaywrightEngine } from "@superimg/node/internal";
+import { PlaywrightEngine, encodeCompactPng, writeFileAtomic } from "@superimg/node/internal";
 import type {
   BackgroundValue,
   Rasterizer,
@@ -316,39 +315,50 @@ export async function renderDiffContactSheet(
       padding * 2 + columns * thumbWidth + (columns - 1) * gap;
     const sheetHeight =
       padding * 2 + rows * (thumbHeight + labelHeight) + (rows - 1) * gap;
-    const inputs: Array<{ input: Buffer; left: number; top: number }> = [];
-
-    for (let index = 0; index < images.length; index++) {
-      const col = index % columns;
-      const row = Math.floor(index / columns);
-      const left = padding + col * (thumbWidth + gap);
-      const top = padding + row * (thumbHeight + labelHeight + gap);
-      const thumbnail = await sharp(images[index]!)
-        .resize(thumbWidth, thumbHeight, {
-          fit: "contain",
-          background: "#111318",
-        })
-        .png()
-        .toBuffer();
-      inputs.push({ input: thumbnail, left, top });
-      const seconds = frames[index]! / side.fps;
-      const label = `frame ${frames[index]}  ·  ${seconds.toFixed(2)}s`;
-      inputs.push({
-        input: Buffer.from(
-          `<svg width="${thumbWidth}" height="${labelHeight}" xmlns="http://www.w3.org/2000/svg"><text x="0" y="23" fill="#d7dce5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">${escapeXml(label)}</text></svg>`,
-        ),
-        left,
-        top: top + thumbHeight,
-      });
-    }
+    const tileLayers = await Promise.all(
+      images.map(async (image, index): Promise<OverlayOptions[]> => {
+        const col = index % columns;
+        const row = Math.floor(index / columns);
+        const left = padding + col * (thumbWidth + gap);
+        const top = padding + row * (thumbHeight + labelHeight + gap);
+        const resized = await sharp(image)
+          .resize(thumbWidth, thumbHeight, {
+            fit: "contain",
+            background: "#111318",
+          })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        const seconds = frames[index]! / side.fps;
+        const label = `frame ${frames[index]}  ·  ${seconds.toFixed(2)}s`;
+        return [
+          {
+            input: resized.data,
+            raw: {
+              width: resized.info.width,
+              height: resized.info.height,
+              channels: resized.info.channels,
+            },
+            left,
+            top,
+          },
+          {
+            input: Buffer.from(
+              `<svg width="${thumbWidth}" height="${labelHeight}" xmlns="http://www.w3.org/2000/svg"><text x="0" y="23" fill="#d7dce5" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="15">${escapeXml(label)}</text></svg>`,
+            ),
+            left,
+            top: top + thumbHeight,
+          },
+        ];
+      }),
+    );
 
     const outputPath = resolve(
       process.cwd(),
       "output",
       `${safeName(options.media.identity.sourceId || basename(options.targetPath))}-diff-${options.media.hashes.intentHash.slice(0, 10)}.png`,
     );
-    mkdirSync(dirname(outputPath), { recursive: true });
-    const sheet = await sharp({
+    const { data, info } = await sharp({
       create: {
         width: sheetWidth,
         height: sheetHeight,
@@ -356,10 +366,12 @@ export async function renderDiffContactSheet(
         background: "#090b10",
       },
     })
-      .composite(inputs)
-      .png()
-      .toBuffer();
-    writeFileSync(outputPath, sheet);
+      .composite(tileLayers.flat())
+      .ensureAlpha()
+      .raw()
+      .toBuffer({ resolveWithObject: true });
+    const sheet = await encodeCompactPng(data, info.width, info.height);
+    await writeFileAtomic(outputPath, sheet);
     return outputPath;
   } finally {
     await engine.dispose();

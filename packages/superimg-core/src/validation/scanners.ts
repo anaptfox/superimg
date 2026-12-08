@@ -46,6 +46,50 @@ function invalidNumericMarkup(html: string): string | undefined {
   return undefined;
 }
 
+const CODE_VOID_TAGS = new Set([
+  "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
+  "param", "source", "track", "wbr",
+]);
+
+/**
+ * Strip text nodes inside `data-si-primitive="Code"` subtrees while keeping all
+ * element tags and attributes intact so style/attribute checks still apply.
+ */
+function stripCodeTextContent(html: string): string {
+  if (!html.includes("data-si-primitive")) return html;
+  const tagRe = /<\/?[a-zA-Z][^<>]*(?:(?:"[^"]*"|'[^']*')[^<>]*)*>/g;
+  let out = "";
+  let cursor = 0;
+  let codeDepth = 0;
+  for (const match of html.matchAll(tagRe)) {
+    const index = match.index ?? 0;
+    if (codeDepth === 0 && index > cursor) {
+      out += html.slice(cursor, index);
+    }
+    const tag = match[0];
+    out += tag;
+    cursor = index + tag.length;
+
+    if (tag.startsWith("</")) {
+      if (codeDepth > 0) codeDepth -= 1;
+      continue;
+    }
+    const nameMatch = /^<([a-zA-Z0-9:-]+)/.exec(tag);
+    const tagName = nameMatch?.[1]?.toLowerCase() ?? "";
+    const selfClosing = tag.endsWith("/>") || CODE_VOID_TAGS.has(tagName);
+    if (selfClosing) continue;
+    if (codeDepth > 0) {
+      codeDepth += 1;
+    } else if (/\bdata-si-primitive\s*=\s*(?:"Code"|'Code'|Code(?=\s|>|$))/i.test(tag)) {
+      codeDepth = 1;
+    }
+  }
+  if (codeDepth === 0 && cursor < html.length) {
+    out += html.slice(cursor);
+  }
+  return out;
+}
+
 /**
  * Scan rendered HTML for NaN / undefined / null issues.
  */
@@ -72,6 +116,8 @@ export function scanHtmlIssues(
     });
   }
 
+  const textScanHtml = stripCodeTextContent(html);
+
   if (/style="[^"]*undefined[^"]*"/i.test(html)) {
     issues.push({
       severity: "error",
@@ -81,24 +127,33 @@ export function scanHtmlIssues(
       context: extractProblemContext(html, "undefined"),
       suggestion: "Check that all data properties exist and have values",
     });
-  } else if (html.includes("undefined")) {
+  } else if (textScanHtml.includes("undefined")) {
     issues.push({
       severity: "warning",
       code: "UNDEFINED_IN_OUTPUT",
       message: 'Render output contains "undefined"',
       ...loc,
-      context: extractProblemContext(html, "undefined"),
+      context: extractProblemContext(textScanHtml, "undefined"),
       suggestion: "Check that all interpolated values are defined",
     });
   }
 
-  if (/style="[^"]*null[^"]*"/i.test(html) || html.includes(">null<")) {
+  if (/style="[^"]*null[^"]*"/i.test(html)) {
     issues.push({
       severity: "warning",
       code: "NULL_IN_OUTPUT",
       message: 'Render output contains "null"',
       ...loc,
       context: extractProblemContext(html, "null"),
+      suggestion: "Check that all data properties have non-null values",
+    });
+  } else if (textScanHtml.includes(">null<")) {
+    issues.push({
+      severity: "warning",
+      code: "NULL_IN_OUTPUT",
+      message: 'Render output contains "null"',
+      ...loc,
+      context: extractProblemContext(textScanHtml, "null"),
       suggestion: "Check that all data properties have non-null values",
     });
   }
@@ -229,15 +284,6 @@ export function scanSourceFootguns(
           "Use resolve() + layoutTimeline({...}) (and optional stack weights) when list length is data-driven",
       });
     }
-  }
-
-  if (/Html\s*\(\s*\{[^]{0,2000}?<svg[\s>/]/i.test(source)) {
-    issues.push({
-      severity: "warning",
-      code: "RAW_SVG_IN_HTML",
-      message: "Html() contains raw <svg> markup. Prefer Vector(...) so the drawing is a typed layer.",
-      suggestion: "Move the drawing into Vector(...) with vector.path or vector.group. Keep Html() for non-SVG markup.",
-    });
   }
 
   if (medium === "svg" || /medium\s*:\s*['"]svg['"]/.test(source)) {

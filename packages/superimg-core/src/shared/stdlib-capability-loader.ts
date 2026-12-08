@@ -1,4 +1,4 @@
-import type { StaticStdlib } from "./stdlib.js";
+import { setDirectorFactory, setMediaPack, setTrackFactory, setVideoSync, type StaticStdlib } from "./stdlib.js";
 import type { StdlibCapability } from "./stdlib-capability-types.js";
 
 /** Install one optional pack into a specific session-local stdlib instance. */
@@ -30,25 +30,15 @@ export async function applyStdlibCapability(
     Object.assign(target.viz, await import("@superimg/stdlib/viz"));
   } else if (capability === "subtitle") {
     target.subtitle = await import("@superimg/stdlib/subtitle");
-  } else if (capability === "backgrounds") {
-    target.backgrounds = await import("@superimg/stdlib/backgrounds");
-  } else if (capability === "montage") {
-    target.montage = (await import("@superimg/stdlib/montage")).montage;
   } else if (capability === "path") {
     const module = await import("@superimg/stdlib/path");
     target.path = Object.assign(module.path.bind(undefined), {
       parse: module.createMotionPath,
     }) as StaticStdlib["path"];
-  } else if (capability === "reveal") {
-    target.reveal = (await import("@superimg/stdlib/reveal")).revealFx;
   } else if (capability === "responsive") {
     const module = await import("@superimg/stdlib/responsive");
     target.responsive = module;
     target.createResponsive = module.createResponsive;
-  } else if (capability === "carousel") {
-    target.carousel = (await import("@superimg/stdlib/carousel")).carousel;
-  } else if (capability === "stack") {
-    target.stack = (await import("@superimg/stdlib/stack")).stack;
   } else if (capability === "spring") {
     target.spring = (await import("@superimg/stdlib/spring")).spring;
   } else if (capability === "stagger") {
@@ -69,10 +59,31 @@ export async function applyStdlibCapability(
     target.loop = module.loop;
     target.pingpong = module.pingpong;
     target.wiggle = module.wiggle;
+  } else if (capability === "exposure") {
+    const module = await import("@superimg/stdlib/exposure");
+    target.onN = module.onN;
+    target.exposure = module.exposure;
+  } else if (capability === "noise") {
+    const module = await import("@superimg/stdlib/noise");
+    target.noise = module.noise;
+    target.boil = module.boil;
   } else if (capability === "ready") {
     target.ready = (await import("@superimg/stdlib/ready")).ready;
   } else if (capability === "layout-timeline") {
     target.layoutTimeline = (await import("@superimg/stdlib/layout-timeline")).layoutTimeline;
+  } else if (capability === "media") {
+    const module = await import("@superimg/stdlib/media");
+    setMediaPack(target, { video: module.video, youtube: module.youtube });
+  } else if (capability === "video") {
+    const module = await import("@superimg/stdlib/video");
+    setVideoSync(target, module.sync);
+  } else if (capability === "director") {
+    const module = await import("@superimg/stdlib/director");
+    setDirectorFactory(target, module.createDirector);
+    target.mergeMotion = module.mergeMotion;
+  } else if (capability === "track") {
+    const module = await import("@superimg/stdlib/track");
+    setTrackFactory(target, module.createTrack);
   } else if (capability === "interpolate") {
     target.interpolate = (await import("@superimg/stdlib/interpolate-number")).interpolate;
   } else if (capability === "code") {

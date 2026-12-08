@@ -21,13 +21,8 @@ const CAPABILITY_PATTERNS: ReadonlyArray<readonly [StdlibCapability, RegExp]> = 
     /\bstd\.viz\.(?!(?:katex|equation|equationSteps|equationMatch|katexCss|lottie|mermaid|three)\b)/,
   ],
   ["subtitle", /\bstd\.subtitle\b/],
-  ["backgrounds", /\bstd\.backgrounds\b/],
-  ["montage", /\bstd\.montage\b/],
   ["path", /\bstd\.path\b/],
-  ["reveal", /\bstd\.reveal\b/],
   ["responsive", /\bstd\.(?:responsive|createResponsive)\b/],
-  ["carousel", /\bstd\.carousel\b/],
-  ["stack", /\bstd\.stack\b/],
   ["spring", /\bstd\.spring\b/],
   ["stagger", /\bstd\.stagger\b/],
   ["timing", /\bstd\.timing\b/],
@@ -35,8 +30,14 @@ const CAPABILITY_PATTERNS: ReadonlyArray<readonly [StdlibCapability, RegExp]> = 
   ["motion", /\bstd\.motion\b/],
   ["safe-area", /\bstd\.(?:safeArea|safeBox)\b/],
   ["oscillate", /\bstd\.(?:oscillate|loop|pingpong|wiggle)\b/],
+  ["exposure", /\bstd\.(?:onN|exposure)\b/],
+  ["noise", /\bstd\.(?:noise|boil)\b/],
   ["ready", /\bstd\.ready\b/],
   ["layout-timeline", /\bstd\.layoutTimeline\b/],
+  ["media", /\bstd\.media\b/],
+  ["video", /\bstd\.video\b/],
+  ["director", /\bdirector\s*\(|\bstd\.mergeMotion\b/],
+  ["track", /\btrack\s*\(/],
   ["interpolate", /\bstd\.interpolate\b/],
   ["code", /\bstd\.code\b/],
   ["rough", /\bstd\.svg\.rough\b/],
@@ -59,12 +60,13 @@ function expandStdlibNamespaceAliases(source: string): string {
     | "viz"
     | "svg"
     | "subtitle"
-    | "backgrounds"
     | "path"
     | "responsive"
     | "timing"
     | "phases"
     | "motion"
+    | "media"
+    | "video"
     | "code";
   const rootAliases = new Set<string>();
   const rootDeclaration =
@@ -90,7 +92,7 @@ function expandStdlibNamespaceAliases(source: string): string {
 
   const aliases = new Map<string, Namespace>();
   const declaration =
-    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:[A-Za-z_$][\w$]*\.)?std\.(math|color|date|text|layout|viz|svg|subtitle|backgrounds|path|responsive|timing|phases|motion|code)\b/g;
+    /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:[A-Za-z_$][\w$]*\.)?std\.(math|color|date|text|layout|viz|svg|subtitle|path|responsive|timing|phases|motion|media|video|code)\b/g;
 
   for (const match of normalized.matchAll(declaration)) {
     aliases.set(match[1]!, match[2]! as Namespace);
@@ -205,19 +207,55 @@ export interface StdlibCapabilitySource {
 export function detectStdlibCapabilities(template: StdlibCapabilitySource): StdlibCapability[] {
   const seen = new Set<StdlibCapability>();
   const visited = new Set<object>();
-  let source: object | undefined = template;
-  // Lowered interactive media wraps the authored callback, and the controller
-  // wraps it again. Follow retained authorship only in this fallback path;
-  // declared manifests remain authoritative in capabilitiesForTemplate.
-  while (source !== undefined && !visited.has(source)) {
-    visited.add(source);
-    const render = (source as { render?: unknown }).render;
-    if (typeof render === "function") {
-      for (const capability of detectStdlibCapabilitiesFromSource(render.toString())) seen.add(capability);
+  const queue: object[] = [template];
+  const visitedPrograms = new Set<object>();
+  const enqueueComposition = (program: unknown): void => {
+    if (typeof program !== "object" || program === null || visitedPrograms.has(program)) return;
+    const node = program as {
+      parts?: readonly { content?: unknown }[];
+      paths?: Readonly<Record<string, unknown>>;
+      render?: unknown;
+    };
+    if (Array.isArray(node.parts)) {
+      visitedPrograms.add(program);
+      for (const part of node.parts) {
+        if (part && typeof part.content === "object" && part.content !== null) {
+          enqueueComposition(part.content);
+        }
+      }
+      return;
     }
-    for (const capability of readStamped(source) ?? []) seen.add(capability);
-    const original: unknown = Reflect.get(source, Symbol.for("superimg.stdlib-capability-source"));
-    source = typeof original === "object" && original !== null ? original : undefined;
+    if (node.paths && typeof node.paths === "object") {
+      visitedPrograms.add(program);
+      for (const branch of Object.values(node.paths)) {
+        if (typeof branch === "object" && branch !== null) {
+          enqueueComposition(branch);
+        }
+      }
+      return;
+    }
+    queue.push(program);
+  };
+
+  // Lowered interactive media wraps the authored callback, and the controller
+  // wraps it again. Follow retained authorship and retained composition leaves
+  // in this fallback path; declared manifests remain authoritative in capabilitiesForTemplate.
+  while (queue.length > 0) {
+    let source: object | undefined = queue.shift();
+    while (source !== undefined && !visited.has(source)) {
+      visited.add(source);
+      const render = (source as { render?: unknown }).render;
+      if (typeof render === "function") {
+        for (const capability of detectStdlibCapabilitiesFromSource(render.toString())) seen.add(capability);
+      }
+      for (const capability of readStamped(source) ?? []) seen.add(capability);
+      const composition = (source as { composition?: { program?: unknown } }).composition;
+      if (composition?.program) {
+        enqueueComposition(composition.program);
+      }
+      const original: unknown = Reflect.get(source, Symbol.for("superimg.stdlib-capability-source"));
+      source = typeof original === "object" && original !== null ? original : undefined;
+    }
   }
   return STDLIB_CAPABILITIES.filter((name) => seen.has(name));
 }

@@ -3,7 +3,7 @@
 // The music bed and chapter voiceovers live on the timed composition, positioned
 // with `atScene` so the bed ducks under each chapter. Chapters share one film
 // stock via `./reel.ts`.
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import { SCRIPTS, voiceClip } from "./reel.js";
 import hook from "./hook.media.js";
 import zoetrope from "./zoetrope.media.js";

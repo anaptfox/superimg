@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { computeMediaRoute } from "./project.js";
 import { snapshotDataToMediaJson } from "./snapshot.js";
 
 it("clones immutable nested snapshot data and rejects nonportable input", () => {
@@ -16,7 +17,7 @@ it("rejects cyclic reused snapshot data before hashing it", async () => {
   const data: Record<string, unknown> = {};
   data.self = data;
   const snapshot = { schemaVersion: 0, kind: "media-collection-snapshot", source: "card.media.ts", sourceId: "card", providerHash: "x", snapshotDigest: "x", entries: [{ id: "card", data, dataDigest: "x" }] };
-  const source = { templatePath: "/project/card.media.ts", relativePath: "card.media.ts", sourceId: "card" };
+  const source = { route: computeMediaRoute("card.media.ts"), templatePath: "/project/card.media.ts", relativePath: "card.media.ts", sourceId: "card" };
   expect(() => assertSnapshotCurrent(snapshot as never, {} as never, source, "/project")).toThrow("portable JSON");
 });
 

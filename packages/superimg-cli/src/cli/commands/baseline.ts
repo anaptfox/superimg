@@ -39,7 +39,7 @@ export async function baselineSaveCommand(
     if (evalResult.mode !== "ir" || !evalResult.ir) {
       throw new Error(
         `Cannot baseline runtime-fallback template (${evalResult.fallbackReason ?? "no IR"}). ` +
-          `Use inspect --diff for mode:"animation" templates.`,
+          `Use inspect report --diff for mode:"animation" templates.`,
       );
     }
 

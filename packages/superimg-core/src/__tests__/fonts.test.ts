@@ -128,14 +128,20 @@ describe("font declarations", () => {
     expect(face?.data.byteLength).toBeGreaterThan(1000);
   });
 
-  it("resolves bundled Inter while fetch throws", async () => {
+  it("resolves bundled Inter and JetBrains Mono while fetch throws", async () => {
     const fetcher = vi.fn(async () => {
       throw new Error("offline");
     });
     const resolved = await resolveRuntimeFonts([], { fetch: fetcher });
     expect(resolved.errors).toEqual([]);
-    expect(resolved.faces.map((face) => face.weight).sort()).toEqual([400, 500, 700]);
-    expect(resolved.faces.every((face) => face.family === "Inter")).toBe(true);
+    const interFaces = resolved.faces.filter((face) => face.family === "Inter");
+    const monoFaces = resolved.faces.filter((face) => face.family === "JetBrains Mono");
+    expect(interFaces.map((face) => face.weight).sort()).toEqual([400, 500, 700]);
+    expect(monoFaces.map((face) => `${face.weight}:${face.style}`).sort()).toEqual([
+      "400:italic",
+      "400:normal",
+      "700:normal",
+    ]);
     expect(fetcher).not.toHaveBeenCalled();
     const direct = await loadBundledInter({ fetch: fetcher });
     expect(direct).toHaveLength(3);

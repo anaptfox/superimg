@@ -13,19 +13,10 @@ export {
   ogImage,
   collection,
   googleFont,
-  compose,
-  sequence,
-  choose,
-  together,
-  time,
-  rebaseCompositionSources,
-  replaceOccurrence,
-  diffCompositionSchedules,
   source,
   layoutTimeline,
-  arrange,
-  ArrangeError,
   preparedNarrationAudio,
+  planNarration,
   h,
   Frame,
   Stack,
@@ -33,10 +24,11 @@ export {
   Safe,
   Vector,
   vector,
-  Code,
+  vsvg,
   Spacer,
   Fill,
   Image,
+  Raster,
   Video,
   Plate,
   Html,
@@ -45,6 +37,7 @@ export {
   SvgArtwork,
   NativeSurface,
   svgPart,
+  svgFragment,
 } from "./template-runtime.js";
 
 export {
@@ -53,8 +46,29 @@ export {
   TemplateRuntimeError,
   IOError,
   isMediaElement,
+  listCollectionEntries,
+  MEDIA_INPUTS_KIND,
+  input,
+  defineInputs,
+  isMediaInputsDefinition,
+  normalizeInputSchema,
+  resolveInputDefaults,
+  resolveInputValues,
+  validateInputValues,
+  defineLayout,
+  isFolderLayout,
+  isFolderLayoutEntry,
 } from "@superimg/types";
-export { visual, Instance, Scene, resolveSceneTree, collectSceneSnapshots } from "./template-runtime.js";
-export { subjectSet } from "./template-runtime.js";
+export type {
+  FolderLayout,
+  FolderLayoutSpec,
+  FolderLayoutEntry,
+  FolderLayoutContext,
+  FolderLayoutRouteContext,
+  ProjectSafeArea,
+  ProjectAudioTargets,
+} from "@superimg/types";
+export { inkFor, measureVectorBounds } from "@superimg/stdlib/tree";
+export { getSafeBox, getSafeArea } from "@superimg/stdlib/safe-area";
 export type { SubjectDesign, SubjectEntity, SubjectSample, SubjectSet, SubjectBinding, SubjectValue } from "./template-runtime.js";
 export type { VisualDefinition, VisualFrame, VisualPart, InstanceProps, SpatialSceneProps, SceneProjection, SpatialSceneSnapshot, SceneBounds, ScenePosition, SceneMatrix, MediaSemantic, SceneHitRegion } from "./template-runtime.js";

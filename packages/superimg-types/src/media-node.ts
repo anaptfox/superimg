@@ -23,9 +23,18 @@ export interface MediaMotionValue {
   readonly x?: number;
   readonly y?: number;
   readonly scale?: number;
+  readonly scaleX?: number;
+  readonly scaleY?: number;
   readonly rotate?: number;
+  readonly rotateX?: number;
+  readonly rotateY?: number;
+  readonly skewX?: number;
+  readonly skewY?: number;
+  readonly perspective?: number;
   readonly blur?: number;
   readonly opacity?: number;
+  readonly origin?: string;
+  readonly clipPath?: string;
   readonly phase?: "before" | "entering" | "steady" | "exiting" | "after";
 }
 
@@ -35,17 +44,35 @@ export type MediaStyleValue =
   | MediaMotionValue
   | readonly MediaStyleValue[];
 
+export type MediaBlendMode =
+  | "normal"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "darken"
+  | "lighten"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference"
+  | "exclusion";
+
 /** Props shared by semantic constructors. Deliberately closed to catch typos. */
 export interface MediaProps {
   semantic?: MediaSemantic;
   id?: string;
+  /** Non-unique logical entity identity (e.g. a character, diagram node, or component repeated across frames/layers). */
+  entity?: string;
+  /** Source provenance reference (e.g. `file:line` or domain block identifier) for hit-testing and source-jump. */
+  sourceRef?: string;
   key?: string | number;
   class?: string;
   className?: string;
   style?: MediaStyleValue;
   motion?: MediaMotionValue;
   opacity?: number;
-  blendMode?: "normal" | "multiply" | "screen" | "overlay";
+  blendMode?: MediaBlendMode;
 }
 
 /** Open attribute bag used only by the low-level `h()` escape hatch. */

@@ -41,8 +41,12 @@ export type { TreeNodeSemantics } from "@superimg/stdlib/tree/walk";
 export {
   checkNativePortability,
   lowerDisplayList,
+  encodeDisplayListBinary,
+  decodeDisplayListBinary,
   DISPLAY_LIST_KIND,
   DISPLAY_LIST_SCHEMA_VERSION,
+  DISPLAY_LIST_BINARY_MAGIC,
+  DISPLAY_LIST_BINARY_VERSION,
 } from "@superimg/stdlib/tree";
 export type {
   BrowserReason,
@@ -61,9 +65,60 @@ export type {
 export { createNativeRuntime, installNativeRuntime, decodeBase64 } from "./native/jsc-runtime.js";
 export * from "./rendering/runtime-info.js";
 export * from "./shared/stdlib-capabilities.js";
+export * from "./shared/stdlib-edge.js";
+export * from "./inspection/html-semantics.js";
+export * from "./inspection/loop-seam.js";
+export * from "./html/contact-sheet.js";
 export * from "./rendering/compiler.js";
 export * from "./rendering/resolve-template.js";
 export * from "./rendering/probe-phases.js";
+export {
+  generateInputBindings,
+  type InputBindingLanguage,
+  type GenerateInputBindingsOptions,
+} from "./runtime/input-codegen.js";
+export {
+  extractOutlineParts,
+  describeCapabilities,
+  SUPPORTED_BLEND_MODES,
+  SUPERIMG_CAPABILITIES_VERSION,
+  SUPERIMG_INSPECTION_VERSION,
+} from "./runtime/outline.js";
+export {
+  inspectMotion,
+  renderContactSheet,
+  checkCraft,
+  inspectTrajectories,
+  diffTrajectories,
+  verify,
+} from "./critique/craft-review.js";
+export type {
+  TemporalCraftCode,
+  AudioCraftCode,
+  AudioCraftMetrics,
+  CraftFindingCode,
+  CraftFinding,
+  EntityFrameSample,
+  EntityTrajectory,
+  TrajectoryInspectionOptions,
+  TrajectoryInspectionReport,
+  TrajectoryDiffChangeKind,
+  TrajectoryDiffChange,
+  TrajectoryDiffOptions,
+  TrajectoryDiffReport,
+  SampledFrameSnapshot,
+  CraftCriticContext,
+  CraftCritic,
+  InspectMotionOptions,
+  MotionInspectionReport,
+  RenderContactSheetOptions,
+  ContactSheetResult,
+  CheckCraftOptions,
+  TemporalCraftMetrics,
+  CraftReport,
+  VerifyOptions,
+  VerifyReport,
+} from "./critique/craft-review.js";
 export * from "./destinations/index.js";
 export * from "./export/index.js";
 // Bind Node ensureInit at package load (tsdown drops pure side-effect imports).

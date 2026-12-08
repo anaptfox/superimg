@@ -1,4 +1,4 @@
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { INITIAL_FORMS, observeForms, sampleForms, type FormsInput } from "./model";
 import { renderForms } from "./render";
 

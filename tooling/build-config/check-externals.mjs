@@ -170,20 +170,17 @@ if (profileName === "superimg") {
     "runtime.browser.js",
     "runtime/html.js",
     "player.js",
+    "interactive.js",
     "inspection.js",
     "inspection/boundary.js",
     "bundler-browser.js",
     "react/index.js",
-    "react/player.js",
     "react/compile.js",
-    "react/session.js",
   ];
 
   const DEFAULT_PREVIEW_ENTRIES = [
     "player.js",
     "inspection.js",
-    "react/index.js",
-    "react/player.js",
   ];
 
   const FORBIDDEN_IN_PREVIEW = [

@@ -14,6 +14,7 @@ import type {
 import type { EncodingOptions, OutputFormat } from "./encoding-types.js";
 import type { FontDeclaration } from "./fonts.js";
 import type { JsonObject, JsonValue } from "./json.js";
+import type { ReportFact } from "./types.js";
 import { SuperImgError } from "./results.js";
 
 /** Structural view of the value owned by `@foxworth/superimg/interactive`. */
@@ -101,6 +102,14 @@ export interface InitOptions {
    * runtime cannot read the package files.
    */
   readonly defaultFonts?: readonly FontDeclaration[] | false;
+  /**
+   * Native video/audio codec execution mode for Node runtimes:
+   * - `"auto"` (default): runs inline in Node, or delegates to an isolated Node
+   *   subprocess when running inside Electron (`process.versions.electron`).
+   * - `"inline"`: always load native codecs in-process.
+   * - `"subprocess"`: always isolate native codec execution in a child Node process.
+   */
+  readonly codecWorker?: "auto" | "inline" | "subprocess";
 }
 
 /** An initialized, immutable adapter set. Disposal is idempotent. */
@@ -150,6 +159,8 @@ export interface RuntimeTechnicalCoverage {
   readonly checks: readonly { readonly id: string; readonly scope: "frame" | "sequence"; readonly frames: readonly number[] }[];
   readonly geometry: { readonly sourceEstimatedNodes: number; readonly fontMeasuredNodes: number; readonly browserMeasuredNodes: number; readonly opaqueRegions: number; readonly browserOpaqueRegions?: number };
   readonly unsupported: readonly string[];
+  readonly approximateFonts?: readonly string[];
+  readonly unverifiedTextPaintNodes?: number;
   readonly visual: "unreviewed";
 }
 
@@ -167,8 +178,10 @@ export interface RuntimeSelectionOptions<D = JsonObject> {
   readonly signal?: AbortSignal;
 }
 
+export type RuntimeAt = "auto" | number | `${number}s` | `${number}ms` | `${number}f`;
+
 export interface CheckOptions<D = JsonObject> extends RuntimeSelectionOptions<D> {
-  readonly at?: number | `${number}s` | `${number}ms` | `${number}f`;
+  readonly at?: RuntimeAt | readonly RuntimeAt[];
   readonly craft?: boolean;
   /**
    * Opt in to browser-backed layout inspection at the resolved selection and
@@ -189,7 +202,7 @@ export interface CheckReport {
 }
 
 export interface InspectOptions<D = JsonObject> extends RuntimeSelectionOptions<D> {
-  readonly at?: number | `${number}s` | `${number}ms` | `${number}f`;
+  readonly at?: RuntimeAt | readonly RuntimeAt[];
   /** Include host-neutral schema-0 summaries under metadata.semanticIR. */
   readonly includeIR?: boolean;
   /** Opt in to browser-backed layout inspection at the resolved selection and time. */
@@ -262,6 +275,8 @@ export interface MediaRenderOptions<D = JsonObject> extends RuntimeSelectionOpti
   readonly at?: number | `${number}s` | `${number}ms` | `${number}f`;
   readonly size?: Readonly<{ width: number; height: number }>;
   readonly encoding?: Omit<EncodingOptions, "format">;
+  /** Observe structured facts reported via `ctx.report(key, value)` during this render. */
+  readonly onReport?: ReportFact;
 }
 
 /** One exact result held in memory. Reads are repeatable and contain no platform value. */

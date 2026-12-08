@@ -15,9 +15,10 @@
 // The composition is authored in "stage units": the stage is 546 units tall
 // and as wide as the output's aspect needs; one unit is height / 546 pixels.
 
-import { Frame, Image, Instance, Scene, Spacer, Stack, Text, Vector, vector, video, type MediaChild } from "@foxworth/superimg";
-import { clamp, lerp } from "@foxworth/superimg/stdlib/math";
-import { easeInOutCubic, easeInQuad, easeOutQuad } from "@foxworth/superimg/stdlib/easing";
+import { Frame, Image, Spacer, Stack, Text, Vector, vector, video, type MediaChild } from "@foxworth/superimg";
+import { Instance, Scene } from "@foxworth/superimg/scene";
+import { clamp, lerp } from "@foxworth/superimg/stdlib";
+import { easeInOutCubic, easeInQuad, easeOutQuad } from "@foxworth/superimg/stdlib";
 import { fanSvg, PEG_BOX, SCENE_BOX, svgUri, trickSvg, type Clock } from "./peg/art";
 import { peg } from "./peg/visual";
 import { sampleDirector } from "./peg/clock";

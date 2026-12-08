@@ -3,6 +3,7 @@ import type { RuntimeTechnicalCoverage, ValidationIssue, RuntimeFinding, Runtime
 import { scanHtmlIssues, scanAllFramesEmpty } from "./scanners.js";
 import { scanTreePaintIssues } from "./tree-paint.js";
 import { missingTreeIssue, scanTreeLayoutIssues, scanTreeSemanticIssues, type SemanticTreeNode, type TreeCheckIssue } from "./tree.js";
+import { scanVectorDrawingIssues } from "./tree-vector.js";
 import { scanIdentityFlicker } from "./tree-sequence.js";
 
 export interface TechnicalFrame {
@@ -32,15 +33,44 @@ export function technicalRuntimeFindings(analysis: TechnicalAnalysis, coordinate
   });
 }
 
+const TELEMETRY_ONLY_CODES = new Set([
+  "TEXT_PAINT_UNVERIFIED",
+  "TEXT_METRICS_APPROXIMATE",
+  "OPAQUE_REGION",
+]);
+
 export function analyzeTechnicalFrame(input: TechnicalFrame): TechnicalAnalysis {
   const { frame, progress, nodes } = input;
-  const issues: (ValidationIssue | TreeCheckIssue)[] = [...scanHtmlIssues(input.html, frame, progress)];
-  if (!input.html.trim()) issues.push({ severity: "error", code: "RENDER_RETURNED_EMPTY", message: "render() lowered to empty markup at this sampled frame", frame, progress });
+  const rawIssues: (ValidationIssue | TreeCheckIssue)[] = [...scanHtmlIssues(input.html, frame, progress)];
+  if (!input.html.trim()) rawIssues.push({ severity: "error", code: "RENDER_RETURNED_EMPTY", message: "render() lowered to empty markup at this sampled frame", frame, progress });
   const checks = [{ id: "html-output", scope: "frame" as const, frames: [frame] }];
   if (nodes) {
-    issues.push(...scanTreeLayoutIssues(nodes, { frame, progress }), ...scanTreeSemanticIssues(nodes, { frame, progress }), ...scanTreePaintIssues(nodes, input));
-    checks.push(...["tree-layout", "tree-semantics", "tree-paint"].map(id => ({ id, scope: "frame" as const, frames: [frame] })));
-  } else issues.push(missingTreeIssue({ frame, progress }));
+    rawIssues.push(...scanTreeLayoutIssues(nodes, { frame, progress }), ...scanTreeSemanticIssues(nodes, { frame, progress }), ...scanTreePaintIssues(nodes, input), ...scanVectorDrawingIssues(nodes, input));
+    checks.push(...["tree-layout", "tree-semantics", "tree-paint", "vector-drawing"].map(id => ({ id, scope: "frame" as const, frames: [frame] })));
+  } else rawIssues.push(missingTreeIssue({ frame, progress }));
+
+  const approximateFonts = [
+    ...new Set(
+      rawIssues
+        .filter(issue => issue.code === "TEXT_METRICS_APPROXIMATE")
+        .map(issue => (typeof issue.details?.fontFamily === "string" ? issue.details.fontFamily : "default")),
+    ),
+  ];
+  const unverifiedTextPaintNodes = rawIssues.filter(issue => issue.code === "TEXT_PAINT_UNVERIFIED").length;
+  const unsupported = [
+    ...new Set([
+      ...(nodes ? [] : ["media-tree-unavailable"]),
+      ...(unverifiedTextPaintNodes > 0 ? ["complex-text-paint"] : []),
+      ...rawIssues.filter(issue => issue.code === "TEXT_GEOMETRY_UNVERIFIED").map(() => "complex-text-geometry"),
+      ...(approximateFonts.length > 0 ? ["approximate-text-metrics"] : []),
+    ]),
+  ];
+  // Move non-actionable capability telemetry into coverage while retaining
+  // missingTreeIssue (nodes === undefined) as an explicit warning.
+  const issues = rawIssues.filter(
+    issue => !TELEMETRY_ONLY_CODES.has(issue.code) || (issue.code === "OPAQUE_REGION" && !nodes),
+  );
+
   return { issues, coverage: {
     samples: [{ frame, progress }], checks,
     geometry: {
@@ -49,7 +79,9 @@ export function analyzeTechnicalFrame(input: TechnicalFrame): TechnicalAnalysis 
       browserMeasuredNodes: 0,
       opaqueRegions: nodes ? nodes.filter(node => node.opaque || node.tag === "Html").length : 1,
     },
-    unsupported: [...new Set([...(nodes ? [] : ["media-tree-unavailable"]), ...issues.filter(issue => issue.code === "TEXT_PAINT_UNVERIFIED").map(() => "complex-text-paint"), ...issues.filter(issue => issue.code === "TEXT_GEOMETRY_UNVERIFIED").map(() => "complex-text-geometry"), ...issues.filter(issue => issue.code === "TEXT_METRICS_APPROXIMATE").map(() => "approximate-text-metrics")])],
+    unsupported,
+    ...(approximateFonts.length > 0 ? { approximateFonts } : {}),
+    ...(unverifiedTextPaintNodes > 0 ? { unverifiedTextPaintNodes } : {}),
     visual: "unreviewed",
   } };
 }
@@ -58,7 +90,20 @@ export function analyzeTechnicalFrame(input: TechnicalFrame): TechnicalAnalysis 
 export function analyzeTechnicalSequence(samples: readonly TechnicalFrame[]): TechnicalAnalysis {
   const frames = [...new Map(samples.map(sample => [sample.frame, sample])).values()];
   const analyses = frames.map(analyzeTechnicalFrame);
-  const issues = analyses.flatMap(analysis => [...analysis.issues]);
+  // Sequence-aware EMPTY_CONTAINER: if a named overlay/slot container is
+  // populated on at least one sampled frame, empty frames are conditional
+  // (e.g. speech bubbles or prop overlays) rather than broken empty layouts.
+  const populatedContainerIds = new Set<string>();
+  if (frames.length > 1) {
+    for (const sample of frames) {
+      for (const node of sample.nodes ?? []) {
+        if (node.id && node.childCount > 0) populatedContainerIds.add(node.id);
+      }
+    }
+  }
+  const issues = analyses
+    .flatMap(analysis => [...analysis.issues])
+    .filter(issue => !(issue.code === "EMPTY_CONTAINER" && issue.nodeId && populatedContainerIds.has(issue.nodeId)));
   const coverage = mergeTechnicalCoverage(analyses.map(analysis => analysis.coverage));
   const checks = [...coverage.checks];
   if (frames.length > 1) {
@@ -73,6 +118,8 @@ export function analyzeTechnicalSequence(samples: readonly TechnicalFrame[]): Te
 }
 
 export function mergeTechnicalCoverage(values: readonly RuntimeTechnicalCoverage[]): RuntimeTechnicalCoverage {
+  const approximateFonts = [...new Set(values.flatMap(value => value.approximateFonts ?? []))];
+  const unverifiedTextPaintNodes = values.reduce((sum, value) => sum + (value.unverifiedTextPaintNodes ?? 0), 0);
   return {
     samples: values.flatMap(value => [...value.samples]), checks: values.flatMap(value => [...value.checks]),
     geometry: values.reduce((sum, value) => ({
@@ -82,7 +129,10 @@ export function mergeTechnicalCoverage(values: readonly RuntimeTechnicalCoverage
       opaqueRegions: sum.opaqueRegions + value.geometry.opaqueRegions,
       browserOpaqueRegions: sum.browserOpaqueRegions + (value.geometry.browserOpaqueRegions ?? 0),
     }), { sourceEstimatedNodes: 0, fontMeasuredNodes: 0, browserMeasuredNodes: 0, opaqueRegions: 0, browserOpaqueRegions: 0 }),
-    unsupported: [...new Set(values.flatMap(value => [...value.unsupported]))], visual: "unreviewed",
+    unsupported: [...new Set(values.flatMap(value => [...value.unsupported]))],
+    ...(approximateFonts.length > 0 ? { approximateFonts } : {}),
+    ...(unverifiedTextPaintNodes > 0 ? { unverifiedTextPaintNodes } : {}),
+    visual: "unreviewed",
   };
 }
 
@@ -104,6 +154,8 @@ export function mergeTechnicalScopes(current: RuntimeTechnicalCoverage, previous
   const currentSamples = new Set(current.samples.map(sampleKey));
   const outside = previous.samples.some(sample => !currentSamples.has(sampleKey(sample)));
   const unique = <T>(values: readonly T[], key: (value: T) => string): T[] => [...new Map(values.map(value => [key(value), value])).values()];
+  const approximateFonts = [...new Set([...(current.approximateFonts ?? []), ...(previous.approximateFonts ?? [])])];
+  const unverifiedTextPaintNodes = (current.unverifiedTextPaintNodes ?? 0) + (outside ? (previous.unverifiedTextPaintNodes ?? 0) : 0);
   return { ...current,
     samples: unique([...current.samples, ...previous.samples], sampleKey),
     checks: unique([...current.checks, ...previous.checks], check => JSON.stringify(check)),
@@ -115,5 +167,7 @@ export function mergeTechnicalScopes(current: RuntimeTechnicalCoverage, previous
       opaqueRegions: current.geometry.opaqueRegions + (previous.geometry.browserOpaqueRegions ?? 0) + (outside ? previous.geometry.opaqueRegions - (previous.geometry.browserOpaqueRegions ?? 0) : 0),
     },
     unsupported: [...new Set([...current.unsupported, ...previous.unsupported])],
+    ...(approximateFonts.length > 0 ? { approximateFonts } : {}),
+    ...(unverifiedTextPaintNodes > 0 ? { unverifiedTextPaintNodes } : {}),
   };
 }

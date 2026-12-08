@@ -3,7 +3,7 @@ name: superimg-variants
 description: >
   Deliver one SuperImg media program to YouTube, portrait, square, custom sizes,
   content variants, and exact-aspect editions.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg Responsive Delivery
@@ -17,7 +17,7 @@ One story, many canvases. Keep platform delivery out of authored content.
 
 ```bash
 superimg check launch.media.ts --for 1080x1920 --craft
-superimg inspect launch.media.ts --for 1080x1920 --at 0.8s,1.9s --review
+superimg inspect report launch.media.ts --for 1080x1920 --at 0.8s,1.9s --review
 superimg export launch.media.ts --for 1080x1920 --review -o launch-9x16.mp4
 superimg export launch.media.ts --for youtube --for instagram-square --for tiktok
 ```

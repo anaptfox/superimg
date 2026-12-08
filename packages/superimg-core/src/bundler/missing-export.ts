@@ -26,7 +26,7 @@ function specifierForExporter(exporter: string | undefined): string | null {
   if (portable.includes("template-public")) return "@foxworth/superimg";
   if (portable === "\0superimg-virtual") return "@foxworth/superimg";
   if (portable.includes("superimg-interactive") || /\/interactive\/define\.(?:js|ts|mjs)$/.test(portable)) {
-    return "@foxworth/superimg/interactive/define";
+    return "@foxworth/superimg/interactive";
   }
   if (
     /\/node_modules\/@foxworth\/superimg\/dist\/index\.js$/.test(portable) ||

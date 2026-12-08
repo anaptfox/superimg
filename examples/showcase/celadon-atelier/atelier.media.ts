@@ -1,7 +1,8 @@
 //! "Atelier, 4 pm" — native SVG still. Room + reusable prop documents placed
 //! as Scene occurrences; per-occurrence edits only change declared targets.
 
-import { Instance, Scene, svg, visual, svgPart, type SvgPaintEdit as SvgEdit } from "@foxworth/superimg";
+import { svg, svgPart, type SvgPaintEdit as SvgEdit } from "@foxworth/superimg";
+import { Instance, Scene, visual } from "@foxworth/superimg/scene";
 import { atelierDoc, cupDoc, potDoc, shadowDoc, teaEdits, tinDoc, trivetDoc } from "./art.ts";
 
 const room = visual<null>({ id: "atelier.room", render: () => ({ parts: [

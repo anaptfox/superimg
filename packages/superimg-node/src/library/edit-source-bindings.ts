@@ -121,9 +121,16 @@ export function extractEditBindings(
  * declaration shadows one anywhere, conservatively disable that name. */
 function restrictConstructorCalls(program: AstNode): void {
   const known = new Set([...IDENTIFIED_NODE_CONSTRUCTORS, "video", "compose", "time", "sequence", "together", "choose"]);
+  const trustedSources = new Set([
+    "@foxworth/superimg",
+    "@foxworth/superimg/compose",
+    "@foxworth/superimg/scene",
+    "@foxworth/superimg/code",
+  ]);
   const imports = new Map<string, string>();
   for (const declaration of nodeArray(program.body)) {
-    if (declaration.type !== "ImportDeclaration" || stringLiteral(unwrap(declaration.source)) !== "@foxworth/superimg" || declaration.importKind === "type") continue;
+    const source = stringLiteral(unwrap(declaration.source));
+    if (declaration.type !== "ImportDeclaration" || !source || !trustedSources.has(source) || declaration.importKind === "type") continue;
     for (const spec of nodeArray(declaration.specifiers)) {
       if (spec.type !== "ImportSpecifier" || spec.importKind === "type") continue;
       const imported = identifier(unwrap(spec.imported));

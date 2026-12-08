@@ -30,7 +30,7 @@ export interface InteractiveCompositionRuntime {
   attachActions(
     container: HTMLElement,
     getFrame: () => number,
-    listener: (event: { readonly action: string; readonly nodeId: string; readonly frame: number }) => void,
+    listener: (event: { readonly action: string; readonly nodeId: string; readonly frame: number; readonly trigger?: "click" | "hover-enter" | "hover-leave" | "focus" | "blur" | "scrub"; readonly progress?: number }) => void,
   ): () => void;
 }
 

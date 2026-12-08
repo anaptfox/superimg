@@ -1,9 +1,9 @@
 # Interactive Scenes
 
-Semantic scenes, guides, actions, hit targets, and scene navigation live in `@foxworth/superimg/interactive/define`.
+Semantic scenes, guides, actions, hit targets, and scene navigation live in `@foxworth/superimg/interactive`.
 
 ```ts
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 
 export default defineInteractive<Lesson>({
   guide: lessonGuide,

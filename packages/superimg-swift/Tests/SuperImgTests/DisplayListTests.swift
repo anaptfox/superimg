@@ -200,6 +200,32 @@ final class DisplayListTests: XCTestCase {
         XCTAssertThrowsError(try f2.validate())
     }
 
+    func testDecodeSIDLBinaryFromTypeScriptAndRenderTrimmedPath() throws {
+        let base64 = "U0lETAEAAAAAAAAAAABeQAAAAAAAAFRACAZyaWJib24IZm94LnRhaWwRc2hvdHMvb3Blbi5tZCNMMTINb3Blbi5tZWRpYS50cxBNIDEwIDQwIEwgMTEwIDQwCSNmOTczMTZmZgNmb3gDdGlwAQLyAAAAAAAAAAAkQAAAAAAAACRAAAAAAAAAWUAAAAAAAABOQM3MzMzMzOw/AQIDAwwAAAAEAAAAAAAAAAAABEB4BAUAAAAAAAAYQAqamZmZmZm5PzMzMzMzM+s/mpmZmZmZqT8BBgcAAAAAAIBbQAAAAAAAAERAAA=="
+        let data = try XCTUnwrap(Data(base64Encoded: base64))
+        let frame = try DisplayListBinaryDecoder.decode(data)
+        XCTAssertEqual(frame.width, 120)
+        XCTAssertEqual(frame.height, 80)
+        XCTAssertEqual(frame.ops.count, 1)
+        let op = try XCTUnwrap(frame.ops.first)
+        XCTAssertEqual(op.id, "ribbon")
+        XCTAssertEqual(op.kind, .path)
+        XCTAssertEqual(op.entity, "fox.tail")
+        XCTAssertEqual(op.sourceRef, "shots/open.md#L12")
+        XCTAssertEqual(op.origin?.file, "open.media.ts")
+        XCTAssertEqual(op.origin?.line, 12)
+        XCTAssertEqual(op.origin?.column, 4)
+        XCTAssertEqual(op.feather, 2.5)
+        XCTAssertEqual(op.trimStart, 0.1)
+        XCTAssertEqual(op.trimEnd, 0.85)
+        XCTAssertEqual(op.trimOffset, 0.05)
+        XCTAssertEqual(frame.anchors.first?.entity, "fox")
+        XCTAssertEqual(frame.anchors.first?.name, "tip")
+        let img = try SuperImgGraphicsRenderer.render(frame)
+        XCTAssertEqual(img.width, 120)
+        XCTAssertEqual(img.height, 80)
+    }
+
     #if canImport(AppKit) && !targetEnvironment(macCatalyst)
     @MainActor
     func testMacCanvasUsesTopLeftFlippedCoordinates() {

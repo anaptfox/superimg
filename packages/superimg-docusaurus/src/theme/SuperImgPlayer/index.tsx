@@ -8,7 +8,7 @@ import {
   type ComponentType,
   type CSSProperties,
 } from "react";
-import type { PlayerProps } from "@foxworth/superimg/react/player";
+import type { PlayerProps } from "@foxworth/superimg/react";
 
 export type SuperImgPlayerProps = Omit<PlayerProps, "ref"> & {
   /** Optional corner label over the frame. */
@@ -64,7 +64,7 @@ function ClientPlayer(props: PlayerProps & { fallbackText: string }) {
 
   useEffect(() => {
     let cancelled = false;
-    void import("@foxworth/superimg/react/player")
+    void import("@foxworth/superimg/react")
       .then((mod) => {
         if (!cancelled) setPlayer(() => mod.Player as PlayerComponent);
       })

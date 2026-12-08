@@ -34,6 +34,7 @@ export const MEDIA_INTERACTION_DEFINITIONS = Object.freeze({
   narrationPrepare: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.narrationPrepare),
   narrationReview: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.narrationReview),
   discover: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.discover),
+  checkBatch: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.checkBatch),
   check: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.check),
   inspect: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.inspect),
   describe: lowerMediaInteraction(MEDIA_INTERACTION_SPECS.describe),

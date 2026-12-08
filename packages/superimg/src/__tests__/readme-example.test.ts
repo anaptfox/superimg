@@ -3,12 +3,11 @@ import {
   collection,
   Frame,
   image,
-  sequence,
   Stack,
   Text,
-  time,
   video,
 } from "../index.js";
+import { sequence, time } from "../index.compose.js";
 import { check, exportMedia, init, render } from "../runtime.node.js";
 
 /**

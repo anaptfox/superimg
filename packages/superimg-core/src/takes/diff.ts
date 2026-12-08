@@ -1,44 +1,6 @@
-import { filmScript, parseScript } from "@foxworth/superimg-script";
 import type { TakeCueDiff, TakeCueSnapshot, TakeDiff, TakeFileDiff, TakeLike } from "./types.js";
 
 const round = (n: number) => Math.round(n * 1e6) / 1e6;
-
-function cuesFromScriptMarkdown(markdown: string): TakeCueSnapshot[] {
-  const doc = parseScript(markdown);
-  if (!doc) return [];
-  const film = filmScript(doc);
-  const out: TakeCueSnapshot[] = [];
-  for (const block of film.blocks) {
-    if (!block.id) continue;
-    if (block.kind === "shot") {
-      out.push({
-        id: block.id,
-        kind: "shot",
-        ...(block.hold !== undefined ? { hold: block.hold } : {}),
-        ...(block.still !== undefined ? { still: block.still } : {}),
-        ...(block.text ? { text: block.text } : {}),
-      });
-    } else if (block.kind === "speech") {
-      out.push({
-        id: block.id,
-        kind: "speech",
-        who: block.who,
-        text: block.lines.join("\n"),
-        ...(block.at?.start !== undefined ? { start: block.at.start } : {}),
-        ...(block.at?.end !== undefined ? { end: block.at.end } : {}),
-      });
-    } else {
-      out.push({
-        id: block.id,
-        kind: "card",
-        text: block.lines.join("\n"),
-        ...(block.at?.start !== undefined ? { start: block.at.start } : {}),
-        ...(block.at?.end !== undefined ? { end: block.at.end } : {}),
-      });
-    }
-  }
-  return out;
-}
 
 function cueDuration(cue: TakeCueSnapshot): number | undefined {
   if (cue.hold !== undefined) return cue.hold;
@@ -72,12 +34,8 @@ function cuesDiffer(a: TakeCueSnapshot, b: TakeCueSnapshot): {
   };
 }
 
-export interface DiffTakesOptions {
-  /** Optional raw `.script.md` source from the first take when cues were not snapshotted. */
-  readonly fromScript?: string;
-  /** Optional raw `.script.md` source from the second take when cues were not snapshotted. */
-  readonly toScript?: string;
-}
+/** Reserved for diff options; script-aware cue extraction moved to Fireside. */
+export type DiffTakesOptions = Record<string, never>;
 
 /**
  * Compare two takes across files, duration, hashes, and per-cue timing/text changes.
@@ -86,7 +44,7 @@ export interface DiffTakesOptions {
 export function diffTakes(
   from: TakeLike,
   to: TakeLike,
-  options: DiffTakesOptions = {},
+  _options: DiffTakesOptions = {},
 ): TakeDiff {
   const fromFiles = new Map((from.files ?? []).map((file) => [file.path, file.sha256]));
   const toFiles = new Map((to.files ?? []).map((file) => [file.path, file.sha256]));
@@ -105,8 +63,8 @@ export function diffTakes(
     }
   }
 
-  const fromCuesList = from.cues ?? (options.fromScript ? cuesFromScriptMarkdown(options.fromScript) : []);
-  const toCuesList = to.cues ?? (options.toScript ? cuesFromScriptMarkdown(options.toScript) : []);
+  const fromCuesList = from.cues ?? [];
+  const toCuesList = to.cues ?? [];
   const fromCues = new Map(fromCuesList.map((cue) => [cue.id, cue]));
   const toCues = new Map(toCuesList.map((cue) => [cue.id, cue]));
   const orderedCueIds = [...new Set([...fromCues.keys(), ...toCues.keys()])];
@@ -148,7 +106,7 @@ export function diffTakes(
   const scriptChanged =
     from.scriptHash !== undefined && to.scriptHash !== undefined
       ? from.scriptHash !== to.scriptHash
-      : cues.length > 0 || files.some((file) => file.path.toLowerCase().endsWith(".script.md"));
+      : cues.length > 0;
 
   return {
     fromId: from.id,

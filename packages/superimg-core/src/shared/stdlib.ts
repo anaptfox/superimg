@@ -5,26 +5,14 @@ import type * as math from "@superimg/stdlib/math";
 import type * as color from "@superimg/stdlib/color";
 import type * as text from "@superimg/stdlib/text";
 import type * as date from "@superimg/stdlib/date";
-import {
-  css,
-  fill,
-  center,
-  column,
-  row,
-  ditherNoise,
-  appleGlass,
-} from "@superimg/stdlib/css";
 import type * as responsive from "@superimg/stdlib/responsive";
 import type * as subtitle from "@superimg/stdlib/subtitle";
 import type * as code from "@superimg/stdlib/code";
-import { mergeMotion } from "@superimg/stdlib/director";
-import type { carousel } from "@superimg/stdlib/carousel";
-import type { stack } from "@superimg/stdlib/stack";
+import type { createDirector, mergeMotion } from "@superimg/stdlib/director";
 import type { layoutTimeline } from "@superimg/stdlib/layout-timeline";
-import type { revealFx } from "@superimg/stdlib/reveal";
 import type { oscillate, loop, pingpong, wiggle } from "@superimg/stdlib/oscillate";
-import type * as backgrounds from "@superimg/stdlib/backgrounds";
-import type { montage } from "@superimg/stdlib/montage";
+import type { onN, exposure } from "@superimg/stdlib/exposure";
+import type { noise, boil } from "@superimg/stdlib/noise";
 import type { spring } from "@superimg/stdlib/spring";
 import {
   clamp01,
@@ -45,8 +33,62 @@ import type * as svgRough from "@superimg/stdlib/svg/rough";
 import type * as layout from "@superimg/stdlib/layout";
 import type * as viz from "@superimg/stdlib/viz";
 import type { ready } from "@superimg/stdlib/ready";
+import type { video as mediaVideo, youtube as mediaYoutube } from "@superimg/stdlib/media";
+import type { sync as videoSync } from "@superimg/stdlib/video";
+import type { createTrack } from "@superimg/stdlib/track";
 
 export type StaticStdlib = Omit<Stdlib, "video" | "media" | "px" | "scale">;
+
+export interface MediaCapabilityPack {
+  readonly video: typeof mediaVideo;
+  readonly youtube: typeof mediaYoutube;
+}
+
+const MEDIA_PACK_SYMBOL = Symbol.for("superimg.stdlib.mediaPack");
+const VIDEO_SYNC_SYMBOL = Symbol.for("superimg.stdlib.videoSync");
+const DIRECTOR_FACTORY_SYMBOL = Symbol.for("superimg.stdlib.directorFactory");
+const TRACK_FACTORY_SYMBOL = Symbol.for("superimg.stdlib.trackFactory");
+
+function defineSlot(target: StaticStdlib, key: symbol, value: unknown): void {
+  Object.defineProperty(target, key, {
+    value,
+    enumerable: false,
+    configurable: true,
+    writable: true,
+  });
+}
+
+export function setMediaPack(target: StaticStdlib, pack: MediaCapabilityPack): void {
+  defineSlot(target, MEDIA_PACK_SYMBOL, pack);
+}
+
+export function getMediaPack(target: StaticStdlib): MediaCapabilityPack | undefined {
+  return (target as unknown as Record<symbol, MediaCapabilityPack | undefined>)[MEDIA_PACK_SYMBOL];
+}
+
+export function setVideoSync(target: StaticStdlib, syncFn: typeof videoSync): void {
+  defineSlot(target, VIDEO_SYNC_SYMBOL, syncFn);
+}
+
+export function getVideoSync(target: StaticStdlib): typeof videoSync | undefined {
+  return (target as unknown as Record<symbol, typeof videoSync | undefined>)[VIDEO_SYNC_SYMBOL];
+}
+
+export function setDirectorFactory(target: StaticStdlib, factory: typeof createDirector): void {
+  defineSlot(target, DIRECTOR_FACTORY_SYMBOL, factory);
+}
+
+export function getDirectorFactory(target: StaticStdlib): typeof createDirector | undefined {
+  return (target as unknown as Record<symbol, typeof createDirector | undefined>)[DIRECTOR_FACTORY_SYMBOL];
+}
+
+export function setTrackFactory(target: StaticStdlib, factory: typeof createTrack): void {
+  defineSlot(target, TRACK_FACTORY_SYMBOL, factory);
+}
+
+export function getTrackFactory(target: StaticStdlib): typeof createTrack | undefined {
+  return (target as unknown as Record<symbol, typeof createTrack | undefined>)[TRACK_FACTORY_SYMBOL];
+}
 
 function missingCapability(name: string): never {
   throw new Error(
@@ -157,17 +199,16 @@ export function createStaticStdlib(): StaticStdlib {
     color: missing("color") as typeof color,
     text: missing("text") as typeof text,
     date: missing("date") as typeof date,
-    css: Object.assign(css, { fill, center, column, row, ditherNoise, appleGlass }),
     responsive: missing("responsive") as typeof responsive,
     subtitle: missing("subtitle") as typeof subtitle,
     code: missingCode,
-    carousel: missing("carousel") as typeof carousel,
-    stack: missing("stack") as typeof stack,
     layoutTimeline: missing("layout-timeline") as typeof layoutTimeline,
-    backgrounds: missing("backgrounds") as typeof backgrounds,
-    montage: missing("montage") as typeof montage,
     createResponsive: missing("responsive") as typeof responsive.createResponsive,
     spring: missing("spring") as typeof spring,
+    onN: missing("exposure") as typeof onN,
+    exposure: missing("exposure") as typeof exposure,
+    noise: missing("noise") as typeof noise,
+    boil: missing("noise") as typeof boil,
     clamp01,
     stagger: missing("stagger") as typeof stagger,
     timing: missing("timing") as typeof timing,
@@ -182,8 +223,7 @@ export function createStaticStdlib(): StaticStdlib {
     path: missing("path") as typeof path & { parse: typeof createMotionPath },
     svg: lazySvg,
     layout: missing("layout") as typeof layout,
-    mergeMotion,
-    reveal: missing("reveal") as typeof revealFx,
+    mergeMotion: missing("director") as typeof mergeMotion,
     oscillate: missing("oscillate") as typeof oscillate,
     loop: missing("oscillate") as typeof loop,
     pingpong: missing("oscillate") as typeof pingpong,

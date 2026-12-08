@@ -39,9 +39,9 @@
     "@superimg/media": "workspace:*",
     "@superimg/types": "workspace:*",
     "@zumer/snapdom": "catalog:",
-    "@zumer/snapdom-pdf": "1.0.1",
-    "@zumer/snapdom-plugins": "5.0.0",
-    "@zumer/snapdom-vector": "1.0.0",
+    "@zumer/snapdom-pdf": "1.0.2",
+    "@zumer/snapdom-plugins": "6.0.0",
+    "@zumer/snapdom-vector": "1.0.4",
     "mediabunny": "catalog:"
   },
   "devDependencies": {

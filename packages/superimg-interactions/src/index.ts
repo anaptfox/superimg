@@ -16,7 +16,6 @@ export * from "./rasters.js";
 export * from "./render/index.js";
 export * from "./rotate-draft.js";
 export * from "./schemas.js";
-export * from "./script/index.js";
 export * from "./slot.js";
 export * from "./thumbnail-spec.js";
 export * from "./wasm/index.js";

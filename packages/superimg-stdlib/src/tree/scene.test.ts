@@ -1,6 +1,9 @@
 import { describe, it, expect } from "vitest";
 import {
   visual,
+  Connect,
+  EntityHandoff,
+  placeSceneSnapshot,
   Instance,
   Scene,
   resolveSceneTree,
@@ -340,4 +343,35 @@ it("detaches and freezes snapshot metadata, and validates screen coordinates ind
   expect(Object.isFrozen(first.instances[0]!.matrix)).toBe(true);
   expect(first.instances[0]!.bounds).toMatchObject({x:8,y:9});
   expect(() => packet(Scene({id:"s",width:100,height:100},Instance({id:"actor",of:art,data:{}}),Instance({id:"hud",of:cup,data:null,semantic:{space:"screen"},attachTo:{instance:"actor",anchor:"hand"}})))).toThrow("same coordinate space");
+});
+
+describe("shared anchor links", () => {
+  const panel = visual<null>({
+    id: "panel",
+    render: () => ({
+      parts: [{ id: "shape", bounds: { x: 0, y: 0, width: 20, height: 20 }, content: h("rect", { width: 20, height: 20 }) }],
+      anchors: { token: { x: 10, y: 10, bounds: { x: 5, y: 6, width: 10, height: 8 }, baselineY: 12 } },
+    }),
+  });
+  it("resolves qualified framing and paints links at the same projected anchors", () => {
+    const tree = Scene(
+      { id: "studio", width: 200, height: 100, camera: { focus: { target: "studio/a/token", zoom: 2 } } },
+      Instance({ id: "a", of: panel, data: null }),
+      Instance({ id: "b", of: panel, data: null, at: { x: 40, y: 0 } }),
+      Connect({ id: "arc", from: { instance: "a", anchor: "token" }, to: { instance: "studio/b", anchor: "token" } }),
+      EntityHandoff({ id: "flight", entityId: "value", from: { instance: "a", anchor: "token" }, to: { instance: "b", anchor: "token" }, progress: 0.5 }),
+    );
+    const snapshot = packet(tree);
+    expect(snapshot.instances[0]?.anchors.token).toMatchObject({
+      x: 100, y: 50, bounds: { x: 90, y: 42, width: 20, height: 16 }, baselineY: 54,
+    });
+    const output = lower(tree);
+    expect(output).toContain('d="M100 50Q140 70 180 50"');
+    expect(output).toMatch(/<circle[^>]*cx="140"[^>]*cy="60"/);
+    expect(snapshot.nodes.find(node => node.id === "studio/flight")?.metadata.entityId).toBe("value");
+    const mounted = placeSceneSnapshot(snapshot, { a: 0, b: 1, c: -1, d: 0, e: 200, f: 0 }, snapshot.viewport);
+    expect(mounted.instances[0]?.anchors.token).toMatchObject({
+      x: 150, y: 100, bounds: { x: 142, y: 90, width: 16, height: 20 }, baselineY: 100,
+    });
+  });
 });

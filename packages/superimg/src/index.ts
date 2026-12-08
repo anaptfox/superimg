@@ -7,19 +7,24 @@ export {
   Frame,
   Stack,
   Text,
+  inkFor,
   Safe,
   Vector,
   vector,
-  Code,
+  measureVectorBounds,
+  vsvg,
+  svgFragment,
   Spacer,
   Fill,
   Image,
+  Raster,
   Video,
   Plate,
   Html,
-  planNarration,
-  preparedNarrationAudio,
-} from "@superimg/core/template-runtime";
+} from "@superimg/stdlib/tree";
+export { planNarration, preparedNarrationAudio } from "@superimg/core/template-runtime";
+export { getSafeBox, getSafeArea } from "@superimg/stdlib/safe-area";
+export type { SafeAreaPreset, SafeAreaInsets, AspectKind } from "@superimg/stdlib/safe-area";
 export type {
   FrameProps,
   BoxProps,
@@ -41,6 +46,7 @@ export type {
   VectorMergeNodeProps,
   VectorTurbulenceProps,
   VectorDisplacementMapProps,
+  VectorColorMatrixProps,
   VectorViewBox,
   VectorTransform,
   VectorTransformValue,
@@ -55,27 +61,24 @@ export type {
   FillProps,
   FillGradient,
   ImageProps,
+  RasterProps,
   VideoProps,
   PlateProps,
   HtmlProps,
-  CodeProps,
   PadValue,
   TextVariant,
+  TextRun,
   TreeNodeSemantics,
+  MeasureVectorBoundsOptions,
   TreeMotionSample,
   TreeNamespace,
   TreeBounds,
   TreePaint,
   TreeGeometry,
   TreeRelations,
-} from "@superimg/core/template-runtime";
+} from "@superimg/stdlib/tree";
 
-export { visual, Instance, Scene, resolveSceneTree, collectSceneSnapshots } from "@superimg/stdlib/tree";
 export { svgDocument, svgDocumentIdentity, SvgArtwork, svgPart } from "@superimg/stdlib/tree";
 export { NativeSurface, type PreparedNativeSurface } from "@superimg/stdlib/tree";
 export type { SvgDocument, SvgPaintEdit } from "@superimg/stdlib/tree";
 export type { NativeSurfaceHost, NativeSurfaceFrame, NativeSurfaceInstance, NativeSurfaceModule, PreparedNativeModuleSet } from "@superimg/types";
-export { subjectSet } from "@superimg/stdlib/tree";
-export type { SubjectDesign, SubjectEntity, SubjectSample, SubjectSet } from "@superimg/stdlib/tree";
-export type { SubjectBinding, SubjectValue } from "@superimg/types";
-export type { VisualDefinition, VisualFrame, VisualPart, InstanceProps, SpatialSceneProps, SceneProjection, SpatialSceneSnapshot, SceneBounds, ScenePosition, SceneMatrix, MediaSemantic, SceneHitRegion } from "@superimg/types";

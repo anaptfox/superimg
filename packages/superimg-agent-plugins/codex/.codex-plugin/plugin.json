@@ -1,6 +1,6 @@
 {
   "name": "superimg",
-  "version": "0.1.1-media-library.20261022.1",
+  "version": "0.3.0",
   "description": "Programmatic video generation — HTML/CSS templates in *.media.ts rendered to MP4, images, GIFs, and SVGs.",
   "skills": "./skills",
   "interface": {

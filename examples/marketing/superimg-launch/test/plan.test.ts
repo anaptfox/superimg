@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clamp, lerp } from "@foxworth/superimg/stdlib/math";
+import { clamp, lerp } from "@foxworth/superimg/stdlib";
 import { END, HANDOFF_POSE, KIT_POSE, POSTER_SCENE_AT, RESUME_AT, SHOW, fanTime, marks, performer, plan, sceneTime, trickTime, type Cue } from "../cut/plan";
 import { DURATION as FAN_END, pose } from "../peg/motion";
 import { ENTRIES, FORMATS, arrangement } from "../cut/prints";

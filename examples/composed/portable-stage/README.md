@@ -4,6 +4,6 @@ One retained Program places a selected video edition and variant inside a nested
 
 ```bash
 just cli check examples/composed/portable-stage/portable-stage.media.ts
-just cli inspect examples/composed/portable-stage/portable-stage.media.ts
+just cli inspect report examples/composed/portable-stage/portable-stage.media.ts
 just cli export examples/composed/portable-stage/portable-stage.media.ts --for youtube
 ```

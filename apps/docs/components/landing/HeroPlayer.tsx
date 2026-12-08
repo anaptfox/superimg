@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef } from "react";
-import { Player, type PlayerRef } from "@foxworth/superimg/react/player";
+import { Player, type PlayerRef } from "@foxworth/superimg/react";
 import { introTemplate } from "@/content/templates/intro-demo";
 
 export default function HeroPlayer() {

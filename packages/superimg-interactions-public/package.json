@@ -1,6 +1,6 @@
 {
   "name": "@foxworth/superimg-interactions",
-  "version": "0.1.1-media-library.20261022.1",
+  "version": "0.3.0",
   "type": "module",
   "description": "SuperImg interaction contracts and mounts",
   "engines": {
@@ -26,6 +26,7 @@
   },
   "dependencies": {
     "@foxworth/boundary": "^0.2.0",
+    "@foxworth/sigil": "^0.1.0",
     "@hono/node-server": "catalog:",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
@@ -37,7 +38,7 @@
     "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
-    "three": "0.184.0"
+    "three": "0.187.0"
   },
   "peerDependencies": {
     "@foxworth/superimg": "workspace:*"

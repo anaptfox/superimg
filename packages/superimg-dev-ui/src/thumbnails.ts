@@ -1,7 +1,7 @@
 import { createRenderContext, lowerRenderOutput } from "@superimg/core";
 import { buildCompositeHtml } from "@superimg/core/html";
 import { CanvasRenderer } from "@superimg/browser-export";
-import type { BackgroundValue, FontInput, Medium, WatermarkValue } from "@superimg/types";
+import type { BackgroundValue, FontInput, Medium, TemporalMode, WatermarkValue } from "@superimg/types";
 import { loadTemplate } from "./template-loader";
 
 export interface VideoItem {
@@ -34,6 +34,7 @@ export async function generateThumbnail(
         height?: number;
         fps?: number;
         duration?: number;
+        temporal?: TemporalMode;
         fonts?: readonly FontInput[];
         inlineCss?: string[];
         stylesheets?: string[];
@@ -65,7 +66,8 @@ export async function generateThumbnail(
     await renderer.warmup();
 
     const data = template.sample ?? template.data ?? {};
-    const ctx = createRenderContext(frame, fps, totalFrames, width, height, data, {}, undefined, config.width);
+    const ctx = createRenderContext(frame, fps, totalFrames, width, height, data, {}, undefined, config.width,
+      undefined, undefined, undefined, undefined, undefined, config.temporal === "loop");
     const html = lowerRenderOutput(template.render(ctx), template.medium, { width, height });
     const compositeHtml = buildCompositeHtml(html, config.background, config.watermark, width, height);
     await renderer.renderFrame(() => compositeHtml, ctx);

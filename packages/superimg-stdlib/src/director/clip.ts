@@ -8,6 +8,7 @@ import type {
   DirectorClip,
   DirectorContext,
   DirectorOf,
+  DirectorOpts,
   NormalizedPhase,
   PhaseConfig,
 } from "./types.js";
@@ -15,6 +16,7 @@ import type {
 type MakeDirector = <P extends PhaseConfig | undefined = undefined>(
   ctx: DirectorContext,
   phases?: P,
+  opts?: DirectorOpts,
 ) => DirectorOf<P>;
 
 export interface ClipWindow {
@@ -97,7 +99,7 @@ export function createDirectorClip(
       const p = clipProgress();
       const s = window.end - window.start;
       const sec = p * s * timeline.durationSeconds;
-      const tf = Math.max(1, Math.ceil(s * timeline.durationSeconds * fps));
+      const tf = Math.max(1, Math.ceil(Math.round(s * timeline.durationSeconds * fps * 1e6) / 1e6));
       return Math.min(tf - 1, Math.floor(sec * fps));
     },
     get seconds() {
@@ -109,9 +111,12 @@ export function createDirectorClip(
       return (window.end - window.start) * timeline.durationSeconds;
     },
     get totalFrames() {
-      return Math.max(1, Math.ceil((window.end - window.start) * timeline.durationSeconds * fps));
+      return Math.max(1, Math.ceil(Math.round((window.end - window.start) * timeline.durationSeconds * fps * 1e6) / 1e6));
     },
-    director<P extends PhaseConfig | undefined = undefined>(phases?: P): DirectorOf<P> {
+    director<P extends PhaseConfig | undefined = undefined>(
+      phases?: P,
+      opts?: DirectorOpts,
+    ): DirectorOf<P> {
       const p = clipProgress();
       const s = window.end - window.start;
       const childTimeline: Timeline = {
@@ -120,16 +125,20 @@ export function createDirectorClip(
         progress: p,
         seconds: p * s * timeline.durationSeconds,
         durationSeconds: s * timeline.durationSeconds,
-        totalFrames: Math.max(1, Math.ceil(s * timeline.durationSeconds * fps)),
+        totalFrames: Math.max(1, Math.ceil(Math.round(s * timeline.durationSeconds * fps * 1e6) / 1e6)),
       };
-      // Forward IR sink so nested clip directors record motions/phases.
+      // Forward IR sink and reducedMotion so nested clip directors preserve context.
       return makeDirector(
         {
           timeline: childTimeline,
           fps,
+          ...(sceneCtx.reducedMotion !== undefined
+            ? { reducedMotion: sceneCtx.reducedMotion }
+            : {}),
           ...(sceneCtx.instrument ? { instrument: sceneCtx.instrument } : {}),
         },
         phases,
+        opts,
       );
     },
     clip: clipFn,

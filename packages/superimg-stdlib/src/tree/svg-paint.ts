@@ -382,8 +382,8 @@ export function resolvePaint(el: MediaElement): ResolvedPaint {
     else scan.opacity = opacity;
   }
   if (el.props.blendMode !== undefined) {
-    const mode = el.props.blendMode;
-    if (mode === "normal" || mode === "multiply" || mode === "screen" || mode === "overlay") scan.blendMode = mode;
+    const mode = parseBlendMode(el.props.blendMode);
+    if (mode !== undefined) scan.blendMode = mode;
     else scan.blendModeInvalid = true;
   }
   absorbStyle(scan, el.props.style);
@@ -413,8 +413,14 @@ export function resolvePaint(el: MediaElement): ResolvedPaint {
     : typeof el.props.color === "string" && el.type === "Fill" ? el.props.color
     : undefined;
   if (!gradient && typeof fillProp === "string") {
-    if (isPlainColor(fillProp)) fill = fillProp;
-    else if (fillProp.trim()) gradientInvalid = true;
+    const trimmed = fillProp.trim();
+    if (el.type.startsWith("Vector") && trimmed.toLowerCase() === "none") {
+      // SVG `fill="none"` disables painting the interior on stroked Vector primitives.
+    } else if (isPlainColor(fillProp)) {
+      fill = fillProp;
+    } else if (trimmed) {
+      gradientInvalid = true;
+    }
   }
 
   let radius = scan.borderRadius;

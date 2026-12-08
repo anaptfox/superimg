@@ -6,7 +6,7 @@ description: >
   through design, build, polish, review, format variants, and render. Routes
   across superimg-brief, video-designer, superimg, animator, superimg-review,
   superimg-variants, and superimg-ship.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg Pipeline

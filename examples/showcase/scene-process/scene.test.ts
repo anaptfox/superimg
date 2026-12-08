@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { collectSceneSnapshots, resolveSceneTree } from "@foxworth/superimg";
+import { collectSceneSnapshots, resolveSceneTree } from "@foxworth/superimg/scene";
 import { filmData } from "./model";
 import { processScene } from "./scene";
 

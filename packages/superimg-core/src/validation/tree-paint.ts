@@ -4,7 +4,22 @@ import type { BackgroundValue, ValidationIssue } from "@superimg/types";
 
 const TEXT_TAGS = new Set(["Text", "VectorText", "text", "p", "span", "h1", "h2", "h3", "label"]);
 const FILL_TAGS = new Set(["Fill"]);
-const FOCAL_TAGS = new Set(["Text", "p", "span", "h1", "h2", "h3", "label", "Image", "Video"]);
+const FOCAL_TAGS = new Set([
+  "Text",
+  "p",
+  "span",
+  "h1",
+  "h2",
+  "h3",
+  "label",
+  "Image",
+  "Video",
+  "Code",
+  "VectorImage",
+  "image",
+  "Raster",
+  "SvgArtwork",
+]);
 const CONTRAST_MIN = 3;
 /** Square chat stills fail when measurable ink covers less than this fraction of the stage. */
 export const SPARSE_FOCAL_MIN = 0.12;
@@ -14,6 +29,8 @@ export interface PaintScanNode {
   role?: string;
   namespace?: "html" | "svg";
   color?: string;
+  background?: string;
+  props?: { background?: string };
   id?: string;
   path?: string;
   depth?: number;
@@ -112,6 +129,23 @@ function fullBleedFill(
   return undefined;
 }
 
+function nodeFillColor(node: PaintScanNode): string | undefined {
+  if (typeof node.paint?.fill === "string" && node.paint.fill.trim().length > 0) {
+    return node.paint.fill;
+  }
+  if (node.tag === "Code") {
+    const bg = typeof node.background === "string" ? node.background : node.props?.background;
+    if (typeof bg === "string" && bg.trim().length > 0) return bg;
+  }
+  return undefined;
+}
+
+function isCodePainted(node: PaintScanNode): boolean {
+  if (node.tag !== "Code") return false;
+  const fill = nodeFillColor(node)?.trim().toLowerCase();
+  return fill !== "none" && fill !== "transparent";
+}
+
 function stageColor(nodes: readonly PaintScanNode[], loc: PaintScanLocation): string | undefined {
   if (loc.width !== undefined && loc.height !== undefined && loc.width > 0 && loc.height > 0) {
     const bleed = fullBleedFill(nodes, { width: loc.width, height: loc.height });
@@ -121,8 +155,8 @@ function stageColor(nodes: readonly PaintScanNode[], loc: PaintScanLocation): st
   if (background) return background;
   const fill = nodes.find((node) => FILL_TAGS.has(node.tag) && node.paint?.fill);
   if (fill?.paint?.fill) return fill.paint.fill;
-  const painted = nodes.find((node) => node.paint?.fill && node.depth === 0);
-  return painted?.paint?.fill;
+  const painted = nodes.find((node) => nodeFillColor(node) && node.depth === 0);
+  return painted ? nodeFillColor(painted) : undefined;
 }
 
 function hasPaintedStage(nodes: readonly PaintScanNode[], background: string | undefined): boolean {
@@ -130,7 +164,8 @@ function hasPaintedStage(nodes: readonly PaintScanNode[], background: string | u
   return nodes.some(
     (node) =>
       FILL_TAGS.has(node.tag) ||
-      (typeof node.paint?.fill === "string" && node.paint.fill.length > 0) ||
+      nodeFillColor(node) !== undefined ||
+      isCodePainted(node) ||
       node.tag === "Html",
   );
 }
@@ -161,8 +196,9 @@ function textFloor(nodes: readonly PaintScanNode[], node: PaintScanNode, loc: Pa
   for (let i = 0; i < index; i++) {
     const candidate = nodes[i]!;
     if (candidate.spatial?.hidden || candidate.paint?.opacity === 0) continue;
-    if (!candidate.paint?.complex && (candidate.paint?.fill === "none" || candidate.paint?.fill === "transparent")) continue;
-    const painting = candidate.paint?.fill || candidate.paint?.complex || ["Image", "Video", "Plate", "Html"].includes(candidate.tag);
+    const candidateFill = nodeFillColor(candidate);
+    if (!candidate.paint?.complex && (candidateFill === "none" || candidateFill === "transparent")) continue;
+    const painting = candidateFill || candidate.paint?.complex || ["Image", "Video", "Plate", "Html", "Code"].includes(candidate.tag);
     if (!painting || candidate.tag === "Text" || candidate.role === "Text") continue;
     if (candidate.tag.startsWith("Vector") && candidate.tag !== "VectorPath") continue;
     let bounds = candidate.spatial?.bounds ?? boxOf(candidate);
@@ -182,16 +218,17 @@ function textFloor(nodes: readonly PaintScanNode[], node: PaintScanNode, loc: Pa
       if (parent.paint?.complex || parent.paint?.opacity !== undefined && parent.paint.opacity !== 1 || parent.relations?.mask || parent.relations?.filter) { ancestorComplex = true; break; }
       parentPath = parent.parentPath;
     }
-    if (!covers || candidate.tag === "VectorPath" || candidate.tag === "path" || candidate.spatial?.supported === false || ancestorComplex || (candidate.paint?.opacity ?? 1) !== 1 || candidate.paint?.complex || !plainColor(candidate.paint?.fill)) {
+    if (!covers || candidate.tag === "VectorPath" || candidate.tag === "path" || candidate.spatial?.supported === false || ancestorComplex || (candidate.paint?.opacity ?? 1) !== 1 || candidate.paint?.complex || !plainColor(candidateFill)) {
       color = undefined; reason = !covers ? "partially-covered" : "complex-background"; provider = candidate.id ?? candidate.path; continue;
     }
-    color = plainColor(candidate.paint?.fill); reason = undefined; provider = candidate.id ?? candidate.path;
+    color = plainColor(candidateFill); reason = undefined; provider = candidate.id ?? candidate.path;
   }
   for (let i = index + 1; i < nodes.length; i++) {
     const later = nodes[i]!;
     if (later.spatial?.hidden || later.paint?.opacity === 0 || later.path?.startsWith(`${node.path}.`)) continue;
-    if (!later.paint?.complex && (later.paint?.fill === "none" || later.paint?.fill === "transparent")) continue;
-    if (!(later.paint?.fill || later.paint?.complex || ["Image", "Video", "Plate", "Html"].includes(later.tag)) || later.tag === "Text" || later.role === "Text" || (later.namespace === "svg" && later.tag !== "VectorPath" && later.tag !== "path")) continue;
+    const laterFill = nodeFillColor(later);
+    if (!later.paint?.complex && (laterFill === "none" || laterFill === "transparent")) continue;
+    if (!(laterFill || later.paint?.complex || ["Image", "Video", "Plate", "Html", "Code"].includes(later.tag)) || later.tag === "Text" || later.role === "Text" || (later.namespace === "svg" && later.tag !== "VectorPath" && later.tag !== "path")) continue;
     let bounds = later.spatial?.bounds ?? boxOf(later);
     if (bounds && later.spatial?.clip) {
       const c = later.spatial.clip, x = Math.max(bounds.x, c.x), y = Math.max(bounds.y, c.y);
@@ -202,13 +239,33 @@ function textFloor(nodes: readonly PaintScanNode[], node: PaintScanNode, loc: Pa
   return { ...(color ? { color } : {}), ...(reason ? { reason } : {}), ...(provider ? { provider } : {}) };
 }
 
+const PAINTED_VECTOR_SHAPE_TAGS = new Set([
+  "VectorPath",
+  "path",
+  "VectorRect",
+  "rect",
+  "VectorCircle",
+  "circle",
+  "VectorEllipse",
+  "ellipse",
+  "VectorPolygon",
+  "polygon",
+]);
+
 /** Vector bounds are already projected into stage coordinates by walkMediaTree.
  * Definitions and fully hidden ancestor groups cannot contribute visible ink. */
-function paintedVector(node: PaintScanNode, nodes: readonly PaintScanNode[]): boolean {
-  if (node.tag !== "VectorPath" && node.tag !== "path") return false;
+function paintedVector(
+  node: PaintScanNode,
+  nodes: readonly PaintScanNode[],
+  stage: { width: number; height: number },
+): boolean {
+  if (!PAINTED_VECTOR_SHAPE_TAGS.has(node.tag)) return false;
   if (node.geometry?.valid === false || node.paint?.opacity === 0) return false;
+  if ((node.tag === "VectorRect" || node.tag === "rect") && node.bounds && isFullBleed(node.bounds, stage)) {
+    return false;
+  }
   const fill = node.paint?.fill;
-  // A stroke-only path has no measurable fill area in this source estimate.
+  // A stroke-only shape has no measurable fill area in this source estimate.
   if (!(fill && fill !== "none" && fill !== "transparent")) return false;
   for (const ancestor of nodes) {
     if (!node.path || !ancestor.path || !node.path.startsWith(`${ancestor.path}.`)) continue;
@@ -309,7 +366,7 @@ export function scanTreePaintIssues(
         if (visible) opaqueRects.push(visible);
       }
       if ((TEXT_TAGS.has(node.tag) || node.role === "Text") && !texts.includes(node)) continue;
-      const isVector = paintedVector(node, nodes);
+      const isVector = paintedVector(node, nodes, stage);
       if (!isFocal(node, stage) && !isVector) continue;
       const box = isVector ? node.bounds : boxOf(node);
       if (!box) continue;
@@ -334,7 +391,7 @@ export function scanTreePaintIssues(
           return issues;
         }
         issues.push({
-          severity: "error",
+          severity: "warning",
           code: "SPARSE_FOCAL",
           message: `${opaqueRects.length ? "Focal bounds occupy at most" : "Ink occupies"} ${((opaqueRects.length ? possibleFraction : fraction) * 100).toFixed(1)}% of the ${width}×${height} stage (< ${SPARSE_FOCAL_MIN * 100}%)`,
           frame: loc.frame,

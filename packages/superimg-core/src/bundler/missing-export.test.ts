@@ -4,11 +4,11 @@ import { bundleTemplateCode } from "./bundler.js";
 describe("template missing exports", () => {
   it("rejects host runtime imports from interactive authoring", async () => {
     await expect(bundleTemplateCode(`
-      import { defineInteractive, InteractivePlayer } from "@foxworth/superimg/interactive/define";
+      import { defineInteractive, InteractivePlayer } from "@foxworth/superimg/interactive";
       export default defineInteractive({ render: () => InteractivePlayer });
     `, { sourcefile: "bad-interactive.media.ts" })).rejects.toMatchObject({
       code: "TEMPLATE_MISSING_EXPORT",
-      message: expect.stringContaining("'@foxworth/superimg/interactive/define' has no export named 'InteractivePlayer'"),
+      message: expect.stringContaining("'@foxworth/superimg/interactive' has no export named 'InteractivePlayer'"),
     });
   });
 

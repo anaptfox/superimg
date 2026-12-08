@@ -2,35 +2,7 @@ import { describe, expect, it } from "vitest";
 import { diffTakes, formatTakeDiff, takeFromExportBundle } from "./index.js";
 
 describe("@superimg/core/takes", () => {
-  it("diffs two takes across files, duration, and script cues", () => {
-    const fromScript = [
-      "```shot id=open hold=2",
-      "Wide view.",
-      "```",
-      "",
-      "```speech id=line1",
-      "who: fox",
-      "",
-      "Hello world.",
-      "```",
-    ].join("\n");
-
-    const toScript = [
-      "```shot id=open hold=3.5",
-      "Wide view.",
-      "```",
-      "",
-      "```speech id=line1",
-      "who: fox",
-      "",
-      "Hello fireside!",
-      "```",
-      "",
-      "```shot id=close hold=1.5",
-      "Fade out.",
-      "```",
-    ].join("\n");
-
+  it("diffs two takes across files, duration, and snapshotted cues", () => {
     const diff = diffTakes(
       {
         id: "take-1",
@@ -39,6 +11,10 @@ describe("@superimg/core/takes", () => {
         files: [
           { path: "story.script.md", sha256: "111" },
           { path: "film.media.ts", sha256: "222" },
+        ],
+        cues: [
+          { id: "open", kind: "shot", hold: 2, text: "Wide view." },
+          { id: "line1", kind: "speech", who: "fox", text: "Hello world." },
         ],
       },
       {
@@ -50,8 +26,12 @@ describe("@superimg/core/takes", () => {
           { path: "film.media.ts", sha256: "222" },
           { path: "score.wav", sha256: "444" },
         ],
+        cues: [
+          { id: "open", kind: "shot", hold: 3.5, text: "Wide view." },
+          { id: "line1", kind: "speech", who: "fox", text: "Hello fireside!" },
+          { id: "close", kind: "shot", hold: 1.5, text: "Fade out." },
+        ],
       },
-      { fromScript, toScript },
     );
 
     expect(diff.durationDeltaSeconds).toBe(3);

@@ -40,8 +40,8 @@ this discrete loop phase. Encoded video and sound seams still need review.
 ```sh
 env npm_config_manage_package_manager_versions=false pnpm exec vitest run examples/showcase/cleft/model.test.ts
 just cli check examples/showcase/cleft/cleft.media.ts --craft --json
-just cli inspect examples/showcase/cleft/cleft.media.ts --review --review-clips --json
-just cli inspect examples/showcase/cleft/cleft.media.ts --at 8.5s --png
+just cli inspect report examples/showcase/cleft/cleft.media.ts --review --review-clips --json
+just cli inspect still examples/showcase/cleft/cleft.media.ts --at 8.5s
 just cli export examples/showcase/cleft/cleft.media.ts --for 3840x2160.mp4
 just cli export examples/showcase/cleft/cleft.media.ts --variant teaching --for 3840x2160.mp4
 ```

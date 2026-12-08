@@ -11,7 +11,8 @@ describe("CLI edit source", () => {
     const root = await mkdtemp(join(packageRoot, ".edit-source-"));
     try {
       const source = `
-        import { image, sequence, time, Html } from "@foxworth/superimg";
+        import { image, Html } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
         const card = image({
           size: { width: 320, height: 180 },
           render: () => Html({ width: "fill", height: "fill", html: "Hello" }),

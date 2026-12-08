@@ -33,6 +33,7 @@ import {
   type DeterministicMediaDefinition,
   type EncodingOptions,
   type ExactRenderFormat,
+  type ReportFact,
   type ExportProgressEvent,
   type ExportProgressItem,
   type ExportProgressWork,
@@ -48,7 +49,7 @@ import { accessSync, constants as fsConstants, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { deterministicDefinition, mediaForRendition, prepareExportPlan, withoutSource, type PreparedExportPlan } from "./plan.js";
-import { prepareRuntimeResources, type PreparedRuntimeResources, type RuntimeFetch } from "./resources.js";
+import { metricFonts, prepareRuntimeResources, type PreparedRuntimeResources, type RuntimeFetch } from "./resources.js";
 import { convertNativeMedia, inspectNativeMedia } from "./media.js";
 import { CompositionFrameCache, type CompositionFrameCacheOptions } from "./composition-frame-cache.js";
 import { aliasSvgFont, UnsupportedSvgFontAliasError } from "@superimg/core/edge";
@@ -80,6 +81,8 @@ export interface NodeRuntimeAdapterOptions {
   readonly compositionFrameCache?: CompositionFrameCacheOptions;
   /** Maximum total bytes fetched during `prepareNodeMediaExport`. Defaults to 64 MiB. */
   readonly maxFetchedBytes?: number;
+  /** Native codec execution mode (`"auto"` isolates under Electron). */
+  readonly codecWorker?: import("./codec-worker.js").CodecWorkerMode;
 }
 
 export function nodePlaywrightEngineOptions(
@@ -168,6 +171,9 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
       const findings = resources.flatMap((resource) => resource.findings);
       const renderedLayout: JsonObject[] = [];
       if (request.options.renderedLayout === true) {
+        const rawAtPoints = Array.isArray(request.options.at)
+          ? (request.options.at.length > 0 ? request.options.at : [0])
+          : [request.options.at ?? 0];
         for (let index = 0; index < definitions.length; index++) {
           request.options.signal?.throwIfAborted();
           const definition = definitions[index]!;
@@ -175,27 +181,50 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
           const coordinates = selection?.coordinates ?? { variantId: "default", editionId: "default" };
           const width = definition.config?.width ?? 1920;
           const height = definition.config?.height ?? 1080;
-          try {
-            const frame = await renderedFrame(definition, selection?.data ?? definition.sample ?? {}, width, height, request.options.at ?? 0, resources[index]!);
-            const engine = await getEngine();
-            const paint = options.inspectionPaintCapture;
-            const observation = await engine.inspectFrame(
-              definition.medium === "svg" ? svgDocument(frame.svg ?? frame.html, definition, resources[index]!) : frame.compositeHtml,
-              rendererConfig(definition, width, height, resources[index]!, { format: "png", capture: { dpr: paint?.enabled ? paint.dpr : 1 } }),
-              { time: frame.frame / (definition.config?.fps ?? 30), ...(request.options.signal ? { signal: request.options.signal } : {}) },
-              { ...(options.inspectionTraceDirectory ? { tracePath: join(options.inspectionTraceDirectory, `frame-${frame.frame}-${randomUUID()}.zip`) } : {}), ...(paint?.enabled ? { captureTextPair: true } : {}) },
-            );
-            try { options.onInspectionDiagnostics?.({ ...JSON.parse(JSON.stringify(observation.diagnostics)), ...(observation.trace ? { trace: observation.trace } : {}) }); } catch { /* Observation cannot change inspection success. */ }
-            const { paintPair, ...layout } = observation;
-            if (paint?.enabled && paintPair) paint.pair = paintPair;
-            renderedLayout.push({ ...JSON.parse(JSON.stringify(layout)), coordinates, frame: frame.frame, width, height });
-            if (observation.coverage.truncated) findings.push({ severity: "warning", category: "render", code: "RENDERED_LAYOUT_TRUNCATED", message: `Browser layout observation was truncated (limits: ${observation.coverage.maxNodes} nodes, ${observation.coverage.maxTextLength} characters per text field)`, coordinates });
-          } catch (error) {
-            const captured = (error && typeof error === "object" ? error : {}) as { inspectionDiagnostics?: JsonObject; inspectionTrace?: JsonObject };
-            const details = { ...(captured.inspectionDiagnostics ? { diagnostics: captured.inspectionDiagnostics } : {}), ...(captured.inspectionTrace ? { trace: captured.inspectionTrace } : {}) };
-            try { if (Object.keys(details).length) options.onInspectionDiagnostics?.(details); } catch { /* Preserve the original failure. */ }
+          const fps = definition.config?.fps ?? 30;
+          const totalFrames = definition.animated
+            ? (definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(Math.round(parseDuration(definition.config?.duration, "duration", fps) * fps * 1e6) / 1e6)))
+            : 1;
+          const atPoints = rawAtPoints.flatMap((item) => {
+            if (item !== "auto") return [item];
+            return definition.animated && totalFrames > 1
+              ? [...new Set([0, Math.floor(totalFrames / 2), totalFrames - 1])].map((f) => `${f}f` as const)
+              : [0];
+          });
+          const seenFrames = new Set<number>();
+          for (const at of atPoints) {
             request.options.signal?.throwIfAborted();
-            findings.push({ ...nativeFinding("RENDERED_LAYOUT_FAILED", error instanceof Error ? error.message : String(error)), coordinates, ...(Object.keys(details).length ? { details } : {}) });
+            try {
+              const frame = await renderedFrame(definition, selection?.data ?? definition.sample ?? {}, width, height, at, resources[index]!);
+              if (seenFrames.has(frame.frame)) continue;
+              seenFrames.add(frame.frame);
+              const engine = await getEngine();
+              const paint = options.inspectionPaintCapture;
+              const observation = await engine.inspectFrame(
+                definition.medium === "svg" ? svgDocument(frame.svg ?? frame.html, definition, resources[index]!) : frame.compositeHtml,
+                rendererConfig(definition, width, height, resources[index]!, { format: "png", capture: { dpr: paint?.enabled ? paint.dpr : 1 } }),
+                { time: frame.frame / (definition.config?.fps ?? 30), ...(request.options.signal ? { signal: request.options.signal } : {}) },
+                { ...(options.inspectionTraceDirectory ? { tracePath: join(options.inspectionTraceDirectory, `frame-${frame.frame}-${randomUUID()}.zip`) } : {}), ...(paint?.enabled ? { captureTextPair: true } : {}) },
+              );
+              try { options.onInspectionDiagnostics?.({ ...JSON.parse(JSON.stringify(observation.diagnostics)), ...(observation.trace ? { trace: observation.trace } : {}) }); } catch { /* Observation cannot change inspection success. */ }
+              const { paintPair, ...layout } = observation;
+              if (paint?.enabled && paintPair) paint.pair = paintPair;
+              renderedLayout.push({ ...JSON.parse(JSON.stringify(layout)), coordinates, frame: frame.frame, width, height });
+              if (observation.coverage.truncated) findings.push({ severity: "warning", category: "render", code: "RENDERED_LAYOUT_TRUNCATED", message: `Browser layout observation was truncated (limits: ${observation.coverage.maxNodes} nodes, ${observation.coverage.maxTextLength} characters per text field)`, coordinates });
+            } catch (error) {
+              const captured = (error && typeof error === "object" ? error : {}) as { code?: string; inspectionDiagnostics?: JsonObject; inspectionTrace?: JsonObject };
+              const details = { ...(captured.inspectionDiagnostics ? { diagnostics: captured.inspectionDiagnostics } : {}), ...(captured.inspectionTrace ? { trace: captured.inspectionTrace } : {}) };
+              try { if (Object.keys(details).length) options.onInspectionDiagnostics?.(details); } catch { /* Preserve the original failure. */ }
+              request.options.signal?.throwIfAborted();
+              const message = error instanceof Error ? error.message : String(error);
+              const browserMissing = captured.code === "CHROMIUM_MISSING" || /(browser|chromium).+not installed|playwright.+install|executable doesn't exist/i.test(message);
+              findings.push({
+                ...nativeFinding(browserMissing ? "BROWSER_NOT_INSTALLED" : "RENDERED_LAYOUT_FAILED", browserMissing ? "Rendered layout needs Chromium, which is not installed: run `npx superimg setup`" : message),
+                coordinates,
+                ...(Object.keys(details).length ? { details } : {}),
+              });
+              if (browserMissing) break;
+            }
           }
         }
       }
@@ -245,6 +274,7 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
         height,
         ...(request.options.at !== undefined ? { at: request.options.at } : {}),
         ...(request.options.encoding !== undefined ? { encoding: request.options.encoding } : {}),
+        ...(request.options.onReport !== undefined ? { onReport: request.options.onReport } : {}),
         resources: prepared.resources,
         getEngine,
         compositionFrameCache,
@@ -570,6 +600,7 @@ async function renderExact(input: {
   readonly height: number;
   readonly at?: number | string;
   readonly encoding?: Omit<EncodingOptions, "format">;
+  readonly onReport?: ReportFact;
   readonly resources: PreparedRuntimeResources;
   readonly getEngine: () => Promise<PlaywrightEngine>;
   readonly compositionFrameCache: CompositionFrameCache;
@@ -580,7 +611,7 @@ async function renderExact(input: {
   // Document outputs are source representations, never captured frame bytes.
   // Keep them outside this raster cache even when the composed root is HTML.
   if (input.format === "html" || input.format === "svg") {
-    const frame = await renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources);
+    const frame = await renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources, input.onReport);
     if (input.format === "html") {
       return new TextEncoder().encode(htmlDocument(frame.compositeHtml, input.definition, input.resources));
     }
@@ -601,7 +632,7 @@ async function renderExact(input: {
   };
   const outputSize = capturedOutputSize(input.width, input.height, encoding);
   if (encoding.capture?.colorProfile === "display-p3") throw new TypeError("Node capture currently preserves sRGB only");
-  const frameCache = input.definition.medium === "html"
+  const frameCache = input.definition.medium === "html" && input.onReport === undefined
     ? input.compositionFrameCache.lookup({
       definition: input.definition, data: input.data, resources: input.resources, width: input.width, height: input.height,
       outputFps: fps, outputFrame: frameIndex, authoredFps: fps, authoredFrame: frameIndex,
@@ -616,10 +647,9 @@ async function renderExact(input: {
     return bytes;
   };
   if (cached !== undefined) {
-    if (input.format === "png" && input.encoding?.still === undefined) return deliverStill(cached, outputSize);
     return deliverStill(await transcodeStill(cached, input.format, outputSize.width, outputSize.height, input.encoding), outputSize);
   }
-  const frame = await renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources);
+  const frame = await renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources, input.onReport);
   if (frame.lane === "svg" && frame.svg !== undefined) {
     if (input.definition.medium === "svg" && input.encoding?.capture !== undefined) {
       throw new TypeError("Node native SVG rasterization does not support capture options");
@@ -667,9 +697,6 @@ async function renderExact(input: {
     });
     if (input.definition.medium === "html") {
       input.compositionFrameCache.store(frameCache, Uint8Array.from(captured));
-    }
-    if (input.format === "png" && input.encoding?.still === undefined) {
-      return deliverStill(Uint8Array.from(captured), outputSize);
     }
     return deliverStill(
       await transcodeStill(
@@ -763,7 +790,7 @@ async function renderAnimated(input: {
   const fps = input.fps ?? input.definition.config?.fps ?? 30;
   const authoredFps = input.definition.composition?.schedule.fps ?? fps;
   const durationSeconds = duration(input.definition, authoredFps);
-  const authoredFrames = input.definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(durationSeconds * authoredFps));
+  const authoredFrames = input.definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(Math.round(durationSeconds * authoredFps * 1e6) / 1e6));
   const totalFrames = input.totalFrames;
   const encoding: EncodingOptions = { ...(input.encoding ?? {}), format: input.format };
   const resolvedAudio = resolveAudioTimeline(input.resources.audio, {
@@ -859,7 +886,10 @@ async function transcodeStill(
   height: number,
   encoding?: Omit<EncodingOptions, "format">,
 ): Promise<Uint8Array> {
-  if (format === "png" && encoding?.still === undefined) return png;
+  if (format === "png" && encoding?.still === undefined) {
+    const { optimizePngBuffer } = await import("@superimg/playwright/sharp-still-encoder");
+    return optimizePngBuffer(png);
+  }
   const { SharpStillEncoder } = await import("@superimg/playwright/sharp-still-encoder");
   const encoder = new SharpStillEncoder(format);
   try {
@@ -879,6 +909,7 @@ async function renderedFrame(
   height: number,
   at: number | string | undefined,
   resources: PreparedRuntimeResources,
+  onReport?: ReportFact,
 ) {
   const fps = definition.config?.fps ?? 30;
   const durationSeconds = duration(definition, fps);
@@ -896,6 +927,7 @@ async function renderedFrame(
     assets: resources.assetMetadata,
     assetResolver: (name) => resources.assetUrls[name] ?? name,
     composite: definition.medium === "html",
+    ...(onReport !== undefined ? { onReport } : {}),
     preparedStdlib,
     fonts: metricFonts(resources),
   });
@@ -908,21 +940,8 @@ function renderFrameIndex(
 ): number {
   const authoredAt = at ?? definition.poster;
   const seconds = authoredAt === undefined ? 0 : parseRuntimeAt(authoredAt, fps);
-  const totalFrames = definition.composition?.schedule.totalFrames ?? Math.ceil(duration(definition, fps) * fps);
+  const totalFrames = definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(Math.round(duration(definition, fps) * fps * 1e6) / 1e6));
   return Math.max(0, Math.min(totalFrames - 1, Math.round(seconds * fps)));
-}
-
-function metricFonts(resources: PreparedRuntimeResources) {
-  return resources.fonts.flatMap((font, index) => {
-    const data = resources.fontBuffers[index];
-    if (!data) return [];
-    return [{
-      family: font.family,
-      weight: font.weight ?? 400,
-      style: font.style === "italic" ? "italic" as const : "normal" as const,
-      data,
-    }];
-  });
 }
 
 function rendererConfig(
@@ -986,7 +1005,7 @@ function animationFrameCount(
   const fps = authoredFps ?? definition.config?.fps ?? 30;
   const clock = definition.composition?.schedule;
   if (clock) return fps === clock.fps ? clock.totalFrames : Math.max(1, Math.ceil(clock.totalFrames * fps / clock.fps));
-  return Math.max(1, Math.ceil(duration(definition, fps) * fps));
+  return Math.max(1, Math.ceil(Math.round(duration(definition, fps) * fps * 1e6) / 1e6));
 }
 
 function renditionProgressItem(

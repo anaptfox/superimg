@@ -1,5 +1,13 @@
 //! RSC stub — types only. Import hooks/components from @foxworth/superimg/react in Client Components.
 
+export { MediaFrame, type MediaFrameProps } from "./components/MediaFrame.js";
+export type {
+  PassivePlayerProps as PlayerProps,
+  PlayerRef,
+} from "./components/PassivePlayer.js";
+export type { InteractivePlayerProps } from "@superimg/interactive/react";
+export type { UseExportReturn } from "./hooks/useExport.js";
+export type { UsePlayerSessionOptions, UsePlayerSessionReturn } from "./hooks/usePlayerSession.js";
 export type { TimelineProps, TimelineRef } from "./components/Timeline.js";
 export type { ChapterNavProps } from "./components/ChapterNav.js";
 export type { PlayButtonProps } from "./components/PlayButton.js";
@@ -41,12 +49,16 @@ export type {
 export type { RuntimeState, RuntimeStore } from "@superimg/media";
 
 const MSG =
-  '@foxworth/superimg/react is client-only. Use @foxworth/superimg/react/player in Server Components, or mark the file with "use client".';
+  '@foxworth/superimg/react client components/hooks require a "use client" module. MediaFrame works in Server Components.';
 
 function clientOnly(name: string, hint = MSG): never {
   throw new Error(`${name}: ${hint}`);
 }
 
+export const Player = () => clientOnly("Player");
+export const InteractivePlayer = () => clientOnly("InteractivePlayer");
+export const useExport = () => clientOnly("useExport");
+export const usePlayerSession = () => clientOnly("usePlayerSession");
 export const Timeline = () => clientOnly("Timeline");
 export const ChapterNav = () => clientOnly("ChapterNav");
 export const PlayButton = () => clientOnly("PlayButton");

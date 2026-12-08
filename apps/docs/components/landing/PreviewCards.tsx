@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import {
   helloWorldTemplate,

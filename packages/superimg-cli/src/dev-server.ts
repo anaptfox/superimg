@@ -8,10 +8,14 @@ import chokidar from "chokidar";
 import { WebSocketServer, WebSocket } from "ws";
 import {
   resolveTemplatePath, findProjectRoot, normalizeProjectRoot, discoverVideos, type DiscoveredVideo,
-  discoverTemplateAssets, loadCascadingConfig, mergeCascadingIntoRenderConfig,
-  inspectIRAssets, resolveRenderConfig, addDiscoveredDevAssetUrls,
+  discoverAncestorLayouts, discoverTemplateAssets, loadCascadingConfig, mergeCascadingIntoRenderConfig,
+  computeMediaRoute, inspectIRAssets, resolveRenderConfig, addDiscoveredDevAssetUrls,
   resolveDevAssetUrls, resolveDevFonts,
 } from "@foxworth/superimg-node/project-tools";
+import {
+  loadProjectConfig,
+  collectProjectBundlerPlugins,
+} from "@foxworth/superimg-node/config";
 import {
   bundleMediaProgramPair, TEMPLATE_COMPILER_BEHAVIOR,
 } from "@superimg/core/bundler";
@@ -22,7 +26,7 @@ import { createNodeRuntimeAdapter } from "@superimg/node";
 import type { AudioClip, AudioValue, TemplateBundle, DeterministicMediaDefinition, InspectReport, JsonObject, JsonValue, Runtime, RuntimeMediaCoordinates } from "@superimg/types";
 import { AssetRegistry, openRegisteredAsset } from "@superimg/playwright";
 import { hashBytes, normalizeSourceId } from "@superimg/core";
-import { resolveInteractiveClock, resolveInteractiveSize } from "@foxworth/superimg/interactive/define";
+import { resolveInteractiveClock, resolveInteractiveSize } from "@foxworth/superimg/interactive";
 import { createDevMediaApi } from "./dev-server-media.js";
 import { createDevSourceCache } from "./dev-source-cache.js";
 import { randomUUID } from "node:crypto";
@@ -291,6 +295,13 @@ async function serveVideosApi(
   let selectedEntryId: string | undefined;
   let selectedEntryData: Record<string, unknown> | undefined;
   let collectionInfo: Record<string, unknown> | undefined;
+  const loadedProjectConfig = await loadProjectConfig(projectRoot);
+  const projectBundleOpts = {
+    projectRoot,
+    plugins: collectProjectBundlerPlugins(loadedProjectConfig.config),
+    ...(loadedProjectConfig.config.authoringFacades ? { authoringFacades: loadedProjectConfig.config.authoringFacades } : {}),
+    ...(loadedProjectConfig.config.resolve ? { resolve: loadedProjectConfig.config.resolve } : {}),
+  };
   if (isCollection) {
     const sourceId = video.name;
     const state = collectionStates?.get(sourceId);
@@ -298,7 +309,7 @@ async function serveVideosApi(
       collectionStates!.delete(sourceId);
       collectionStates!.set(sourceId, state);
     }
-    defaultCollectionPair = await bundleMediaProgramPair(video.entrypoint, { selection: { variantId: "default", editionId: "default" } });
+    defaultCollectionPair = await bundleMediaProgramPair(video.entrypoint, { ...projectBundleOpts, selection: { variantId: "default", editionId: "default" } });
     const currentDigest = await homeCollectionProjectionDigest(projectRoot, video.name);
     if (state?.projectionDigest !== undefined && state.projectionDigest !== currentDigest) {
         delete state.snapshot;
@@ -330,7 +341,7 @@ async function serveVideosApi(
   const bundleSelection = { ...selection, ...(selectedEntryData === undefined ? {} : { entryData: selectedEntryData as JsonObject }) };
   const getPair = () => defaultCollectionPair && selectedEntryData === undefined && selection.variantId === "default" && selection.editionId === "default"
     ? Promise.resolve(defaultCollectionPair)
-    : bundleMediaProgramPair(video.entrypoint, { selection: bundleSelection });
+    : bundleMediaProgramPair(video.entrypoint, { ...projectBundleOpts, selection: bundleSelection });
   if (type === "template") {
     try {
       const pair = await getPair();
@@ -488,11 +499,10 @@ async function serveVideosApi(
 async function startHomeMode(port: number, devRoot: string, selectedProjectRoot?: string): Promise<DevServer> {
   const projectRoot = normalizeProjectRoot(selectedProjectRoot === undefined ? findProjectRoot() : findProjectRoot(selectedProjectRoot));
   const videos = discoverVideos(projectRoot);
-  const url = `http://localhost:${port}`;
   const collectionStates = new Map<string, HomeCollectionState>();
   const interactionSession = createCliMediaInteractionSession(projectRoot);
   const mediaApi = createDevMediaApi({
-    origin: url,
+    get origin() { return url; },
     sources: new Map(videos.map((video) => [video.name, video.entrypoint])),
     collectionRoute: async (req, res, pathname, authorize) => {
       const match = pathname.match(/^\/api\/videos\/(.+)\/collection\/(snapshot|export)$/);
@@ -601,7 +611,7 @@ async function startHomeMode(port: number, devRoot: string, selectedProjectRoot?
     serveStaticFile(pathname, devRoot, res);
   });
 
-  await listen(server, port);
+  const url = await listen(server, port);
 
   return {
     url,
@@ -631,7 +641,6 @@ async function startSingleVideoMode(
   const templatePath = resolveTemplatePath(template, selectedProjectRoot);
   const projectRoot = normalizeProjectRoot(findProjectRoot(selectedProjectRoot ?? dirname(templatePath)));
   const library = discoverVideos(projectRoot);
-  const url = `http://localhost:${port}?template=/api/template${requestedVariant ? `&variantId=${encodeURIComponent(requestedVariant)}` : ""}${requestedEdition ? `&editionId=${encodeURIComponent(requestedEdition)}` : ""}`;
   const assetRegistry = new AssetRegistry();
   let collectionSnapshot = initialCollectionSnapshot;
   const isCollectionSource = initialCollectionSnapshot !== undefined || collectionSource;
@@ -652,7 +661,7 @@ async function startSingleVideoMode(
     stale: collectionSnapshot === undefined,
   } : undefined;
   const mediaApi = createDevMediaApi({
-    origin: `http://localhost:${port}`,
+    get origin() { return origin; },
     sources: new Map([...library.map((video) => [normalizeSourceId(video.name), video.entrypoint] as const), [normalizeSourceId(basename(templatePath)), templatePath]]),
     collectionRoute: async (req, res, pathname, authorize) => {
       if (pathname !== "/api/collection/snapshot" && pathname !== "/api/collection/export") return false;
@@ -750,8 +759,21 @@ async function startSingleVideoMode(
       ? undefined
       : collectionSnapshot?.entries.find((item) => item.id === selectedEntryId);
     if (collectionSnapshot && selectedEntryId !== undefined && !selectedEntry) throw new TypeError(`Unknown collection entry ${JSON.stringify(selectedEntryId)}`);
+    const loadedCfg = await loadProjectConfig(projectRoot);
+    const cascading = await loadCascadingConfig(templatePath, projectRoot);
+    const ancestorLayouts = discoverAncestorLayouts(templatePath, projectRoot);
+    const relPath = relative(projectRoot, templatePath).replaceAll("\\", "/");
+    const route = computeMediaRoute(relPath, loadedCfg.config.mediaDir);
+    const layoutContext = ancestorLayouts.length > 0 || Object.keys(cascading).length > 0
+      ? { config: cascading, route: { ...route, relativePath: relPath }, projectRoot }
+      : undefined;
     const { iife: rawIife, esm: rawEsm } = await bundleMediaProgramPair(templatePath, {
       projectRoot,
+      plugins: collectProjectBundlerPlugins(loadedCfg.config),
+      ...(loadedCfg.config.authoringFacades ? { authoringFacades: loadedCfg.config.authoringFacades } : {}),
+      ...(loadedCfg.config.resolve ? { resolve: loadedCfg.config.resolve } : {}),
+      ...(ancestorLayouts.length > 0 ? { ancestorLayouts } : {}),
+      ...(layoutContext ? { layoutContext } : {}),
       onDependencies: watchDependencies,
       selection: { variantId: selection.variantId, editionId: selection.editionId, ...((selectedEntry?.data ?? (isCollectionSource ? undefined : entryData)) === undefined ? {} : { entryData: (selectedEntry?.data ?? entryData) as JsonObject }) },
     });
@@ -759,7 +781,6 @@ async function startSingleVideoMode(
     const compiled = compileTemplate(rawIife);
     if (compiled.error || (!compiled.media && !compiled.interactive)) throw compiled.error ?? new Error("Template compilation failed");
     assertInteractiveSelection(compiled.interactive, selection);
-    const cascading = await loadCascadingConfig(templatePath, projectRoot);
     const media = compiled.media && Object.freeze({ ...compiled.media, config: Object.freeze(mergeCascadingIntoRenderConfig(compiled.media.config, cascading)) }) as DeterministicMediaDefinition<JsonObject>;
     const interactive = compiled.interactive;
     const coordinates = Object.freeze({ ...(selectedEntryId === undefined ? {} : { entryId: selectedEntryId }), variantId: selection.variantId, editionId: selection.editionId });
@@ -909,14 +930,17 @@ async function startSingleVideoMode(
     ws.on("close", () => clients.delete(ws));
   });
 
-  // Collect _config.ts files from template dir up to project root so config
-  // changes also trigger a reload (mirroring the loadCascadingConfig walk).
+  // Collect _config.ts, _collection.ts, and _layout.ts files from template dir
+  // up to project root so config/layout changes trigger hot reload.
   const configsToWatch: string[] = [];
   {
     let dir = dirname(templatePath);
     while (dir && dir.length >= projectRoot.length) {
-      const cp = join(dir, "_config.ts");
-      configsToWatch.push(cp);
+      configsToWatch.push(
+        join(dir, "_config.ts"),
+        join(dir, "_collection.ts"),
+        join(dir, "_layout.ts"),
+      );
       const parent = dirname(dir);
       if (parent === dir) break;
       dir = parent;
@@ -1117,7 +1141,7 @@ async function startSingleVideoMode(
   });
 
   server.on("upgrade", (request, socket, head) => {
-    const reqUrl = new URL(request.url || "", `http://localhost:${port}`);
+    const reqUrl = new URL(request.url || "", origin);
     if (reqUrl.pathname === "/ws") {
       wss.handleUpgrade(request, socket, head, (ws) => wss.emit("connection", ws, request));
     } else {
@@ -1125,7 +1149,8 @@ async function startSingleVideoMode(
     }
   });
 
-  await listen(server, port);
+  const origin = await listen(server, port);
+  const url = `${origin}?template=/api/template${requestedVariant ? `&variantId=${encodeURIComponent(requestedVariant)}` : ""}${requestedEdition ? `&editionId=${encodeURIComponent(requestedEdition)}` : ""}`;
 
   return {
     url,
@@ -1206,10 +1231,15 @@ function serveStaticFile(pathname: string, devRoot: string, res: ServerResponse)
   res.end(readFileSync(filePath));
 }
 
-function listen(server: Server, port: number): Promise<void> {
+function listen(server: Server, port: number): Promise<string> {
   return new Promise((resolve, reject) => {
     server.once("error", reject);
-    server.listen(port, () => resolve());
+    server.listen(port, () => {
+      server.off("error", reject);
+      const address = server.address();
+      if (!address || typeof address === "string") return reject(new Error("Expected a TCP listener"));
+      resolve(`http://localhost:${address.port}`);
+    });
   });
 }
 

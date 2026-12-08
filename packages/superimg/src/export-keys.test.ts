@@ -19,7 +19,6 @@ const MINIFIED_NAME = /^[a-z_$][a-z0-9_$]?$/i;
 /** Public names that are intentionally 1–2 characters. */
 const PUBLIC_SHORT_NAMES: Readonly<Record<string, readonly string[]>> = {
   ".": ["h"], // hyperscript
-  "./film": ["r"], // rectangle
 };
 
 interface ExportTarget {

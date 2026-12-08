@@ -1,11 +1,11 @@
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 import { createPreviewInspection } from "@foxworth/superimg/inspection";
 import { createPreviewInteractionMount } from "@foxworth/superimg/inspection/boundary";
 import { isWebMcpAvailable, registerWebMcpBinding, webMcpTools } from "@foxworth/boundary/webmcp";
-import { prepareProgram } from "@foxworth/superimg/composition/prepare";
-import { InteractivePlayerController } from "@foxworth/superimg/interactive/player";
-import { time } from "@foxworth/superimg";
+import { prepareProgram } from "@foxworth/superimg/compose";
+import { InteractivePlayerController } from "@foxworth/superimg/interactive";
+import { time } from "@foxworth/superimg/compose";
 import { colors, fixtureProgram, lesson, size, still } from "./programs.js";
 
 const caseName = new URL(location.href).searchParams.get("case") ?? "seven";

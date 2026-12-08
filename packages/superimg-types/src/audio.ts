@@ -27,6 +27,8 @@ export interface AudioClip {
   role?: AudioRole;
   at?: Duration;
   atScene?: string;
+  /** Optional visual impact timestamp that this SFX/Foley clip is synced to (enables early-Foley verification). */
+  syncAt?: Duration;
   trim?: { in?: Duration; out?: Duration };
   duration?: Duration;
   loop?: boolean;
@@ -66,6 +68,8 @@ export interface ResolvedAudioClip {
   src: string;
   role: AudioRole;
   atSeconds: number;
+  /** Resolved visual impact timestamp when `clip.syncAt` was declared. */
+  syncAtSeconds?: number;
   placementDurationSeconds: number;
   trimInSeconds: number;
   trimOutSeconds: number | null;

@@ -1,6 +1,7 @@
-import { Html, choose, sequence, time, video } from "@foxworth/superimg";
+import { Html, video } from "@foxworth/superimg";
+import { choose, sequence, time } from "@foxworth/superimg/compose";
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 
 const size = { width: 320, height: 180 } as const;
 const fps = 10;

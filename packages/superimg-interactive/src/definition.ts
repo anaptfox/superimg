@@ -1,6 +1,12 @@
+import { delegateSceneActions } from "./delegated-actions.js";
 import { sceneProjectionInput } from "@superimg/stdlib/scene-semantic";
 import { isMediaElement } from "@superimg/types";
 import { resolveSceneTree, collectSceneSnapshots } from "@superimg/stdlib/tree";
+import {
+  evaluateStateMachine,
+  type StateMachineDefinition,
+  type StateMachineEvent,
+} from "@superimg/stdlib/state-machine";
 //! Omakase authoring for one live, explorable media experience.
 
 import type {
@@ -10,6 +16,7 @@ import type {
   MediaDefinition,
   RenderContext,
   InteractiveCompositionRuntime,
+  VideoDefinition,
 } from "@superimg/types";
 import { Frame, Html, h } from "@superimg/stdlib/tree";
 import { lower } from "@superimg/stdlib/tree/lower";
@@ -17,12 +24,14 @@ import type {
   DefineInteractiveInput,
   InteractiveDefinition,
   SceneGuide,
+  SceneActionEvent,
   SceneRuntimeInput,
   SceneSnapshot,
   SceneStyleRenderer,
 } from "./contracts.js";
 import {
   interactiveSceneAtFrame,
+  interactiveStepAtFrame,
   layoutInteractiveGuide,
   parseInteractiveDuration,
 } from "./guide-controller.js";
@@ -93,6 +102,8 @@ export function defineInteractive<TData = JsonObject>(
           getFrame: () => number,
           listener: (event: {
             readonly action: string;
+            readonly trigger?: SceneActionEvent["trigger"];
+            readonly progress?: number;
             readonly nodeId: string;
             readonly frame: number;
           }) => void,
@@ -103,8 +114,8 @@ export function defineInteractive<TData = JsonObject>(
   return definition;
 }
 
-export function resolveInteractiveClock(
-  guide: SceneGuide,
+export function resolveInteractiveClock<TData = Record<string, unknown>>(
+  guide: SceneGuide<TData>,
   fps = INTERACTIVE_DEFAULT_FPS,
 ): InteractiveClock {
   if (!Number.isInteger(fps) || fps <= 0) {
@@ -141,6 +152,8 @@ export interface InteractiveRuntimeTemplate<TData> extends MediaDefinition<
     getFrame: () => number,
     listener: (event: {
       readonly action: string;
+      readonly trigger?: SceneActionEvent["trigger"];
+      readonly progress?: number;
       readonly nodeId: string;
       readonly frame: number;
     }) => void,
@@ -159,9 +172,161 @@ export function lowerInteractiveDefinition<TData>(
   return lowerInteractiveRuntime(definition, options);
 }
 
+/** One scripted or recorded interaction point along a deterministic timeline. */
+export interface InteractivePathKeyframe<TData = Record<string, unknown>> {
+  /** Timestamp in seconds (>= 0) when this interaction takes effect. */
+  readonly atSeconds: number;
+  /** Optional shallow data patch applied cumulatively from `atSeconds` onward. */
+  readonly data?: Partial<TData>;
+  /** Optional trigger name fired at `atSeconds` for `options.stateMachine`. */
+  readonly trigger?: string;
+  /** Optional guide step id to activate at `atSeconds` (applies that step's data and scene overrides). */
+  readonly step?: string;
+  /** Optional scene overrides merged from `atSeconds` onward. */
+  readonly scene?: SceneRuntimeInput;
+}
+
+export interface RecordPathOptions extends LowerInteractiveOptions {
+  /** Frame rate override (defaults to `INTERACTIVE_DEFAULT_FPS`). */
+  readonly fps?: number;
+  /** Total duration in seconds (defaults to max of guide duration and last keyframe + 1s). */
+  readonly durationSeconds?: number;
+  /** Canvas size override (defaults to interactive definition size). */
+  readonly size?: CanvasSize;
+  /** Optional pure state machine evaluated against keyframe triggers/data at each frame. */
+  readonly stateMachine?: StateMachineDefinition;
+  /** Property key under `ctx.data` where the full `StateMachineEvaluation` is attached (default `"stateMachine"`). */
+  readonly stateKey?: string;
+}
+
+/**
+ * Project a live `InteractiveDefinition` + a deterministic sequence of
+ * parameter/step keyframes into a pure `VideoDefinition` usable anywhere
+ * deterministic media is accepted (`Program`, `verify()`, `diffTrajectories()`,
+ * `DisplayList v1`, and MP4/PNG/WebM export).
+ */
+export function recordPath<TData extends Record<string, unknown> = Record<string, unknown>>(
+  definition: InteractiveDefinition<TData>,
+  keyframes: readonly InteractivePathKeyframe<TData>[],
+  options: RecordPathOptions = {},
+): VideoDefinition<TData> {
+  assertInteractiveDefinition<TData>(definition);
+  const fps = options.fps ?? INTERACTIVE_DEFAULT_FPS;
+  const clock = resolveInteractiveClock(definition.guide, fps);
+  const size = resolveInteractiveSize(options.size ?? definition.size);
+
+  const sorted = keyframes.map((kf, idx) => {
+    if (!Number.isFinite(kf.atSeconds) || kf.atSeconds < 0) {
+      throw new RangeError(`recordPath() keyframe[${idx}].atSeconds must be a non-negative finite number`);
+    }
+    if (kf.step !== undefined && !definition.guide.steps.some((s) => s.id === kf.step)) {
+      throw new RangeError(`recordPath() keyframe[${idx}] references unknown guide step "${kf.step}"`);
+    }
+    return { kf, idx };
+  });
+  sorted.sort((a, b) => (a.kf.atSeconds !== b.kf.atSeconds ? a.kf.atSeconds - b.kf.atSeconds : a.idx - b.idx));
+  const ordered = sorted.map((entry) => entry.kf);
+
+  const lastAt = ordered.length > 0 ? ordered[ordered.length - 1]!.atSeconds : 0;
+  const durationSeconds =
+    options.durationSeconds !== undefined
+      ? options.durationSeconds
+      : Math.max(clock.durationSeconds, ordered.length > 0 ? lastAt + 1 : 0);
+  if (!Number.isFinite(durationSeconds) || durationSeconds <= 0) {
+    throw new RangeError("recordPath() durationSeconds must be a positive finite number");
+  }
+
+  const stepsById = new Map(definition.guide.steps.map((s) => [s.id, s]));
+  const baseRuntime = lowerInteractiveRuntime(definition, {
+    ...(options.sceneRenderer ? { sceneRenderer: options.sceneRenderer } : {}),
+    ...(options.sceneStyle !== undefined ? { sceneStyle: options.sceneStyle } : {}),
+  });
+
+  const media: VideoDefinition<TData> = {
+    kind: "media",
+    media: "video",
+    fallbackFormat: "mp4",
+    medium: "html",
+    animated: true,
+    ...(definition.mediaCapabilities?.version === 0
+      ? { mediaCapabilities: definition.mediaCapabilities }
+      : {}),
+    config: {
+      width: size.width,
+      height: size.height,
+      fps,
+      duration: `${durationSeconds}s`,
+      temporal: "once",
+    },
+    ...(definition.sample !== undefined ? { sample: definition.sample } : {}),
+    render(ctx) {
+      const t = ctx.timeline.seconds;
+      const stateEvents: StateMachineEvent[] = options.stateMachine
+        ? ordered.map((kf) => ({
+            atSeconds: kf.atSeconds,
+            ...(kf.trigger !== undefined ? { trigger: kf.trigger } : {}),
+            ...(kf.data ? { inputs: kf.data as Record<string, unknown> } : {}),
+          }))
+        : [];
+      const baseData: Record<string, unknown> = {
+        ...((definition.sample ?? {}) as Record<string, unknown>),
+        ...((ctx.data ?? {}) as Record<string, unknown>),
+      };
+      let mergedData: Record<string, unknown> = { ...baseData };
+      let mergedScene: SceneRuntimeInput = {};
+
+      for (const kf of ordered) {
+        if (kf.atSeconds > t + 1e-6) break;
+        if (kf.step) {
+          const stepDef = stepsById.get(kf.step);
+          if (stepDef?.data && typeof stepDef.data === "object") {
+            mergedData = { ...mergedData, ...(stepDef.data as Record<string, unknown>) };
+          }
+          if (stepDef?.scene) {
+            mergedScene = mergeSceneInput(mergedScene, stepDef.scene);
+          }
+        }
+        if (kf.data && typeof kf.data === "object") {
+          mergedData = { ...mergedData, ...(kf.data as Record<string, unknown>) };
+        }
+        if (kf.scene) {
+          mergedScene = mergeSceneInput(mergedScene, kf.scene);
+        }
+      }
+
+      if (options.stateMachine) {
+        const evalResult = evaluateStateMachine(
+          options.stateMachine,
+          stateEvents,
+          t,
+          baseData,
+        );
+        const stateKey = options.stateKey ?? "stateMachine";
+        mergedData = {
+          ...mergedData,
+          ...evalResult.values,
+          [stateKey]: evalResult,
+        };
+      }
+
+      baseRuntime.setInteractiveScene(mergedScene);
+      try {
+        return baseRuntime.render({
+          ...ctx,
+          data: mergedData as TData,
+        });
+      } finally {
+        baseRuntime.setInteractiveScene({});
+      }
+    },
+  };
+  return media;
+}
+
 /** @internal One complete immutable request, never exposed as authored data. */
 export interface InteractiveEvaluationInput<TData> {
   readonly hostData: TData;
+  readonly guideOverrides?: Partial<TData>;
   readonly scene: SceneRuntimeInput;
   readonly size?: CanvasSize;
   readonly sceneStyle?: string | undefined;
@@ -236,6 +401,8 @@ function lowerInteractiveRuntime<TData>(
     render(ctx) {
       const input = readInput?.(ctx.data);
       if (input) ctx = { ...ctx, data: { ...input.hostData } };
+      const stepData = interactiveStepAtFrame(layout, ctx.timeline.frame)?.data;
+      if (stepData && typeof stepData === "object") ctx = { ...ctx, data: { ...ctx.data, ...stepData, ...(input?.guideOverrides ?? {}) } };
       const sceneStyle = input ? input.sceneStyle : options.sceneStyle;
       latestSceneId = ctx.sceneId;
       const guideScene = interactiveSceneAtFrame(layout, ctx.timeline.frame);
@@ -293,13 +460,37 @@ function lowerInteractiveRuntime<TData>(
             },
           });
       }
+      const registered = new Set(scene.snapshot().nodes.map(node => node.id));
       const registerOrdinary = (
         node: import("@superimg/types").MediaElement,
       ) => {
         if (node.props.semantic) {
-          const { hit: _hit, ...semantic } = node.props.semantic;
+          const semantic = node.props.semantic;
           const id = node.props["data-si-node"];
-          if (typeof id === "string") scene.register({ ...semantic, id });
+          if (typeof id === "string" && !registered.has(id)) { scene.register({ ...semantic, id }); registered.add(id); }
+        }
+        // Structured code hits are emitted as descendants only during lowering.
+        // Register them before lowering so accepted semantic state authorizes them.
+        if (node.type === "Code" && Array.isArray(node.props.hitRegions)) {
+          for (const value of node.props.hitRegions) {
+            if (!value || typeof value !== "object") continue;
+            const hit = value as { nodeId?: unknown; actions?: unknown; x?: unknown; y?: unknown; width?: unknown; height?: unknown };
+            if (typeof hit.nodeId !== "string" || registered.has(hit.nodeId) || !Array.isArray(hit.actions) || !hit.actions.every(action => typeof action === "string")) continue;
+            const localHit = [hit.x, hit.y, hit.width, hit.height].every(v => typeof v === "number" && Number.isFinite(v))
+              ? { hit: { kind: "rect" as const, x: hit.x as number, y: hit.y as number, width: hit.width as number, height: hit.height as number } } : {};
+            scene.register({ id: hit.nodeId, kind: "code-hit", actions: hit.actions, ...localHit });
+            registered.add(hit.nodeId);
+          }
+        }
+        // Native Scene artwork may already contain a typed SVG hit target.
+        const id = node.props["data-si-node"];
+        const actions = node.props["data-si-actions"];
+        if (typeof id === "string" && typeof actions === "string" && !registered.has(id)) {
+          const { x, y, width, height } = node.props;
+          const localHit = node.type === "rect" && [x, y, width, height].every(v => typeof v === "number" && Number.isFinite(v))
+            ? { hit: { kind: "rect" as const, x: x as number, y: y as number, width: width as number, height: height as number } } : {};
+          scene.register({ id, kind: "hit", actions: actions.trim().split(/\s+/).filter(Boolean), ...localHit });
+          registered.add(id);
         }
         const walk = (child: import("@superimg/types").MediaChild): void => {
           if (Array.isArray(child)) child.forEach(walk);
@@ -389,6 +580,8 @@ export function attachInteractiveActions(
   getFrame: () => number,
   listener: (event: {
     readonly action: string;
+    readonly trigger?: SceneActionEvent["trigger"];
+    readonly progress?: number;
     readonly nodeId: string;
     readonly frame: number;
   }) => void,
@@ -399,35 +592,10 @@ export function attachInteractiveActions(
   const documentRoot = iframe.contentDocument;
   if (!documentRoot) return () => undefined;
   ensureInteractiveActionPolicy(documentRoot);
-  const handler = (event: Event) => {
-    const target = event.target as Element | null;
-    const node = target?.closest?.("[data-si-node][data-si-actions]");
-    const sceneId =
-      typeof getSceneId === "function" ? getSceneId() : getSceneId;
-    if (
-      !node ||
-      node.closest("[data-si-scene-id]")?.getAttribute("data-si-scene-id") !==
-        sceneId
-    )
-      return;
-    const nodeId = node.getAttribute("data-si-node");
-    const actions = (node.getAttribute("data-si-actions") ?? "")
-      .trim()
-      .split(/\s+/)
-      .filter(Boolean);
-    const explicit =
-      target?.closest?.("[data-si-action]")?.getAttribute("data-si-action") ??
-      null;
-    const action =
-      explicit && actions.includes(explicit)
-        ? explicit
-        : actions.length === 1
-          ? actions[0]
-          : null;
-    if (nodeId && action) listener({ action, nodeId, frame: getFrame() });
-  };
-  documentRoot.addEventListener("click", handler, true);
-  return () => documentRoot.removeEventListener("click", handler, true);
+  return delegateSceneActions(documentRoot, () => ({
+    sceneId: typeof getSceneId === "function" ? getSceneId() : getSceneId,
+    frame: getFrame(),
+  }), listener);
 }
 
 const actionPolicies = new WeakMap<Document, HTMLStyleElement>();

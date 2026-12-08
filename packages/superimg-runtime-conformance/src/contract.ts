@@ -32,8 +32,8 @@ export interface RuntimeConformanceProfile {
   readonly init?: (options?: InitOptions) => Promise<Runtime>;
 }
 
-// Includes the bundled Inter 400/500/700 face hashes (fonts are part of the program digest).
-const EXPECTED_STILL_PROGRAM_DIGEST = "a6fd8deccc02ff1669e870382088d8965f173a7eb0f83755d4d1fa3f5b2f6327";
+// Includes the bundled Inter + JetBrains Mono default face hashes (fonts are part of the program digest).
+const EXPECTED_STILL_PROGRAM_DIGEST = "37520343e92fc214b3b17daa18ca34cd46adf51ad495fdfb68cd5a8446af2e3d";
 
 export function registerRuntimeConformance(profile: RuntimeConformanceProfile): void {
   const startRuntime = (options?: InitOptions): Promise<Runtime> =>

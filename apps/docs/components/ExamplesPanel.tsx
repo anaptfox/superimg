@@ -14,7 +14,7 @@ import {
 } from "@/components/ui/hover-card";
 import { Input } from "@/components/ui/input";
 import { SheetHeader, SheetTitle } from "@/components/ui/sheet";
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import { useIsMobile } from "@/hooks/use-mobile";
 import { usePlaygroundExample } from "@/lib/playground/example";
 import {

@@ -8,8 +8,27 @@ import { MEDIA_ARRANGE_STILL_SPEC } from "./arrange-spec.js";
 const SHA256 = { type: "string", pattern: "^[a-f0-9]{64}$" } as const;
 const NON_EMPTY = { type: "string", minLength: 1 } as const;
 const SOURCE_PROPERTIES = { source: NON_EMPTY } as const;
-const AT_SCHEMA = {
+const AT_SINGLE_SCHEMA = {
   anyOf: [{ type: "number", minimum: 0 }, NON_EMPTY],
+} as const satisfies JsonSchema;
+const AT_SCHEMA = {
+  anyOf: [
+    AT_SINGLE_SCHEMA,
+    { type: "array", minItems: 1, items: AT_SINGLE_SCHEMA },
+  ],
+} as const satisfies JsonSchema;
+const TIMINGS_MS_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["total"],
+  properties: {
+    hash: { type: "number", minimum: 0 },
+    compile: { type: "number", minimum: 0 },
+    resources: { type: "number", minimum: 0 },
+    staticCheck: { type: "number", minimum: 0 },
+    browserLayout: { type: "number", minimum: 0 },
+    total: { type: "number", minimum: 0 },
+  },
 } as const satisfies JsonSchema;
 const TARGET_SCHEMA = {
   type: "object",
@@ -145,7 +164,10 @@ const RUNTIME_COVERAGE_SCHEMA = {
     geometry: { type: "object", additionalProperties: false, required: ["sourceEstimatedNodes", "fontMeasuredNodes", "browserMeasuredNodes", "opaqueRegions"], properties: {
       sourceEstimatedNodes: { type: "integer", minimum: 0 }, fontMeasuredNodes: { type: "integer", minimum: 0 }, browserMeasuredNodes: { type: "integer", minimum: 0 }, opaqueRegions: { type: "integer", minimum: 0 }, browserOpaqueRegions: { type: "integer", minimum: 0 },
     } },
-    unsupported: { type: "array", items: NON_EMPTY }, visual: { const: "unreviewed" },
+    unsupported: { type: "array", items: NON_EMPTY },
+    approximateFonts: { type: "array", items: NON_EMPTY },
+    unverifiedTextPaintNodes: { type: "integer", minimum: 0 },
+    visual: { const: "unreviewed" },
   },
 } as const satisfies JsonSchema;
 
@@ -206,9 +228,106 @@ function sourceReportSchema(
       relativePath: NON_EMPTY,
       programHash: SHA256,
       report,
+      timingsMs: TIMINGS_MS_SCHEMA,
     },
   };
 }
+
+const CHECK_BATCH_ITEM_INPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["source"],
+  properties: {
+    source: NON_EMPTY,
+    at: AT_SCHEMA,
+    data: { type: "object" },
+    entryId: NON_EMPTY,
+    entryIds: { type: "array", items: NON_EMPTY },
+    variantId: NON_EMPTY,
+    editionId: NON_EMPTY,
+    snapshot: MEDIA_COLLECTION_SNAPSHOT_SCHEMA,
+    renderedLayout: { type: "boolean" },
+    craft: { type: "boolean" },
+  },
+} as const satisfies JsonSchema;
+
+const CHECK_BATCH_INPUT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["sources"],
+  properties: {
+    sources: { type: "array", items: CHECK_BATCH_ITEM_INPUT_SCHEMA },
+    renderedLayout: { type: "boolean" },
+    concurrency: { type: "integer", minimum: 1, maximum: 32 },
+    craft: { type: "boolean" },
+    cache: { anyOf: [{ type: "boolean" }, NON_EMPTY] },
+    cacheSalt: NON_EMPTY,
+  },
+} as const satisfies JsonSchema;
+
+const CHECK_BATCH_ENTRY_RESULT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["entryId", "ok", "programDigest", "findings"],
+  properties: {
+    entryId: NON_EMPTY,
+    ok: { type: "boolean" },
+    programDigest: { anyOf: [NON_EMPTY, { type: "null" }] },
+    findings: { type: "array", items: RUNTIME_FINDING_SCHEMA },
+    coverage: RUNTIME_COVERAGE_SCHEMA,
+  },
+} as const satisfies JsonSchema;
+
+const CHECK_BATCH_ITEM_RESULT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["index", "requested", "sourceId", "relativePath", "ok", "programDigest", "findings"],
+  properties: {
+    index: { type: "integer", minimum: 0 },
+    requested: NON_EMPTY,
+    sourceId: NON_EMPTY,
+    relativePath: NON_EMPTY,
+    ok: { type: "boolean" },
+    programDigest: { anyOf: [NON_EMPTY, { type: "null" }] },
+    programHash: SHA256,
+    graphHash: NON_EMPTY,
+    snapshotDigest: NON_EMPTY,
+    cached: { type: "boolean" },
+    cacheable: { type: "boolean" },
+    findings: { type: "array", items: RUNTIME_FINDING_SCHEMA },
+    coverage: RUNTIME_COVERAGE_SCHEMA,
+    entries: { type: "array", items: CHECK_BATCH_ENTRY_RESULT_SCHEMA },
+    error: {
+      type: "object",
+      additionalProperties: false,
+      required: ["code", "message"],
+      properties: { code: NON_EMPTY, message: { type: "string" } },
+    },
+    skipped: NON_EMPTY,
+    timingsMs: TIMINGS_MS_SCHEMA,
+  },
+} as const satisfies JsonSchema;
+
+const CHECK_BATCH_RESULT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["schemaVersion", "kind", "ok", "results"],
+  properties: {
+    schemaVersion: { const: 0 },
+    kind: { const: "media-project-check-batch" },
+    ok: { type: "boolean" },
+    results: { type: "array", items: CHECK_BATCH_ITEM_RESULT_SCHEMA },
+    timingsMs: {
+      type: "object",
+      additionalProperties: false,
+      required: ["hash", "total"],
+      properties: {
+        hash: { type: "number", minimum: 0 },
+        total: { type: "number", minimum: 0 },
+      },
+    },
+  },
+} as const satisfies JsonSchema;
 
 const CHECK_RESULT_SCHEMA = sourceReportSchema("media-source-check", CHECK_REPORT_SCHEMA);
 const INSPECT_RESULT_SCHEMA = sourceReportSchema(
@@ -462,6 +581,14 @@ export const MEDIA_INTERACTION_SPECS = Object.freeze({
     reads: ["media.sources"],
     changes: [],
     summary: "Discover authored media sources without evaluating modules",
+  }),
+  checkBatch: Object.freeze({
+    id: MEDIA_INTERACTION_IDS.checkBatch,
+    input: CHECK_BATCH_INPUT_SCHEMA,
+    output: CHECK_BATCH_RESULT_SCHEMA,
+    reads: ["media.sources"],
+    changes: [],
+    summary: "Batch-check multiple media sources with session compile cache, pooled Chromium, and optional disk cache",
   }),
   check: Object.freeze({
     id: MEDIA_INTERACTION_IDS.check,

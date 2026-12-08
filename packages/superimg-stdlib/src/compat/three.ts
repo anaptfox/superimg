@@ -2,10 +2,10 @@ import { token as readyToken } from "../ready.js";
 import { graphicsKey, retainedResourcesScript } from "../viz/retained.js";
 
 /** Historical compatibility version; keep aligned with the installed preload. */
-export const THREE_VERSION = "0.184.0";
+export const THREE_VERSION = "0.187.0";
 
 /** Historical ESM URL recognized by the offline compatibility preload. */
-export const THREE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.min.js`;
+export const THREE_MODULE = `https://cdn.jsdelivr.net/npm/three@${THREE_VERSION}/build/three.module.js`;
 
 export interface ThreeSceneOpts {
   width: number;

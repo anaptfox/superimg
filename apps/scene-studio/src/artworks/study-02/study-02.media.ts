@@ -1,4 +1,4 @@
-import { captionStates, centeredCamera, defineInteractive, focusOn } from "@foxworth/superimg/interactive/define";
+import { captionStates, centeredCamera, defineInteractive, focusOn } from "@foxworth/superimg/interactive";
 import { Html } from "@foxworth/superimg";
 
 const ACTS = ["intro", "hold"] as const;
@@ -114,7 +114,7 @@ export default defineInteractive({
       `<div class="art-caption-stack">${captionHtml}</div>`,
       { role: "narration", space: "screen" },
     );
-    return Html({ width: "fill", height: "fill", html: `<style>${inlineCss}</style><div class="scene-root${debugClass}" style="${std.css({ width, height }, std.css.center())}">
+    return Html({ width: "fill", height: "fill", html: `<style>${inlineCss}</style><div class="scene-root${debugClass}" style="width:${width}px;height:${height}px;display:flex;align-items:center;justify-content:center;">
       ${storyLayer}
       ${captionLayer}
     </div>` });

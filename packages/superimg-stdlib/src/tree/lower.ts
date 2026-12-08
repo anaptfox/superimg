@@ -1,13 +1,15 @@
+import { lowerScreenFilters } from "./vector-screen-filter.js";
 //! Lower a media tree to an HTML or SVG markup string.
 
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
-import { css } from "../css.js";
+import { css } from "./style-serialize.js";
 import { escapeHtml } from "../escape-html.js";
-import { isMediaElement } from "./h.js";
+import { h, isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
 import { typographyForPaint } from "./typography.js";
 import { formatVectorPoints, type VectorPointsValue } from "./vector.js";
 import type { TextMeasurer } from "../svg/measure.js";
+import { isStructuredCodeProps } from "./structured-code.js";
 
 const HTML_VOID = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
@@ -19,7 +21,7 @@ const PRIMITIVE_TAG: Record<string, string> = {
   Stack: "div",
   Text: "p",
   Safe: "div",
-  Code: "pre",
+  Code: "div",
   Spacer: "div",
   Fill: "div",
   Image: "div",
@@ -47,6 +49,7 @@ const VECTOR_TAG: Record<string, string> = {
   VectorMergeNode: "feMergeNode",
   VectorTurbulence: "feTurbulence",
   VectorDisplacementMap: "feDisplacementMap",
+  VectorColorMatrix: "feColorMatrix",
   Vector: "svg",
   VectorGroup: "g",
   VectorPath: "path",
@@ -78,19 +81,23 @@ const SVG_ATTR: Record<string, string> = {
 };
 
 const SKIP_ATTR = new Set([
-  "key", "children", "style", "html", "motion", "className", "class", "opacity", "blendMode",
-  "semantic", "pad", "gap", "align", "justify", "direction", "variant", "size", "weight",
+  "key", "children", "style", "html", "opaque", "pixelArt", "motion", "className", "class", "opacity", "blendMode",
+  "semantic", "entity", "sourceRef", "pad", "gap", "columns", "aspectRatio", "runs", "align", "justify", "direction", "variant", "size", "weight",
   "maxWidth", "preset", "radius", "border", "lang", "theme", "code", "lineNumbers",
-  "x", "y", "width", "height", "fill", "overflow",
-  "color", "fontFamily", "lineHeight", "letterSpacing", "wrap", "reveal",
+  "x", "y", "width", "height", "fill", "overflow", "origin",
+  "color", "fontFamily", "lineHeight", "letterSpacing", "wrap", "reveal", "tabularNums",
   "gradient", "src", "fit", "kenBurns", "overlay", "poster", "muted", "loop",
   "playbackRate", "fps", "start", "at", "plateKind",
+  "codeScope", "fontSize", "fontWeight", "cellWidth", "ligatures", "tabSize",
+  "background", "foreground", "contentWidth", "contentHeight", "camera",
+  "gutter", "rects", "paths", "lines", "tokens", "hitRegions", "shadow", "mask",
 ]);
 
 const VECTOR_SKIP_ATTR = new Set([
-  "key", "children", "style", "html", "motion", "className", "class", "opacity", "blendMode",
-  "semantic", "viewBox", "fit", "overflow", "mask", "clip", "filter", "transform",
-  "mode", "family", "size", "weight", "anchor", "styleName", "preserveAspectRatio", "reveal",
+  "key", "children", "style", "html", "opaque", "motion", "className", "class", "opacity", "blendMode",
+  "semantic", "entity", "sourceRef", "viewBox", "fit", "overflow", "mask", "clip", "filter", "transform",
+  "mode", "family", "size", "weight", "anchor", "styleName", "preserveAspectRatio", "reveal", "whiteSpace",
+  "feather", "trimStart", "trimEnd", "trimOffset",
 ]);
 
 type MarkupNamespace = "html" | "svg";
@@ -108,7 +115,7 @@ export interface LowerOptions {
 }
 
 type PurificationObserver = (() => void) | undefined;
-const ESCAPED_PRIMITIVES = new Set(["Frame", "Stack", "Text", "Fill"]);
+const ESCAPED_PRIMITIVES = new Set(["Frame", "Stack", "Text", "Fill", "Code"]);
 const ESCAPED_ATTRIBUTES = new Set(["id", "class", "style", "title", "role", "tabindex", "tabIndex"]);
 const idForms = new WeakMap<Document, HTMLFormElement>();
 
@@ -137,6 +144,8 @@ function isMotionResult(value: unknown): value is {
   phase: string;
   transform?: string;
   filter?: string;
+  origin?: string;
+  clipPath?: string;
 } {
   return (
     typeof value === "object" &&
@@ -265,12 +274,30 @@ function presentFilter(value: string): boolean {
  */
 function composeWithMotion(
   authored: string,
-  motion: { style: string; opacity: number; transform?: string; filter?: string },
+  motion: {
+    style: string;
+    opacity: number;
+    transform?: string;
+    filter?: string;
+    origin?: string;
+    clipPath?: string;
+  },
 ): string {
   const decls = splitDeclarations(authored);
   const conflicts = decls.filter((decl) => COMPOSED_WITH_MOTION.has(decl.name.toLowerCase()));
   if (conflicts.length === 0) {
-    return [authored, motion.style].filter(Boolean).join(";");
+    let motionStyle = motion.style;
+    if (motion.origin && !/(?:^|;)\s*transform-origin\s*:/i.test(motionStyle)) {
+      motionStyle = motionStyle
+        ? `${motionStyle};transform-origin:${motion.origin}`
+        : `transform-origin:${motion.origin}`;
+    }
+    if (motion.clipPath && !/(?:^|;)\s*clip-path\s*:/i.test(motionStyle)) {
+      motionStyle = motionStyle
+        ? `${motionStyle};clip-path:${motion.clipPath}`
+        : `clip-path:${motion.clipPath}`;
+    }
+    return [authored, motionStyle].filter(Boolean).join(";");
   }
   const last = (name: string): string | undefined => {
     const found = conflicts.filter((decl) => decl.name.toLowerCase() === name);
@@ -292,6 +319,8 @@ function composeWithMotion(
 
   const filter = [cssIdent(motion.filter), cssIdent(last("filter"))].filter(presentFilter).join(" ");
   if (filter) parts.push(`filter:${filter}`);
+  if (motion.origin) parts.push(`transform-origin:${motion.origin}`);
+  if (motion.clipPath) parts.push(`clip-path:${motion.clipPath}`);
   return parts.join(";");
 }
 
@@ -367,68 +396,10 @@ function revealChildren(el: MediaElement): readonly MediaChild[] {
   return sliceChildrenByRevealBudget(el.children, { remaining: budget });
 }
 
-function sliceHighlightedCodeHtml(html: string, source: string | undefined, reveal: number): string {
-  const wrapper = /^(\s*<pre[^>]*><code[^>]*>)([\s\S]*)(<\/code><\/pre>\s*)$/.exec(html);
-  if (!wrapper) return html;
-  const [, open, body, close] = wrapper;
-  const totalChars = typeof source === "string"
-    ? Array.from(source).length
-    : Array.from(
-        body!
-          .replace(/<span class="line-number"[^>]*>[\s\S]*?<\/span>/g, "")
-          .replace(/<[^>]+>/g, "")
-          .replace(/&(?:#\d+|#x[0-9a-fA-F]+|\w+);/g, "_"),
-      ).length;
-  const budget = Math.round(reveal * totalChars);
-  if (budget <= 0) return `${open}${close}`;
-  if (budget >= totalChars) return html;
-
-  let remaining = budget;
-  let out = "";
-  const openSpans: string[] = [];
-  const pendingSpans: string[] = [];
-  const tokenRe = /(<span class="line-number"[^>]*>[\s\S]*?<\/span>)|(<\/span>)|(<span[^>]*>)|(&(?:#\d+|#x[0-9a-fA-F]+|\w+);)|([\s\S])/gu;
-  for (const match of body!.matchAll(tokenRe)) {
-    const [full, lineNumberSpan, closeSpan, openSpan] = match;
-    if (lineNumberSpan) {
-      if (remaining > 0) {
-        while (pendingSpans.length > 0) {
-          const span = pendingSpans.shift()!;
-          out += span;
-          openSpans.push(span);
-        }
-        out += lineNumberSpan;
-      }
-      continue;
-    }
-    if (openSpan) {
-      if (remaining > 0) pendingSpans.push(openSpan);
-      continue;
-    }
-    if (closeSpan) {
-      if (pendingSpans.length > 0) {
-        pendingSpans.pop();
-      } else if (openSpans.length > 0) {
-        openSpans.pop();
-        out += "</span>";
-      }
-      continue;
-    }
-    if (remaining <= 0) break;
-    while (pendingSpans.length > 0) {
-      const span = pendingSpans.shift()!;
-      out += span;
-      openSpans.push(span);
-    }
-    out += full;
-    remaining -= 1;
-    if (remaining <= 0) break;
-  }
-  while (openSpans.length > 0) {
-    openSpans.pop();
-    out += "</span>";
-  }
-  return `${open}${out}${close}`;
+function codeRootPaintStyle(el: MediaElement): string {
+  if (el.type !== "Code" || !isStructuredCodeProps(el.props)) return "";
+  const p = el.props;
+  return `overflow:hidden;background:${p.background};color:${p.foreground};font-family:${p.fontFamily};font-size:${p.fontSize}px;${p.fontWeight !== undefined ? `font-weight:${p.fontWeight};` : ""}line-height:${p.lineHeight};-webkit-font-smoothing:antialiased;text-rendering:geometricPrecision;font-variant-ligatures:${p.ligatures === false ? "none" : "contextual"};white-space:pre`;
 }
 
 function textPaintStyle(el: MediaElement, canvasWidth: number): string {
@@ -438,6 +409,7 @@ function textPaintStyle(el: MediaElement, canvasWidth: number): string {
     margin: 0,
     padding: 0,
     ...paint,
+    ...(el.props.tabularNums === true ? { fontVariantNumeric: "tabular-nums" } : {}),
     overflow: "visible",
   });
 }
@@ -461,27 +433,78 @@ function laidOutTextHtml(el: MediaElement, canvasWidth: number, requirePurificat
   return html;
 }
 
+function serializeTextRunsHtml(
+  el: MediaElement,
+  requirePurification: PurificationObserver,
+): string | undefined {
+  if (el.type !== "Text" || !Array.isArray(el.props.runs) || el.props.runs.length === 0) {
+    return undefined;
+  }
+  const reveal = typeof el.props.reveal === "number" ? Math.max(0, Math.min(1, el.props.reveal)) : undefined;
+  const fullText = el.props.runs
+    .map((r) => (typeof r === "string" ? r : r && typeof r === "object" && typeof r.text === "string" ? r.text : ""))
+    .join("");
+  let remaining = reveal !== undefined ? Math.round(Array.from(fullText).length * reveal) : Infinity;
+  let out = "";
+  for (const run of el.props.runs) {
+    if (remaining <= 0) break;
+    if (typeof run === "string") {
+      const chars = Array.from(run);
+      const slice = remaining < chars.length ? chars.slice(0, remaining).join("") : run;
+      remaining -= chars.length;
+      out += escapeHtml(slice);
+      continue;
+    }
+    if (!run || typeof run !== "object" || typeof run.text !== "string") continue;
+    const chars = Array.from(run.text);
+    const slice = remaining < chars.length ? chars.slice(0, remaining).join("") : run.text;
+    remaining -= chars.length;
+    const styleObj: Record<string, unknown> = {};
+    if (typeof run.color === "string") styleObj.color = run.color;
+    if (typeof run.weight === "number") styleObj.fontWeight = run.weight;
+    if (run.italic) styleObj.fontStyle = "italic";
+    if (typeof run.size === "number") styleObj.fontSize = run.size;
+    if (typeof run.fontFamily === "string") styleObj.fontFamily = run.fontFamily;
+    if (typeof run.opacity === "number") styleObj.opacity = run.opacity;
+    if (run.baseline === "sub") {
+      styleObj.verticalAlign = "sub";
+      if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
+    } else if (run.baseline === "super") {
+      styleObj.verticalAlign = "super";
+      if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
+    }
+    const styleStr = css(styleObj);
+    const escaped = escapeHtml(slice);
+    out += styleStr
+      ? `<span style="${escapeAttr(styleStr, requirePurification)}">${escaped}</span>`
+      : escaped;
+  }
+  return out;
+}
+
 function num(value: unknown): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
 function layoutStyle(layout: MediaLayout | undefined, parent?: MediaLayout): string {
   if (!layout) return "";
-  return css({
-    position: "absolute",
-    left: parent ? layout.x - parent.x : layout.x,
-    top: parent ? layout.y - parent.y : layout.y,
-    width: layout.width,
-    height: layout.height,
-    boxSizing: "border-box",
-  });
+  const left = parent ? layout.x - parent.x : layout.x;
+  const top = parent ? layout.y - parent.y : layout.y;
+  return `position:absolute;left:${left}px;top:${top}px;width:${layout.width}px;height:${layout.height}px;box-sizing:border-box`;
 }
+
+const ATTR_ESCAPE_TEST = /[&<>"'`]/;
+const BACKTICK_RE = /`/g;
 
 function escapeAttr(value: string, requirePurification?: PurificationObserver): string {
   // A late accessor can return a value different from a preceding type guard.
   // Only the actual primitive string passed to our escaper is certified.
-  if (requirePurification && typeof value !== "string") requirePurification();
-  return escapeHtml(value).replace(/`/g, "&#96;");
+  if (typeof value !== "string") {
+    requirePurification?.();
+    return escapeHtml(value).replace(BACKTICK_RE, "&#96;");
+  }
+  if (!ATTR_ESCAPE_TEST.test(value)) return value;
+  return escapeHtml(value).replace(BACKTICK_RE, "&#96;");
 }
 
 function textTag(el: MediaElement): string {
@@ -528,20 +551,19 @@ function vectorTransform(value: unknown): string | undefined {
   const originY = num(t.originY) ?? 0;
   const parts: string[] = [];
   if (x !== 0 || y !== 0) parts.push(`translate(${x} ${y})`);
-  if (rotate !== 0) {
-    parts.push(
-      originX !== 0 || originY !== 0
-        ? `rotate(${rotate} ${originX} ${originY})`
-        : `rotate(${rotate})`,
-    );
-  }
+  // Rotate and scale both pivot on the origin, matching the DisplayList matrix
+  // (translate · origin · rotate · scale · −origin).
+  const pivots = (rotate !== 0 || scaleX !== 1 || scaleY !== 1) && (originX !== 0 || originY !== 0);
+  if (pivots) parts.push(`translate(${originX} ${originY})`);
+  if (rotate !== 0) parts.push(`rotate(${rotate})`);
   if (scaleX !== 1 || scaleY !== 1) parts.push(`scale(${scaleX} ${scaleY})`);
+  if (pivots) parts.push(`translate(${-originX} ${-originY})`);
   return parts.join(" ") || undefined;
 }
 
 function definitionRef(value: unknown): string | undefined {
   if (typeof value !== "string" || value.length === 0) return undefined;
-  if (value.startsWith("url(")) return value;
+  if (value === "none" || value.startsWith("url(")) return value;
   return `url(#${value.replace(/^#/, "")})`;
 }
 
@@ -602,10 +624,10 @@ function preserveAspectRatio(fit: unknown): string {
 }
 
 function collectClass(props: MediaElement["props"]): string | undefined {
-  const parts = [props.class, props.className].filter(
-    (v): v is string => typeof v === "string" && v.length > 0,
-  );
-  return parts.length ? parts.join(" ") : undefined;
+  const c1 = typeof props.class === "string" && props.class.length > 0 ? props.class : undefined;
+  const c2 = typeof props.className === "string" && props.className.length > 0 ? props.className : undefined;
+  if (c1 && c2) return `${c1} ${c2}`;
+  return c1 ?? c2;
 }
 
 function serializeAttrs(
@@ -626,6 +648,15 @@ function serializeAttrs(
     if (requirePurification && !escapedId(serializedId)) requirePurification();
     parts.push(`id="${serializedId}"`);
   }
+  if (typeof el.props.entity === "string" && el.props.entity) {
+    parts.push(`data-si-entity="${escapeAttr(el.props.entity, requirePurification)}"`);
+  }
+  if (typeof el.props.sourceRef === "string" && el.props.sourceRef) {
+    parts.push(`data-si-source-ref="${escapeAttr(el.props.sourceRef, requirePurification)}"`);
+  }
+  if (el.props.semantic?.origin && typeof el.props.semantic.origin.file === "string") {
+    parts.push(`data-si-origin="${escapeAttr(JSON.stringify(el.props.semantic.origin), requirePurification)}"`);
+  }
   if (PRIMITIVE_TAG[el.type] || VECTOR_TAG[el.type]) {
     parts.push(`data-si-primitive="${escapeAttr(el.type, requirePurification)}"`);
   }
@@ -641,7 +672,7 @@ function serializeAttrs(
     }
   }
   if (el.type === "VectorViewport") {
-    parts.push(`viewBox="${escapeAttr(viewBoxValue(el))}"`);
+    if (el.props.viewBox !== undefined) parts.push(`viewBox="${escapeAttr(viewBoxValue(el))}"`);
     parts.push(`preserveAspectRatio="${escapeAttr(typeof el.props.preserveAspectRatio === "string" ? el.props.preserveAspectRatio : preserveAspectRatio(el.props.fit))}"`);
   }
   if (el.type === "VectorImage") {
@@ -660,6 +691,56 @@ function serializeAttrs(
   if (clip) { requirePurification?.(); parts.push(`${rawSvg ? "clip" : "clip-path"}="${escapeAttr(clip)}"`); }
   const filter = rawSvg && typeof el.props.filter === "string" ? el.props.filter : definitionRef(el.props.filter);
   if (filter) { requirePurification?.(); parts.push(`filter="${escapeAttr(filter)}"`); }
+  let trimSuppressedStrokeDash = false;
+  let trimSuppressedStrokeOpacity = false;
+  let trimEmittedPathLength = false;
+  if (
+    namespace === "svg" &&
+    (el.type === "VectorPath" || el.type === "path") &&
+    el.props.strokeDasharray === undefined &&
+    el.props["stroke-dasharray"] === undefined
+  ) {
+    const rawTrimStart = num(el.props.trimStart);
+    const rawTrimEnd = num(el.props.trimEnd);
+    const rawTrimOffset = num(el.props.trimOffset);
+    if (rawTrimStart !== undefined || rawTrimEnd !== undefined || rawTrimOffset !== undefined) {
+      requirePurification?.();
+      const start = Math.max(0, Math.min(1, rawTrimStart ?? 0));
+      const end = Math.max(0, Math.min(1, rawTrimEnd ?? 1));
+      const offset = rawTrimOffset ?? 0;
+      const lo = Math.min(start, end);
+      const hi = Math.max(start, end);
+      const visible = Math.max(0, hi - lo);
+      const pathLen = num(el.props.pathLength);
+      const scale = pathLen !== undefined && pathLen > 0 ? pathLen : 1;
+      if (pathLen === undefined) {
+        parts.push('pathLength="1"');
+        trimEmittedPathLength = true;
+      }
+      if (visible <= 1e-6) {
+        parts.push(`stroke-dasharray="0 ${fmtTrim(2 * scale)}"`);
+        parts.push('stroke-dashoffset="0"');
+        parts.push('stroke-opacity="0"');
+        trimSuppressedStrokeDash = true;
+        trimSuppressedStrokeOpacity = true;
+      } else if (visible < 1 - 1e-6) {
+        const s = (((lo + offset) % 1) + 1) % 1;
+        if (s + visible <= 1 + 1e-9) {
+          const gap = 2;
+          const period = visible + gap;
+          const dashOffset = s <= 1e-9 ? 0 : period - s;
+          parts.push(`stroke-dasharray="${fmtTrim(visible * scale)} ${fmtTrim(gap * scale)}"`);
+          parts.push(`stroke-dashoffset="${fmtTrim(dashOffset * scale)}"`);
+        } else {
+          const gap = Math.max(0, 1 - visible);
+          const dashOffset = ((1 - s) % 1 + 1) % 1;
+          parts.push(`stroke-dasharray="${fmtTrim(visible * scale)} ${fmtTrim(gap * scale)}"`);
+          parts.push(`stroke-dashoffset="${fmtTrim(dashOffset * scale)}"`);
+        }
+        trimSuppressedStrokeDash = true;
+      }
+    }
+  }
   if (el.type === "VectorMask" && typeof el.props.mode === "string") {
     requirePurification?.();
     parts.push(`mask-type="${escapeAttr(el.props.mode)}"`);
@@ -667,7 +748,7 @@ function serializeAttrs(
   if (el.type === "VectorText" || el.type === "VectorRun") {
     requirePurification?.();
     if (typeof el.props.family === "string") parts.push(`font-family="${escapeAttr(el.props.family)}"`);
-    if (typeof el.props.size === "number") parts.push(`font-size="${el.props.size}"`);
+    if (typeof el.props.size === "number" || typeof el.props.size === "string") parts.push(`font-size="${escapeAttr(String(el.props.size))}"`);
     if (typeof el.props.weight === "number" || typeof el.props.weight === "string") {
       parts.push(`font-weight="${escapeAttr(String(el.props.weight))}"`);
     }
@@ -676,49 +757,106 @@ function serializeAttrs(
   }
 
   const motion = isMotionResult(el.props.motion) ? el.props.motion : undefined;
-  const authored = [
-    el.props.opacity !== undefined ? `opacity:${el.props.opacity}` : "",
-    el.props.blendMode !== undefined ? `mix-blend-mode:${el.props.blendMode}` : "",
-    serializeStyle(el.props.style),
-  ].filter(Boolean).join(";");
-  const styleParts = [
-    namespace === "html" || (el.type === "Vector" && !isRoot)
-      ? layoutStyle(el.layout, parentLayout)
-      : "",
-    textPaintStyle(el, canvasWidth),
-    motion ? composeWithMotion(authored, motion) : authored,
-  ].filter(Boolean);
-  if (typeof el.props.fill === "string" && PRIMITIVE_TAG[el.type]) {
-    styleParts.unshift(css({ background: el.props.fill }));
+  const svgOpacityAttr = namespace === "svg" && el.props.opacity !== undefined && !motion;
+  if (svgOpacityAttr) {
+    parts.push(`opacity="${escapeAttr(String(el.props.opacity), requirePurification)}"`);
   }
-  if (el.type === "Fill") {
-    const bg = fillBackground(el);
-    if (bg) styleParts.unshift(css({ background: bg }));
+  let authored = "";
+  if (!svgOpacityAttr && el.props.opacity !== undefined) {
+    authored = `opacity:${el.props.opacity}`;
   }
-  if (typeof el.props.color === "string" && el.type === "Text") {
-    styleParts.unshift(css({ color: el.props.color }));
+  if (namespace === "svg" && typeof el.props.whiteSpace === "string") {
+    authored = authored ? `${authored};white-space:${el.props.whiteSpace}` : `white-space:${el.props.whiteSpace}`;
+  }
+  if (el.props.blendMode !== undefined) {
+    authored = authored ? `${authored};mix-blend-mode:${el.props.blendMode}` : `mix-blend-mode:${el.props.blendMode}`;
+  }
+  const inlineStyle = serializeStyle(el.props.style);
+  if (inlineStyle) {
+    authored = authored ? `${authored};${inlineStyle}` : inlineStyle;
+  }
+
+  let stylePrefix = "";
+  if (typeof el.props.overflow === "string") {
+    stylePrefix = `overflow:${el.props.overflow}`;
+  }
+  if (typeof el.props.border === "string") {
+    stylePrefix = stylePrefix ? `${stylePrefix};border:${el.props.border}` : `border:${el.props.border}`;
   }
   if (typeof el.props.radius === "number" || typeof el.props.radius === "string") {
     const r = el.props.radius;
-    styleParts.unshift(
-      css({ borderRadius: typeof r === "number" ? r : r }),
-    );
+    const decl = `border-radius:${typeof r === "number" ? `${r}px` : r}`;
+    stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
   }
-  if (typeof el.props.border === "string") {
-    styleParts.unshift(`border:${el.props.border}`);
+  if (typeof el.props.color === "string" && el.type === "Text") {
+    const decl = `color:${el.props.color}`;
+    stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
   }
-  if (typeof el.props.overflow === "string") {
-    styleParts.unshift(css({ overflow: el.props.overflow }));
+  if (el.type === "Fill") {
+    const bg = fillBackground(el);
+    if (bg) {
+      const decl = `background:${bg}`;
+      stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
+    }
   }
-  if (styleParts.length) {
-    parts.push(`style="${escapeAttr(styleParts.join(";"), requirePurification)}"`);
+  if (typeof el.props.fill === "string" && PRIMITIVE_TAG[el.type]) {
+    const decl = `background:${el.props.fill}`;
+    stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
+  }
+  if (typeof el.props.origin === "string" && el.props.origin && !motion?.origin) {
+    const decl = `transform-origin:${el.props.origin}`;
+    stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
+  }
+  if (namespace === "html" && el.props.shadow && typeof el.props.shadow === "object") {
+    const sh = el.props.shadow as { color?: unknown; offsetX?: unknown; offsetY?: unknown; blur?: unknown; inset?: unknown };
+    if (typeof sh.color === "string" && typeof sh.blur === "number" && Number.isFinite(sh.blur)) {
+      const ox = typeof sh.offsetX === "number" && Number.isFinite(sh.offsetX) ? sh.offsetX : 0;
+      const oy = typeof sh.offsetY === "number" && Number.isFinite(sh.offsetY) ? sh.offsetY : 0;
+      const insetPrefix = sh.inset === true ? "inset " : "";
+      const decl = `box-shadow:${insetPrefix}${ox}px ${oy}px ${Math.max(0, sh.blur)}px ${sh.color}`;
+      stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
+    }
+  }
+  if (namespace === "html" && el.props.mask != null) {
+    const rawMask = el.props.mask;
+    const d = typeof rawMask === "string"
+      ? rawMask.trim()
+      : (typeof rawMask === "object" && typeof (rawMask as { d?: unknown }).d === "string" ? ((rawMask as { d: string }).d).trim() : "");
+    const fillRule = typeof rawMask === "object" && (rawMask as { fillRule?: unknown }).fillRule === "evenodd" ? "evenodd, " : "";
+    if (d) {
+      const decl = `clip-path:path(${fillRule}'${d.replace(/'/g, "")}')`;
+      stylePrefix = stylePrefix ? `${stylePrefix};${decl}` : decl;
+    }
   }
 
-  for (const [key, value] of Object.entries(el.props)) {
+  let styleStr = stylePrefix;
+  const lay = namespace === "html" || (el.type === "Vector" && !isRoot)
+    ? layoutStyle(el.layout, parentLayout)
+    : "";
+  if (lay) styleStr = styleStr ? `${styleStr};${lay}` : lay;
+  const tp = textPaintStyle(el, canvasWidth);
+  if (tp) styleStr = styleStr ? `${styleStr};${tp}` : tp;
+  const cp = codeRootPaintStyle(el);
+  if (cp) styleStr = styleStr ? `${styleStr};${cp}` : cp;
+  const finalAuthored = motion ? composeWithMotion(authored, motion) : authored;
+  if (finalAuthored) styleStr = styleStr ? `${styleStr};${finalAuthored}` : finalAuthored;
+  if (styleStr) {
+    parts.push(`style="${escapeAttr(styleStr, requirePurification)}"`);
+  }
+
+  const props = el.props;
+  const skipSet = namespace === "svg" ? VECTOR_SKIP_ATTR : SKIP_ATTR;
+  for (const key in props) {
+    if (!Object.prototype.hasOwnProperty.call(props, key)) continue;
+    const value = props[key];
     // Raw SVG tags carry SVG attributes, not the typed Vector props with the
     // same names. In particular, a pattern's viewBox must survive import.
-    const rawSvgViewportAttr = rawSvg && (key === "viewBox" || key === "preserveAspectRatio");
-    if ((!rawSvgViewportAttr && (namespace === "svg" ? VECTOR_SKIP_ATTR : SKIP_ATTR).has(key)) || key === "id") continue;
+    const rawSvgViewportAttr = (rawSvg || el.type === "VectorPattern") && (key === "viewBox" || key === "preserveAspectRatio");
+    if (el.type === "VectorFilter" && key === "space") continue;
+    if (trimSuppressedStrokeDash && (key === "strokeDashoffset" || key === "stroke-dashoffset")) continue;
+    if (trimSuppressedStrokeOpacity && (key === "strokeOpacity" || key === "stroke-opacity")) continue;
+    if (trimEmittedPathLength && key === "pathLength") continue;
+    if ((!rawSvgViewportAttr && skipSet.has(key)) || key === "id") continue;
     if (el.type === "Vector" && (key === "width" || key === "height")) continue;
     if (value == null || value === false) continue;
     if (namespace === "svg" && key === "points" && Array.isArray(value)) {
@@ -830,13 +968,17 @@ function serializeImage(el: MediaElement, attrs: string): string {
       backgroundSize: "cover",
       backgroundPosition: position,
       transform: `scale(${zoom})`,
-      transformOrigin: "center center",
+      transformOrigin:
+        typeof el.props.origin === "string" && el.props.origin
+          ? el.props.origin
+          : "center center",
     });
     const over = css({ position: "absolute", inset: 0, background: overlay });
     return `<div${attrs}><div style="${escapeAttr(bg)}"></div><div style="${escapeAttr(over)}"></div></div>`;
   }
-  const imgStyle = css({ width: "100%", height: "100%", objectFit: fit, display: "block" });
-  return `<div${attrs}><img src="${escapeAttr(src)}" style="${escapeAttr(imgStyle)}" /></div>`;
+  const alt = typeof el.props.alt === "string" ? el.props.alt : "";
+  const imgStyle = css({ width: "100%", height: "100%", objectFit: fit, display: "block", ...(el.props.pixelArt === true ? { imageRendering: "pixelated" } : {}) });
+  return `<div${attrs}><img src="${escapeAttr(src)}" alt="${escapeAttr(alt)}" style="${escapeAttr(imgStyle)}" /></div>`;
 }
 
 function serializePlate(el: MediaElement, attrs: string): string {
@@ -861,6 +1003,88 @@ function serializeVideo(el: MediaElement, attrs: string): string {
   return `<div${attrs}><video src="${escapeAttr(src)}" style="${escapeAttr(style)}" playsinline muted></video></div>`;
 }
 
+export interface StructuredCodeLowerHelpers {
+  readonly escapeAttr: (value: string, req?: PurificationObserver) => string;
+  readonly escapeHtml: (value: string) => string;
+  readonly escapedId: (value: string) => boolean;
+  readonly req: PurificationObserver;
+}
+
+export type StructuredCodeSerializer = (
+  el: MediaElement,
+  attrs: string,
+  box: MediaLayout | undefined,
+  helpers: StructuredCodeLowerHelpers,
+) => string;
+
+const CODE_SERIALIZER_SYM = Symbol.for("@foxworth/superimg/structured-code-serializer");
+let localCodeSerializer: StructuredCodeSerializer | undefined;
+
+export function registerStructuredCodeSerializer(fn: StructuredCodeSerializer): void {
+  localCodeSerializer = fn;
+  (globalThis as Record<symbol, unknown>)[CODE_SERIALIZER_SYM] = fn;
+}
+
+function resolveCodeSerializer(): StructuredCodeSerializer | undefined {
+  return localCodeSerializer ?? ((globalThis as Record<symbol, unknown>)[CODE_SERIALIZER_SYM] as StructuredCodeSerializer | undefined);
+}
+
+function fmtTrim(n: number): string {
+  const rounded = Math.round(n * 1e6) / 1e6;
+  return Object.is(rounded, -0) ? "0" : String(rounded);
+}
+
+/**
+ * Rewrite `feather` props inside a Vector subtree into deduplicated `<filter><feGaussianBlur/></filter>`
+ * definitions so both HTML/DOM (`lower`) and standalone SVG/PNG (`lowerSvg`) render soft edges identically.
+ */
+function lowerVectorFeathers(root: MediaElement): MediaElement {
+  const filters = new Map<string, number>();
+
+  function rewriteNode(node: MediaElement): MediaElement {
+    let changed = false;
+    const nextChildren = node.children.map((child) => {
+      if (!isMediaElement(child) || child.type === "Vector") return child;
+      const rewritten = rewriteNode(child);
+      if (rewritten !== child) changed = true;
+      return rewritten;
+    });
+    const feather = num(node.props.feather);
+    const needsFeather =
+      feather !== undefined &&
+      feather > 0 &&
+      node !== root &&
+      node.props.filter === undefined;
+    if (!needsFeather && !changed) return node;
+    const nextProps = needsFeather
+      ? (() => {
+          const rounded = Math.round(feather * 1000) / 1000;
+          const id = `si-feather-${String(rounded).replace(".", "_")}`;
+          filters.set(id, rounded);
+          const { feather: _f, ...rest } = node.props;
+          return { ...rest, filter: id };
+        })()
+      : node.props;
+    return { ...node, props: nextProps, children: changed ? nextChildren : node.children };
+  }
+
+  const rewritten = rewriteNode(root);
+  if (filters.size === 0) return root;
+
+  const filterElements: MediaElement[] = [];
+  for (const [id, stdDeviation] of filters) {
+    filterElements.push(
+      h(
+        "VectorFilter",
+        { id, x: "-50%", y: "-50%", width: "200%", height: "200%" },
+        h("VectorGaussianBlur", { stdDeviation }),
+      ),
+    );
+  }
+  const defsEl = h("VectorDefs", {}, ...filterElements);
+  return { ...rewritten, children: [defsEl, ...rewritten.children] };
+}
+
 function serialize(
   el: MediaElement,
   parentNamespace: MarkupNamespace,
@@ -870,6 +1094,10 @@ function serialize(
   requirePurification: PurificationObserver,
   inheritedPaintDefs?: ReadonlySet<string>,
 ): string {
+  if (el.type === "Vector") {
+    el = lowerScreenFilters(el, vectorTransform);
+    el = lowerVectorFeathers(el);
+  }
   const namespace: MarkupNamespace = el.type === "Vector" ? "svg" : parentNamespace;
   const paintDefs = el.type === "Vector" ? paintDefinitionIds(el) : inheritedPaintDefs;
   const tag = tagName(el, namespace, requirePurification);
@@ -877,22 +1105,21 @@ function serialize(
   if (el.type === "Image") { requirePurification?.(); return serializeImage(el, attrs); }
   if (el.type === "Video") { requirePurification?.(); return serializeVideo(el, attrs); }
   if (el.type === "Plate") { requirePurification?.(); return serializePlate(el, attrs); }
-  if (
-    (el.type === "Html" || el.type === "Code") &&
-    typeof el.props.html === "string"
-  ) {
+  if (el.type === "Html" && typeof el.props.html === "string") {
     requirePurification?.();
-    const reveal = el.type === "Code" ? clampReveal(el.props.reveal) : undefined;
-    const htmlContent = reveal !== undefined && reveal < 1
-      ? sliceHighlightedCodeHtml(
-          el.props.html,
-          typeof el.props.code === "string" ? el.props.code : undefined,
-          reveal,
-        )
-      : el.props.html;
-    return `<${tag}${attrs}>${htmlContent}</${tag}>`;
+    return `<${tag}${attrs}>${el.props.html}</${tag}>`;
   }
-  const explicitText = namespace === "html" ? laidOutTextHtml(el, canvasWidth, requirePurification) : undefined;
+  if (el.type === "Code" && isStructuredCodeProps(el.props)) {
+    const codeLower = resolveCodeSerializer();
+    if (codeLower) {
+      return codeLower(el, attrs, el.layout, { escapeAttr, escapeHtml, escapedId, req: requirePurification });
+    }
+    return `<div${attrs} data-si-error="STRUCTURED_CODE_LOWERER_UNREGISTERED">${escapeHtml(typeof el.props.code === "string" ? el.props.code : "")}</div>`;
+  }
+  const explicitText =
+    namespace === "html"
+      ? serializeTextRunsHtml(el, requirePurification) ?? laidOutTextHtml(el, canvasWidth, requirePurification)
+      : undefined;
   const childNamespace = namespace === "svg" && el.type === "foreignObject" ? "html" : namespace;
   const inner = explicitText ?? serializeChildren(revealChildren(el), childNamespace, el, canvasWidth, requirePurification, paintDefs);
   if (namespace === "html" && HTML_VOID.has(tag.toLowerCase()) && !inner) {

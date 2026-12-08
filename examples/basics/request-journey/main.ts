@@ -1,4 +1,4 @@
-import { createInteractivePlayer } from "@foxworth/superimg/interactive/player";
+import { createInteractivePlayer } from "@foxworth/superimg/interactive";
 import lesson from "./request-journey.media.ts";
 
 const controls = document.querySelector<HTMLElement>("#steps");

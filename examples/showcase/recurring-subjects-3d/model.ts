@@ -1,4 +1,5 @@
-import { subjectSet, visual, Vector, vector } from "@foxworth/superimg";
+import { Vector, vector } from "@foxworth/superimg";
+import { subjectSet, visual } from "@foxworth/superimg/scene";
 
 export const DURATION = 12;
 export const PROFILE = [

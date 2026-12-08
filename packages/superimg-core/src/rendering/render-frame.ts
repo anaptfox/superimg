@@ -1,4 +1,4 @@
-import { resolveSceneTree } from "@superimg/stdlib/tree";
+import { resolveSceneTree } from "@superimg/stdlib/tree/resolve-scene-tree";
 //! Single-frame template render — shared by edge HTML export and still capture.
 
 import {
@@ -8,6 +8,7 @@ import {
   type BackgroundValue,
   type MediaElement,
   type RenderContext,
+  type ReportFact,
   type WatermarkValue,
   type AssetMeta,
   type RetainedComposition,
@@ -20,7 +21,8 @@ import { lowerRenderOutput } from "./lower-output.js";
 import type { MetricFontSource } from "./text-measurer.js";
 import { stillLaneKit } from "./still-lane-kit.js";
 import { parseDuration } from "../shared/utils.js";
-import { resolveFrameIndex } from "../shared/frame-clock.js";
+import { createExactTimeline } from "../shared/create-timeline.js";
+import { computeTotalFrames, resolveFrameIndex } from "../shared/frame-clock.js";
 export { resolveFrameIndex } from "../shared/frame-clock.js";
 import type { PreparedStdlib } from "../shared/stdlib-capabilities.js";
 export interface RenderTemplateFrameOptions {
@@ -29,6 +31,12 @@ export interface RenderTemplateFrameOptions {
   /** Time offset in seconds (alternative to `frame` / `progress`). */
   seconds?: number;
   progress?: number;
+  /**
+   * Snap `seconds` / `progress` to the encoded integer frame clock `[0..totalFrames-1]`
+   * (default `true`). Pass `false` to evaluate the exact timestamp without snapping
+   * `totalFrames - 1` onto `progress = 1` or clamping virtual frame `totalFrames`.
+   */
+  snapToFrame?: boolean;
   fps?: number;
   durationSeconds?: number;
   /** Resolved integer clock; avoids reconstructing frames from binary seconds. */
@@ -41,6 +49,8 @@ export interface RenderTemplateFrameOptions {
   assets?: Record<string, AssetMeta>;
   assetResolver?: (filename: string) => string;
   composite?: boolean;
+  /** Observe structured measurements from this frame. */
+  onReport?: ReportFact;
   /** Internal prepared capability set for an isolated browser session. */
   preparedStdlib?: PreparedStdlib;
   /** Already resolved faces for this render. Parsed once per byte hash. */
@@ -51,6 +61,8 @@ export interface RenderTemplateFrameOptions {
   onTiming?: (stage: "context" | "render" | "lower" | "composite", milliseconds: number) => void;
   /** Internal browser policy seam, derived from actual emitted markup. */
   onSerializationComplete?: (escaped: boolean) => void;
+  /** Whether the host or viewer prefers reduced motion. */
+  reducedMotion?: boolean;
 }
 
 export interface RenderTemplateFrameResult {
@@ -152,22 +164,35 @@ export function renderTemplateFrame(
   const height = options.height ?? config?.height ?? 1080;
   const composition = "composition" in template ? template.composition as RetainedComposition | undefined : undefined;
   const retained = composition?.schedule;
-  const totalFrames = options.totalFrames ?? retained?.totalFrames ?? Math.max(1, Math.ceil(resolvedDuration * fps));
+  const totalFrames = options.totalFrames ?? retained?.totalFrames ?? computeTotalFrames(resolvedDuration, fps);
   if (retained && (fps !== retained.fps || totalFrames !== retained.totalFrames ||
     Math.abs(resolvedDuration * fps - retained.totalFrames) > 1e-7)) {
     throw new TypeError("composition: frame rendering must use the retained clock");
   }
+  const exactMode = options.snapToFrame === false;
+  const exactFrame = options.frame !== undefined && Number.isFinite(options.frame)
+    ? Math.max(0, options.frame)
+    : undefined;
+  const exactTimeline = exactMode
+    ? options.seconds !== undefined && Number.isFinite(options.seconds)
+      ? createExactTimeline(options.seconds, fps, totalFrames)
+      : options.progress !== undefined && Number.isFinite(options.progress)
+        ? createExactTimeline(Math.max(0, options.progress) * (totalFrames / fps), fps, totalFrames)
+        : createExactTimeline((exactFrame ?? 0) / fps, fps, totalFrames, exactFrame)
+    : undefined;
   const secondsFrame =
-    options.frame === undefined && options.seconds !== undefined && Number.isFinite(options.seconds)
+    !exactMode && options.frame === undefined && options.seconds !== undefined && Number.isFinite(options.seconds)
       ? Math.max(0, Math.min(totalFrames - 1, Math.round(options.seconds * fps)))
       : undefined;
-  const frame = resolveFrameIndex({
-    ...(options.frame !== undefined ? { frame: options.frame } : secondsFrame !== undefined ? { frame: secondsFrame } : {}),
-    ...(options.progress !== undefined ? { progress: options.progress } : {}),
-    fps,
-    durationSeconds: resolvedDuration,
-    totalFrames,
-  });
+  const frame = exactTimeline
+    ? exactTimeline.frame
+    : resolveFrameIndex({
+        ...(options.frame !== undefined ? { frame: options.frame } : secondsFrame !== undefined ? { frame: secondsFrame } : {}),
+        ...(options.progress !== undefined ? { progress: options.progress } : {}),
+        fps,
+        durationSeconds: resolvedDuration,
+        totalFrames,
+      });
 
   const mergedData = {
     ...(template.sample ?? {}),
@@ -178,6 +203,8 @@ export function renderTemplateFrame(
   const assetResolver = options.assetResolver;
 
   let timingStart = options.onTiming ? performance.now() : 0;
+  const reducedMotion = options.reducedMotion ?? readTemplateReducedMotion(template);
+  const measurer = options.measurer ?? (options.fonts !== undefined ? stillLaneKit()?.textMeasurerFromFaces(options.fonts) : undefined);
   const ctx = createRenderContext(
     frame,
     fps,
@@ -191,6 +218,11 @@ export function renderTemplateFrame(
     undefined,
     undefined,
     options.preparedStdlib,
+    measurer,
+    exactTimeline,
+    config?.temporal === "loop",
+    options.onReport,
+    reducedMotion,
   );
   if (options.onTiming) {
     options.onTiming("context", performance.now() - timingStart);
@@ -201,7 +233,6 @@ export function renderTemplateFrame(
     options.onTiming("render", performance.now() - timingStart);
     timingStart = performance.now();
   }
-  const measurer = options.measurer ?? (options.fonts !== undefined ? stillLaneKit()?.textMeasurerFromFaces(options.fonts) : undefined);
   const html = lowerRenderOutput(output, template.medium, {
     width,
     height,
@@ -301,4 +332,15 @@ function escapeText(value: string): string {
 
 function escapeAttr(value: string): string {
   return escapeText(value).replaceAll('"', "&quot;");
+}
+
+const REDUCED_MOTION_SYMBOL = Symbol.for("superimg.reducedMotion");
+
+function readTemplateReducedMotion(template: AnyTemplateModule): boolean | undefined {
+  const carrier = (template as unknown as Record<symbol, unknown>)[REDUCED_MOTION_SYMBOL];
+  if (typeof carrier === "function") {
+    const resolved = (carrier as () => unknown)();
+    return typeof resolved === "boolean" ? resolved : undefined;
+  }
+  return typeof carrier === "boolean" ? carrier : undefined;
 }

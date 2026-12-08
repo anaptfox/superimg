@@ -17,6 +17,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 /** Well-known subpaths that don't match dist/<name>.js */
 const STDLIB_SPECIAL: Record<string, string> = {
   code: "dist/code.js",
+  "code-studio": "dist/code/index.js",
   cue: "dist/cue/index.js",
   text: "dist/text.js",
   svg: "dist/svg/index.js",
@@ -24,7 +25,9 @@ const STDLIB_SPECIAL: Record<string, string> = {
   tree: "dist/tree/index.js",
   "tree/lower": "dist/tree/lower.js",
   "tree/walk": "dist/tree/walk.js",
+  scene: "dist/tree/index.js",
   arrange: "dist/arrange/index.js",
+  charts: "dist/charts/index.js",
 };
 
 function firstExisting(candidates: string[]): string | null {
@@ -117,7 +120,7 @@ export function resolveInteractivePath(): string {
   // @superimg/interactive is not always require-resolvable from their cwd
   // because package exports omit a CJS "default" condition.
   try {
-    return require.resolve("@foxworth/superimg/interactive/define");
+    return require.resolve("@foxworth/superimg/interactive");
   } catch {
     /* continue */
   }
@@ -153,6 +156,37 @@ export function resolveInteractivePackagePath(): string {
   return resolveInteractivePath();
 }
 
+/** Real module for `@foxworth/superimg/compose` inside templates. */
+export function resolveComposePath(): string {
+  const found = firstExisting([
+    resolve(__dirname, "../composition.js"),
+    resolve(__dirname, "composition.js"),
+    resolve(__dirname, "../composition.ts"),
+    resolve(__dirname, "../../src/composition.ts"),
+    resolve(__dirname, "../../superimg-core/dist/composition.js"),
+    resolve(__dirname, "../superimg-core/dist/composition.js"),
+    resolve(__dirname, "../../../../superimg-core/dist/composition.js"),
+    resolve(__dirname, "../../../superimg-core/dist/composition.js"),
+    resolve(process.cwd(), "packages/superimg-core/dist/composition.js"),
+    resolve(process.cwd(), "../packages/superimg-core/dist/composition.js"),
+    resolve(process.cwd(), "../../packages/superimg-core/dist/composition.js"),
+  ]);
+  if (found) return found;
+  try {
+    return require.resolve("@foxworth/superimg/compose");
+  } catch {
+    /* continue */
+  }
+  try {
+    return require.resolve("@superimg/core/composition");
+  } catch {
+    /* continue */
+  }
+  throw new Error(
+    "Cannot resolve @foxworth/superimg/compose. Build @superimg/core (pnpm run build) first.",
+  );
+}
+
 /**
  * Resolve any `@superimg/stdlib/<sub>` to a real dist file.
  * Compose/template-runtime depend on the full stdlib graph, so subpaths must
@@ -180,46 +214,18 @@ export interface CreateSuperimgPluginOptions {
   readonly authoringFacades?: MediaAuthoringFacadeModules;
 }
 
-/** Real module for `@foxworth/superimg/film`. */
-export function resolveFilmPath(): string | null {
-  try {
-    return require.resolve("@foxworth/superimg/film");
-  } catch {
-    /* monorepo/source layouts below */
-  }
-  const found = firstExisting([
-    // Bundled into packages/superimg/dist/chunks/* (published package)
-    resolve(__dirname, "../film.js"),
-    resolve(__dirname, "../../film.js"),
-    // Monorepo built umbrella or film package (from src/bundler, dist/, or dist/chunks/node/)
-    resolve(__dirname, "../../superimg/dist/film.js"),
-    resolve(__dirname, "../../../superimg/dist/film.js"),
-    resolve(__dirname, "../../../../superimg/dist/film.js"),
-    resolve(__dirname, "../../superimg-film/dist/index.js"),
-    resolve(__dirname, "../../../superimg-film/dist/index.js"),
-    resolve(__dirname, "../../../../superimg-film/dist/index.js"),
-    resolve(__dirname, "../../../../superimg-film/src/index.ts"),
-    resolve(__dirname, "../../../superimg-film/src/index.ts"),
-    resolve(__dirname, "../../superimg-film/src/index.ts"),
-    resolve(process.cwd(), "packages/superimg/dist/film.js"),
-    resolve(process.cwd(), "packages/superimg-film/dist/index.js"),
-    resolve(process.cwd(), "packages/superimg-film/src/index.ts"),
-    resolve(process.cwd(), "../superimg/dist/film.js"),
-    resolve(process.cwd(), "../superimg-film/dist/index.js"),
-  ]);
-  if (found) return found;
-  try {
-    return require.resolve("@superimg/film");
-  } catch {
-    return null;
-  }
-}
-
 export function createSuperimgPlugin(options: CreateSuperimgPluginOptions = {}) {
+  const PUBLIC_SUBPATH_SPECIFIERS: Record<string, string> = {
+    ".": "@foxworth/superimg/stdlib",
+    "code-studio": "@foxworth/superimg/code",
+    charts: "@foxworth/superimg/charts",
+    arrange: "@foxworth/superimg/arrange",
+    scene: "@foxworth/superimg/scene",
+  };
   return buildSuperimgPlugin({
     resolveSuperimg: () => resolveTemplateRuntimePath(),
     resolveInteractive: () => resolveInteractivePath(),
-    resolveFilm: () => resolveFilmPath(),
+    resolveCompose: () => resolveComposePath(),
     resolveAuthoringFacade(source) {
       const target = options.authoringFacades?.[source];
       if (target === undefined) return null;
@@ -231,13 +237,16 @@ export function createSuperimgPlugin(options: CreateSuperimgPluginOptions = {}) 
       return target;
     },
     resolveStdlibSubpath(sub) {
-      // A packed consumer owns the public package, not the monorepo's private
-      // @superimg/stdlib topology. Prefer its explicit exported subpath.
-      try {
-        return require.resolve(`@foxworth/superimg/stdlib/${sub}`);
-      } catch {
-        return resolveStdlibPath(sub, STDLIB_PKG_ROOT) ?? STDLIB_NOOP_ID;
+      const publicSpecifier = PUBLIC_SUBPATH_SPECIFIERS[sub];
+      if (publicSpecifier) {
+        try {
+          return require.resolve(publicSpecifier);
+        } catch {
+          return resolveStdlibPath(sub, STDLIB_PKG_ROOT) ?? STDLIB_NOOP_ID;
+        }
       }
+      // Internal `@superimg/stdlib/<sub>` subpaths resolve directly from stdlib dist.
+      return resolveStdlibPath(sub, STDLIB_PKG_ROOT) ?? STDLIB_NOOP_ID;
     },
   });
 }

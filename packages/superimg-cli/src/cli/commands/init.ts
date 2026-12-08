@@ -187,8 +187,9 @@ export async function initCommand(
   try {
     if (existingProject) {
       const pkg = JSON.parse(readFileSync(pkgJsonPath, "utf-8"));
-      const contentDir = options.dir ?? "media";
-      const copied = copyExampleIntoProject(targetDir, example, undefined, { contentDir });
+      const copied = copyExampleIntoProject(targetDir, example, undefined,
+        options.dir === undefined ? {} : { contentDir: options.dir },
+      );
       pkg.scripts = pkg.scripts ?? {};
       if (Object.hasOwn(pkg.scripts, "media:dev") && pkg.scripts["media:dev"] !== "superimg dev") {
         preservedScriptConflicts.push("media:dev");

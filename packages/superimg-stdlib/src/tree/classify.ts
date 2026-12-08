@@ -44,10 +44,16 @@ function nonBlank(values: readonly unknown[] | null | undefined): boolean {
   return !!values?.some((value) => typeof value === "string" && value.trim().length > 0);
 }
 
-function walk(el: MediaElement, reasons: BrowserReason[]): void {
+function walk(el: MediaElement, reasons: BrowserReason[], allowNativeVideo: boolean): void {
   if (el.type === "foreignObject") reasons.push(reason(el, "foreignObject"));
-  if (el.type === "Html" || el.type === "Video" || el.type === "Plate") {
+  if (el.type === "Html" || el.type === "Plate") {
     reasons.push(reason(el, el.type));
+  } else if (el.type === "Video") {
+    const hasRawHtml = typeof el.props.html === "string" && el.props.html.length > 0;
+    const hasSrc = typeof el.props.src === "string" && el.props.src.length > 0;
+    if (!allowNativeVideo || hasRawHtml || !hasSrc) {
+      reasons.push(reason(el, "Video"));
+    }
   }
   const className = [el.props.class, el.props.className].filter(
     (value): value is string => typeof value === "string" && value.length > 0,
@@ -68,18 +74,18 @@ function walk(el: MediaElement, reasons: BrowserReason[]): void {
     reasons.push(reason(el, "filter"));
   }
 
-  for (const child of el.children) visit(child, reasons);
+  for (const child of el.children) visit(child, reasons, allowNativeVideo);
 }
 
-function visit(child: MediaChild, reasons: BrowserReason[]): void {
+function visit(child: MediaChild, reasons: BrowserReason[], allowNativeVideo: boolean): void {
   if (Array.isArray(child)) {
-    child.forEach((entry) => visit(entry, reasons));
+    child.forEach((entry) => visit(entry, reasons, allowNativeVideo));
     return;
   }
-  if (isMediaElement(child)) walk(child, reasons);
+  if (isMediaElement(child)) walk(child, reasons, allowNativeVideo);
 }
 
-export function needsBrowser(tree: MediaNode, config?: NeedsBrowserConfig): NeedsBrowserResult {
+function collectBrowserReasons(tree: MediaNode, config: NeedsBrowserConfig | undefined, allowNativeVideo: boolean): BrowserReason[] {
   const reasons: BrowserReason[] = [];
   if (config?.tailwind) reasons.push({ reason: "tailwind" });
   if (nonBlank(config?.stylesheets)) reasons.push({ reason: "stylesheets" });
@@ -87,7 +93,12 @@ export function needsBrowser(tree: MediaNode, config?: NeedsBrowserConfig): Need
   if (typeof config?.background === "string" && config.background.trim() && !isPlainColor(config.background)) {
     reasons.push({ reason: "background" });
   }
-  walk(tree, reasons);
+  walk(tree, reasons, allowNativeVideo);
+  return reasons;
+}
+
+export function needsBrowser(tree: MediaNode, config?: NeedsBrowserConfig): NeedsBrowserResult {
+  const reasons = collectBrowserReasons(tree, config, false);
   return { browser: reasons.length > 0, reasons };
 }
 
@@ -112,8 +123,7 @@ function walkNative(el: MediaElement, reasons: BrowserReason[]): void {
 export interface NativePortabilityResult { portable: boolean; reasons: BrowserReason[] }
 
 export function checkNativePortability(tree: MediaNode, config?: NeedsBrowserConfig): NativePortabilityResult {
-  const result = needsBrowser(tree, config);
-  const reasons = [...result.reasons];
+  const reasons = collectBrowserReasons(tree, config, true);
   walkNative(tree, reasons);
   return { portable: reasons.length === 0, reasons };
 }

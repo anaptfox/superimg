@@ -16,7 +16,7 @@ import { isGoogleFontDeclaration } from "@superimg/types";
 import { parseDuration } from "../shared/utils.js";
 import { collectComposeAudio } from "../shared/assets.js";
 import { bindStdTiming } from "../shared/bind-std-timing.js";
-import { createTimeline } from "../shared/create-timeline.js";
+import { createFrameTime, createTimeline } from "../shared/create-timeline.js";
 import { createDirector, type DirectorContext } from "@superimg/stdlib/director";
 import { createTrack } from "@superimg/stdlib/track";
 import { renderWithTransition, renderSvgWithTransition } from "./transitions.js";
@@ -229,6 +229,7 @@ export function compose<TData extends object = Record<string, unknown>>(
         ...ctx,
         sceneIndex: scene.index,
         sceneId: scene.id,
+        time: createFrameTime(localFrame, ctx.fps, scene.totalFrames, scene.template.config?.temporal === "loop"),
         timeline: sceneTimeline,
         director: (phases, opts) => createDirector(directorCtx, phases, opts),
         track: (source) =>

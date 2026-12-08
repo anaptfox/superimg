@@ -1,12 +1,13 @@
 //! FFmpeg GIF encoder with asynchronous scratch staging and optional host-owned file output.
 
 import { execa } from "execa";
-import { mkdtemp, writeFile, readFile, rm } from "node:fs/promises";
+import { mkdtemp, writeFile, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { EncodedFileResult, VideoEncoder, VideoEncoderConfig } from "@superimg/types";
 import { EncoderFileOutput } from "./encoder-file-output.js";
 import { validateFrameSize } from "./encoder-frame.js";
+import { siblingTempPath } from "./atomic-fs.js";
 
 function detectFrameExt(frame: Buffer): string {
   // JPEG: FF D8 FF
@@ -92,34 +93,47 @@ export class FfmpegGifEncoder implements VideoEncoder<Buffer> {
     if (!this.frameDir || !this.frameCount || this.finalized) throw new Error("GIF encoder has no pending frames");
     this.finalized = true;
     const palettePath = join(this.frameDir, "palette.png");
-    const outputPath = this.fileOutput.path ?? join(this.frameDir, "output.gif");
+    const finalPath = this.fileOutput.path ?? join(this.frameDir, "output.gif");
+    const stagePath = this.fileOutput.path
+      ? siblingTempPath(this.fileOutput.path, ".gif")
+      : finalPath;
     const maxColors = this.gifOptions.maxColors ?? 256;
     const dither = this.gifOptions.dither ?? "sierra2_4a";
     const loop = this.gifOptions.loop ?? 0;
     const inputPattern = join(this.frameDir, `frame_%05d.${this.frameExt}`);
     const scale = `scale=${this.width}:${this.height}:flags=lanczos`;
 
-    // Pass 1: global palette across all frames (prevents color popping)
-    await execa("ffmpeg", [
-      "-y",
-      "-framerate", String(this.fps),
-      "-i", inputPattern,
-      "-vf", `${scale},palettegen=max_colors=${maxColors}:stats_mode=full:reserve_transparent=1`,
-      palettePath,
-    ]);
+    try {
+      // Pass 1: global palette across all frames (prevents color popping)
+      await execa("ffmpeg", [
+        "-y",
+        "-framerate", String(this.fps),
+        "-i", inputPattern,
+        "-vf", `${scale},palettegen=max_colors=${maxColors}:stats_mode=full:reserve_transparent=1`,
+        palettePath,
+      ]);
 
-    // Pass 2: encode with bounding-box delta + dither
-    await execa("ffmpeg", [
-      "-y",
-      "-framerate", String(this.fps),
-      "-i", inputPattern,
-      "-i", palettePath,
-      "-filter_complex", `[0:v]${scale}[scaled];[scaled][1:v]paletteuse=dither=${dither}:diff_mode=rectangle`,
-      "-loop", String(loop),
-      outputPath,
-    ]);
+      // Pass 2: encode with bounding-box delta + dither
+      await execa("ffmpeg", [
+        "-y",
+        "-framerate", String(this.fps),
+        "-i", inputPattern,
+        "-i", palettePath,
+        "-filter_complex", `[0:v]${scale}[scaled];[scaled][1:v]paletteuse=dither=${dither}:diff_mode=rectangle`,
+        "-loop", String(loop),
+        stagePath,
+      ]);
 
-    return outputPath;
+      if (stagePath !== finalPath) {
+        await rename(stagePath, finalPath);
+      }
+      return finalPath;
+    } catch (error) {
+      if (stagePath !== finalPath) {
+        await rm(stagePath, { force: true }).catch(() => undefined);
+      }
+      throw error;
+    }
   }
 
   async dispose(): Promise<void> {

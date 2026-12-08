@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import sharp from "sharp";
-import { SharpStillEncoder } from "./sharp-still-encoder.js";
-import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
+import { SharpStillEncoder, isIndexedPng } from "./sharp-still-encoder.js";
+import { mkdtemp, readdir, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -226,5 +226,87 @@ describe("SharpStillEncoder quality", () => {
     // 16-bit per channel
     expect(meta.depth).toBe("ushort");
     await enc.dispose();
+  });
+
+  it("uses lossless indexed PLTE (+ tRNS) and skips default deband for <= 256-color PNGs", async () => {
+    const w = 64;
+    const h = 64;
+    const rgba = Buffer.alloc(w * h * 4);
+    const palette: Array<[number, number, number, number]> = [
+      [15, 23, 42, 255],
+      [56, 189, 248, 255],
+      [251, 191, 36, 180],
+      [0, 0, 0, 0],
+    ];
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const c = palette[((x >> 4) + (y >> 4)) % palette.length]!;
+        const off = (y * w + x) * 4;
+        rgba[off] = c[0];
+        rgba[off + 1] = c[1];
+        rgba[off + 2] = c[2];
+        rgba[off + 3] = c[3];
+      }
+    }
+    const input = await sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+
+    const enc = new SharpStillEncoder("png");
+    await enc.init({ width: w, height: h, fps: 1 });
+    await enc.addFrame(input);
+    const out = await enc.finalize();
+    await enc.dispose();
+
+    expect(isIndexedPng(out)).toBe(true);
+    expect((await sharp(out).ensureAlpha().raw().toBuffer()).equals(rgba)).toBe(true);
+  });
+
+  it("falls back to truecolor + default blue-noise deband when PNG exceeds 256 unique colors", async () => {
+    const w = 64;
+    const h = 32;
+    const rgba = Buffer.alloc(w * h * 4);
+    for (let y = 0; y < h; y++) {
+      for (let x = 0; x < w; x++) {
+        const off = (y * w + x) * 4;
+        rgba[off] = x * 4;
+        rgba[off + 1] = y * 8;
+        rgba[off + 2] = (x + y * 3) & 255;
+        rgba[off + 3] = 255;
+      }
+    }
+    const input = await sharp(rgba, { raw: { width: w, height: h, channels: 4 } }).png().toBuffer();
+
+    const enc = new SharpStillEncoder("png");
+    await enc.init({ width: w, height: h, fps: 1 });
+    await enc.addFrame(input);
+    const out = await enc.finalize();
+    await enc.dispose();
+
+    expect(isIndexedPng(out)).toBe(false);
+    const decoded = await sharp(out).ensureAlpha().raw().toBuffer();
+    // Default blue-noise deband subtly dithers > 256-color gradients.
+    expect(decoded.equals(rgba)).toBe(false);
+  });
+
+  it("writes PNG atomically in finalizeToFile without leaving temporary files", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "superimg-still-atomic-"));
+    const path = join(directory, "still.png");
+    const encoder = new SharpStillEncoder("png");
+    try {
+      const screenshot = await sharp({
+        create: { width: 32, height: 32, channels: 4, background: { r: 20, g: 80, b: 160, alpha: 1 } },
+      }).png().toBuffer();
+      await encoder.init({ width: 32, height: 32, fps: 1, output: { kind: "file", path } });
+      await encoder.addFrame(screenshot);
+      await encoder.finalizeToFile();
+      await encoder.dispose();
+
+      const files = await readdir(directory);
+      expect(files).toEqual(["still.png"]);
+      const bytes = await readFile(path);
+      expect(isIndexedPng(bytes)).toBe(true);
+    } finally {
+      await encoder.dispose();
+      await rm(directory, { recursive: true, force: true });
+    }
   });
 });

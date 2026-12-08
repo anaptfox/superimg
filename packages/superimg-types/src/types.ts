@@ -48,15 +48,74 @@ export interface TrackSource {
 // RENDER CONTEXT
 // =============================================================================
 
+/** Font-aware text measurer exposed on render contexts when faces are resolved. */
+export interface ContextTextMeasurer {
+  measure(
+    text: string,
+    request: {
+      fontFamily: string;
+      fontSize: number;
+      fontWeight?: number;
+      fontStyle?: string;
+      letterSpacing?: number;
+    },
+  ): {
+    width: number;
+    ascent: number;
+    descent: number;
+    exact: boolean;
+  };
+}
+
+/** Frame coordinates for the current media or composed child. */
+export interface FrameTime {
+  readonly frame: number;
+  /** Sample timestamp in seconds (frame / fps). */
+  readonly seconds: number;
+  /** Endpoint-inclusive frame progress. A one-frame sequence starts at zero. */
+  readonly progress: number;
+  readonly fps: number;
+  readonly total: number;
+  readonly loop: boolean;
+  /** Seconds between frames. */
+  readonly dt: number;
+  readonly prev: number;
+  readonly next: number;
+}
+
+/** A scalar measurement emitted by an authored media definition. */
+export type FactValue = number | string | boolean;
+export type MediaFacts = Readonly<Record<string, FactValue>>;
+export type ReportFact = (key: string, value: FactValue) => void;
+
+export interface FrameState<S> {
+  /** State of frame zero. */
+  init: () => S;
+  /** Return the state of the destination frame using the previous state. */
+  step: (previous: NoInfer<S>, time: FrameTime) => NoInfer<S>;
+}
+
 /**
  * Context passed to template render functions.
  */
-export interface RenderContext<TData = JsonObject> {
+export interface RenderContext<TData = JsonObject, S = undefined> {
   // === Stdlib (explicit, no ambient global) ===
   /** Standard library utilities (easing, math, color, etc.) */
   std: Stdlib;
+  /** Optional font-metric text measurer (passes directly into `layout({ measurer })`). */
+  measureText?: ContextTextMeasurer;
 
-  /** Scene-local unified clock. */
+  /** Clock for addressing discrete frames. */
+  time: FrameTime;
+
+  /** Immutable state at this frame; undefined without a state declaration. */
+  readonly state: S;
+  /** Read state at an integer frame offset at or before the current frame. */
+  readonly history: (offset: number) => S;
+  /** Emit a measurement for this frame. */
+  report: ReportFact;
+
+  /** Scene-local choreography clock, with an endpoint on the last frame. */
   timeline: Timeline;
 
   /**
@@ -76,13 +135,13 @@ export interface RenderContext<TData = JsonObject> {
   track: (opts: TrackSource) => Track;
 
   // === Global Position (entire video) ===
-  /** Current frame number across entire video (0-indexed) */
+  /** @deprecated Use time.frame for the current media frame. */
   globalFrame: number;
-  /** Current time in seconds across entire video */
+  /** @deprecated Use time.seconds for frame timestamps or timeline.seconds for choreography. */
   globalTimeSeconds: number;
-  /** Total frames in video */
+  /** @deprecated Use time.total for the current media frame count. */
   totalFrames: number;
-  /** Total duration in seconds */
+  /** @deprecated Use timeline.durationSeconds for the current media duration. */
   totalDurationSeconds: number;
 
   // === Scene Metadata ===
@@ -92,9 +151,9 @@ export interface RenderContext<TData = JsonObject> {
   sceneId: string;
 
   // === Video Info ===
-  /** Frames per second */
+  /** @deprecated Use time.fps. */
   fps: number;
-  /** Whether the video has a finite duration */
+  /** @deprecated Deterministic media always have a finite duration. */
   isFinite: boolean;
 
   // === Dimensions ===
@@ -123,6 +182,9 @@ export interface RenderContext<TData = JsonObject> {
 
   // === CSS Viewport (for responsive templates) ===
   cssViewport?: CssViewport;
+
+  /** Whether the host or viewer prefers reduced motion. */
+  readonly reducedMotion?: boolean;
 }
 
 // =============================================================================
@@ -169,6 +231,8 @@ export interface TemplateModule<
   render: (ctx: RenderContext<TData>) => RenderOutput;
   /** Optional configuration */
   config?: TemplateConfig;
+  /** Pure measurements that are independent of frame sampling. */
+  facts?: () => MediaFacts;
   /** Sample/preview data — the template renders from this when no external data is provided. */
   sample?: TData;
   /**
@@ -295,6 +359,15 @@ export interface DeployConfig {
   labels?: Record<string, string>;
 }
 
+/** Severity override for a motion craft rule in config. */
+export type MotionRuleSeverity = "error" | "warning" | "info" | "off";
+
+/** Project-level motion taste tokens and critique rule severity overrides. */
+export interface ProjectMotionConfig {
+  readonly tone?: string;
+  readonly rules?: Readonly<Record<string, MotionRuleSeverity>>;
+}
+
 /**
  * Project-level or folder-level config from _config.ts.
  * Cascades from parent to child directories.
@@ -302,8 +375,16 @@ export interface DeployConfig {
 export interface ProjectConfig extends BaseConfig {
   /** Default output directory for all templates relative to project root */
   outDir?: string;
+  /** Default export destinations inherited by child media (e.g. `["1080x1920"]`). */
+  destinations?: readonly string[];
+  /** Default safe area insets inherited by layouts and visual QA overlays. */
+  safeArea?: Readonly<{ readonly left?: number; readonly top?: number; readonly right?: number; readonly bottom?: number }>;
+  /** Default audio loudness verification targets inherited by child media. */
+  audioTargets?: Readonly<{ readonly targetLufs?: number; readonly truePeakMaxDb?: number; readonly toleranceLu?: number }>;
   /** Provider-neutral deployment configuration (OCI package + optional provider adapter). */
   deploy?: DeployConfig;
+  /** Project-wide motion taste tokens and craft rule overrides. */
+  readonly motion?: ProjectMotionConfig;
 }
 
 /**
@@ -368,7 +449,11 @@ export type TransitionType =
   | "slide-left"
   | "slide-right"
   | "slide-up"
-  | "slide-down";
+  | "slide-down"
+  | "blur-crossfade"
+  | "wipe"
+  | "directional"
+  | "materialize";
 
 /** Easing name for transitions. Must be one of the named easings from the stdlib easing map. */
 export type EasingName =
@@ -382,13 +467,24 @@ export type EasingName =
   | "easeInCirc" | "easeOutCirc" | "easeInOutCirc"
   | "easeInBack" | "easeOutBack" | "easeInOutBack"
   | "easeInElastic" | "easeOutElastic" | "easeInOutElastic"
-  | "easeInBounce" | "easeOutBounce" | "easeInOutBounce";
+  | "easeInBounce" | "easeOutBounce" | "easeInOutBounce"
+  | "easeOutUi" | "easeInOutUi" | "easeDrawer" | "easeMaterial";
 
 /** Transition definition for scene enter/exit */
 export interface Transition {
   type: TransitionType;
   duration: Duration;
   easing?: EasingName;
+  /** Peak blur radius in px (used by blur-crossfade, directional, materialize). */
+  blur?: number;
+  /** Initial/final scale factor (used by blur-crossfade, materialize). */
+  scale?: number;
+  /** Wipe origin edge or iris (used by wipe). */
+  from?: "left" | "right" | "top" | "bottom" | "iris";
+  /** Travel direction: 1 = forward, -1 = backward (used by directional). */
+  direction?: 1 | -1;
+  /** Slide travel distance in px or CSS length/percentage (used by directional). */
+  distance?: number | string;
 }
 
 /** Input definition for a scene in compose() */
@@ -407,7 +503,19 @@ export interface SceneDefinition<TData = JsonObject> {
 export interface ResolvedTransition {
   type: TransitionType;
   duration: number;
+  durationSeconds?: number;
+  durationFrames?: number;
   easing?: EasingName;
+  /** Peak blur radius in px (used by blur-crossfade, directional, materialize). */
+  blur?: number;
+  /** Initial/final scale factor (used by blur-crossfade, materialize). */
+  scale?: number;
+  /** Wipe origin edge or iris (used by wipe). */
+  from?: "left" | "right" | "top" | "bottom" | "iris";
+  /** Travel direction: 1 = forward, -1 = backward (used by directional). */
+  direction?: 1 | -1;
+  /** Slide travel distance in px or CSS length/percentage (used by directional). */
+  distance?: number | string;
 }
 
 // =============================================================================

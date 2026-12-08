@@ -18,8 +18,8 @@ From the repository root (`just cli` builds the render stack first):
 
 ```bash
 just cli check examples/marketing/superimg-launch/superimg-launch.media.ts --for 1920x1080 --craft
-just cli inspect examples/marketing/superimg-launch/superimg-launch.media.ts --summary --pretty
-just cli inspect examples/marketing/superimg-launch/superimg-launch.media.ts --at 2.4s,6.5s,9s,15.4s,18.6s,22.08s,26.25s,30.1s,32.6s,34.9s --review
+just cli inspect report examples/marketing/superimg-launch/superimg-launch.media.ts --summary --pretty
+just cli inspect report examples/marketing/superimg-launch/superimg-launch.media.ts --at 2.4s,6.5s,9s,15.4s,18.6s,22.08s,26.25s,30.1s,32.6s,34.9s --review
 just cli export examples/marketing/superimg-launch/superimg-launch.media.ts --for 1920x1080.mp4 --review
 ```
 

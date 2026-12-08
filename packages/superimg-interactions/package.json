@@ -32,12 +32,14 @@
     "oxc-parser": "catalog:"
   },
   "peerDependencies": {
-    "@foxworth/boundary": "^0.2.0"
+    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/sigil": "^0.1.0"
   },
   "devDependencies": {
     "@types/node": "catalog:",
     "tsx": "catalog:",
     "vitest": "catalog:",
-    "@foxworth/boundary": "^0.2.0"
+    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/sigil": "^0.1.0"
   }
 }

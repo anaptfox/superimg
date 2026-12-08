@@ -19,6 +19,7 @@ export async function materializeNodeMediaAssets<TData>(
   sourcePath: string,
   projectRoot: string,
   signal?: AbortSignal,
+  extraAssetDirs?: readonly string[],
 ): Promise<DeterministicMediaDefinition<TData>> {
   const root = await realpath(resolve(projectRoot));
   const canonicalSource = await realpath(resolve(sourcePath));
@@ -79,14 +80,19 @@ export async function materializeNodeMediaAssets<TData>(
     changed ||= materialized.changed;
   }
 
-  const assetsDirectory = join(sourceDirectory, "assets");
-  for (const file of await discoverCoLocatedAssets(assetsDirectory, root, signal)) {
-    if (Object.prototype.hasOwnProperty.call(assets, file.name)) continue;
-    assets[file.name] = {
-      bytes: await readOwnedAsset(file.path, root, reads, signal),
-      mimeType: mimeTypeFor(file.path),
-    };
-    changed = true;
+  const assetDirs = [
+    join(sourceDirectory, "assets"),
+    ...(extraAssetDirs ?? []).map((dir) => resolve(root, dir)),
+  ];
+  for (const assetsDirectory of assetDirs) {
+    for (const file of await discoverCoLocatedAssets(assetsDirectory, root, signal)) {
+      if (Object.prototype.hasOwnProperty.call(assets, file.name)) continue;
+      assets[file.name] = {
+        bytes: await readOwnedAsset(file.path, root, reads, signal),
+        mimeType: mimeTypeFor(file.path),
+      };
+      changed = true;
+    }
   }
 
   if (!changed) return media;
@@ -241,6 +247,16 @@ function sameAudioFileReference(left: string, right: string, sourceDirectory: st
 
 function bytesDataUrl(bytes: Uint8Array, mimeType: string): string {
   return `data:${mimeType};base64,${Buffer.from(bytes).toString("base64")}`;
+}
+
+export function firstDeclaredLocalAudioPath(audio: AudioValue | undefined, sourcePath: string): string | undefined {
+  if (!audio) return undefined;
+  const clips = Array.isArray(audio) ? audio : "clips" in audio ? audio.clips : [audio];
+  for (const clip of clips) {
+    const path = localAssetPath(clip.src, dirname(sourcePath));
+    if (path !== undefined) return path;
+  }
+  return undefined;
 }
 
 function localAssetPath(value: string | URL, sourceDirectory: string): string | undefined {

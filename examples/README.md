@@ -32,7 +32,8 @@ just cli check examples/marketing/code-galaxy/code-galaxy.media.ts
 
 Standalone projects outside that passive-player catalog include
 [request-journey](basics/request-journey/README.md), an interactive lesson with a
-browser host; [Braess's paradox](science/braess-paradox/README.md), a traffic
+browser host; [Bounce study](basics/bounce-study/README.md), a blind playback and
+response-export example; [Braess's paradox](science/braess-paradox/README.md), a traffic
 simulation; and [Works](showcase/works/README.md), a composed showcase.
 
 ## Embed (apps)
@@ -45,6 +46,13 @@ simulation; and [Works](showcase/works/README.md), a composed showcase.
 
 - **[queue-explainer](apps/queue-explainer/README.md)** — Interrupt a live explanation with controls or optional AI direction
 - **[revision-review](apps/revision-review/README.md)** — Exact source edits, frozen before/after captures, prepared batch rehearsal and export
+- **[interactive-showcase](apps/interactive-showcase/README.md)** — Live `createDomPlayer()` studio with auto-generated ViewModel inputs, entity hit-testing, and aspect-ratio switching across Lantern Fox, Packet Flow, and Field Note
+
+## Flagship Showcases (v0.2 Capabilities)
+
+- **[lantern-fox](showcase/lantern-fox/README.md)** — Interactive mascot & native widget (`defineInputs`, Apple-spring interruptible `defineStateMachine`, `morphPath`, `trim*`, `feather`, `measureVectorBounds` + `resolveSpatialLayout`, `recordPath`, `SIDL` v1 binary `DisplayList`)
+- **[packet-flow](showcase/packet-flow/README.md)** — Interactive systems failover explainer & multi-aspect reel (`16:9` / `1:1` / `9:16` zero-overlap verification, `trimOffset` packet streams, `morphPath` reroute)
+- **[field-note-studio](showcase/field-note-studio/README.md)** — Zero-coupling genre compiler (`defineMediaLib`, `superimg.config.ts`, Layer-1 Sigil data-only token packs, custom `CraftCritic`, `SpatialPin` → `diffTrajectories` causal isolation)
 
 ## Media libraries
 

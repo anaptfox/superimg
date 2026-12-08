@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>One key for equivalent emails</title>
+  <style>
+    :root { color-scheme: dark; font: 16px/1.45 system-ui, sans-serif; background: #0a101b; color: #e3ecfe; }
+    main { max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }
+    nav { display: flex; gap: 0.5rem; flex-wrap: wrap; margin: 0 0 0.75rem; }
+    button { font: inherit; padding: 0.5rem 0.75rem; border: 1px solid #405676; border-radius: 0.4rem; color: inherit; background: #172339; }
+    button[aria-current] { border-color: #89b4fa; background: #253b5d; }
+    button:focus-visible { outline: 2px solid #89b4fa; outline-offset: 2px; }
+    #player { position: relative; overflow: hidden; width: 100%; aspect-ratio: 16 / 9; background: #101827; }
+    #note { max-width: 72ch; min-height: 1.5em; margin: 0.75rem 0; }
+    #note button { padding: 0; border: none; color: #9fc2ff; background: transparent; text-decoration: underline; }
+    #note button[data-active] { color: #f4c774; }
+  </style>
+</head>
+<body>
+  <main>
+    <nav id="steps" aria-label="Lesson steps"></nav>
+    <div id="player" aria-label="Cache key lesson"></div>
+    <p id="note" role="status"></p>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>

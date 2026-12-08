@@ -31,6 +31,16 @@ describe("parseFontMetrics", () => {
     expect(a + v + metrics.kerning("A".codePointAt(0)!, "V".codePointAt(0)!)).toBeLessThan(a + v);
     expect(metrics.advance("Q".codePointAt(0)!)).toBe(metrics.advance(0));
   });
+
+  it("uses OS/2 typo metrics only when fsSelection bit 7 (USE_TYPO_METRICS) is set", () => {
+    const withoutBit = parseFontMetrics(syntheticKernFont({ fsSelection: 0x0000, typoAscent: 950, typoDescent: -250 }));
+    expect(withoutBit.ascent).toBe(800);
+    expect(withoutBit.descent).toBe(200);
+
+    const withBit = parseFontMetrics(syntheticKernFont({ fsSelection: 0x0080, typoAscent: 950, typoDescent: -250 }));
+    expect(withBit.ascent).toBe(950);
+    expect(withBit.descent).toBe(250);
+  });
 });
 
 function u16(value: number): Buffer {
@@ -71,7 +81,7 @@ function sfnt(tables: { tag: string; data: Buffer }[]): Uint8Array {
   return new Uint8Array(Buffer.concat([header, ...directory, ...blobs]));
 }
 
-function syntheticKernFont(): Uint8Array {
+function syntheticKernFont(os2Opts?: { fsSelection: number; typoAscent: number; typoDescent: number }): Uint8Array {
   const head = Buffer.alloc(54);
   head.writeUInt16BE(1000, 18);
   const hhea = Buffer.alloc(36);
@@ -121,11 +131,19 @@ function syntheticKernFont(): Uint8Array {
     u16(0),
     pairBytes,
   ]);
-  return sfnt([
+  const tables: { tag: string; data: Buffer }[] = [
     { tag: "head", data: head },
     { tag: "hhea", data: hhea },
     { tag: "hmtx", data: hmtx },
     { tag: "cmap", data: cmap },
     { tag: "kern", data: kern },
-  ]);
+  ];
+  if (os2Opts) {
+    const os2 = Buffer.alloc(78);
+    os2.writeUInt16BE(os2Opts.fsSelection, 62);
+    os2.writeInt16BE(os2Opts.typoAscent, 68);
+    os2.writeInt16BE(os2Opts.typoDescent, 70);
+    tables.push({ tag: "OS/2", data: os2 });
+  }
+  return sfnt(tables);
 }

@@ -3,6 +3,8 @@ import type {
 } from "@superimg/types";
 import { compileTemplate } from "./rendering/compiler.js";
 import { renderTemplateFrame } from "./rendering/render-frame.js";
+import type { PreparedStdlib } from "./shared/stdlib-capabilities.js";
+import { getEdgeStdlib } from "./shared/stdlib-edge.js";
 export { assertNoNativeSurfaceMarkup } from "./rendering/native-markup.js";
 export { assetMetadataFromFrozen } from "./shared/asset-metadata.js";
 
@@ -17,14 +19,20 @@ export interface NativeRenderOptions {
   data?: Record<string, unknown>;
   /** Frame index for video/gif templates (default: 0) */
   frame?: number;
+  /** Time offset in seconds for video/gif templates (alternative to `frame` / `progress`) */
+  seconds?: number;
   /** Scene progress 0–1 — alternative to frame */
   progress?: number;
+  /** Snap `seconds` / `progress` to encoded integer frames (default: true). */
+  snapToFrame?: boolean;
   fps?: number;
   durationSeconds?: number;
   /** Include background/watermark wrapper (default: true) */
   composite?: boolean;
   /** Optional asset resolver */
   assetResolver?: (filename: string) => string;
+  /** Optional prepared stdlib pack; defaults to pure edge-safe stdlib. */
+  stdlib?: PreparedStdlib;
 }
 
 /**
@@ -51,11 +59,14 @@ export function renderToHtml(options: NativeRenderOptions): string {
     ...(options.height !== undefined ? { height: options.height } : {}),
     ...(options.data !== undefined ? { data: options.data } : {}),
     ...(options.frame !== undefined ? { frame: options.frame } : {}),
+    ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
     ...(options.progress !== undefined ? { progress: options.progress } : {}),
+    ...(options.snapToFrame !== undefined ? { snapToFrame: options.snapToFrame } : {}),
     ...(options.fps !== undefined ? { fps: options.fps } : {}),
     ...(options.durationSeconds !== undefined ? { durationSeconds: options.durationSeconds } : {}),
     ...(options.composite !== undefined ? { composite: options.composite } : {}),
     ...(options.assetResolver !== undefined ? { assetResolver: options.assetResolver } : {}),
+    preparedStdlib: options.stdlib ?? getEdgeStdlib(),
   });
 
   return compositeHtml;

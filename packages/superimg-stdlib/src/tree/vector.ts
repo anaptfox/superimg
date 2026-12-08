@@ -2,8 +2,9 @@
 //! the namespaced factories retain native SVG concepts without widening the
 //! top-level primitive catalog.
 
-import type { MediaChild, MediaElement, MediaProps } from "./node-types.js";
+import type { MediaBlendMode, MediaChild, MediaElement, MediaProps } from "./node-types.js";
 import { h, isMediaElement } from "./h.js";
+import { ref } from "./vector-ref.js";
 import type { BoxProps } from "./primitives.js";
 
 export interface VectorViewBox {
@@ -69,8 +70,11 @@ export interface VectorPaintProps extends VectorReferenceProps {
   /** Keep stroke widths in viewport units when geometry is transformed. */
   vectorEffect?: "none" | "non-scaling-stroke";
   opacity?: number;
+  blendMode?: MediaBlendMode;
   transform?: VectorTransformValue;
   shapeRendering?: "auto" | "optimizeSpeed" | "crispEdges" | "geometricPrecision";
+  /** Soft edge feather / glow radius in SVG units. Lowers to a Gaussian blur filter and native DisplayList feather. */
+  feather?: number;
 }
 
 export type VectorPoint =
@@ -93,6 +97,12 @@ export function formatVectorPoints(points: VectorPointsValue): string {
 export interface VectorPathProps extends VectorPaintProps {
   d: string;
   pathLength?: number;
+  /** Normalized start of the stroked path trim in [0..1] (default 0). */
+  trimStart?: number;
+  /** Normalized end of the stroked path trim in [0..1] (default 1). */
+  trimEnd?: number;
+  /** Normalized phase offset applied to the path trim (wraps around [0..1], default 0). */
+  trimOffset?: number;
 }
 
 export interface VectorCircleProps extends VectorPaintProps {
@@ -152,7 +162,7 @@ export interface VectorViewportProps extends VectorPaintProps {
   y?: number;
   width: number;
   height: number;
-  viewBox: VectorViewBox;
+  viewBox?: VectorViewBox;
   fit?: "contain" | "cover" | "fill";
   preserveAspectRatio?: VectorAspectRatio;
 }
@@ -195,17 +205,20 @@ export interface VectorPatternProps extends VectorAttributes {
 }
 
 export interface VectorFilterProps extends VectorAttributes {
+  /** Use stage-pixel units for SVG filtering within the owning Vector. */
+  space?: "local" | "screen";
   id: string;
   x?: number | string;
   y?: number | string;
   width?: number | string;
   height?: number | string;
   filterUnits?: "objectBoundingBox" | "userSpaceOnUse";
+  primitiveUnits?: "objectBoundingBox" | "userSpaceOnUse";
 }
 
 export interface VectorGaussianBlurProps extends VectorAttributes {
   in?: string;
-  stdDeviation: number;
+  stdDeviation: number | string;
   result?: string;
 }
 
@@ -252,6 +265,8 @@ export interface VectorTextProps extends VectorReferenceProps {
   dominantBaseline?: "auto" | "middle" | "central" | "hanging" | "text-before-edge" | "text-after-edge";
   letterSpacing?: number | string;
   transform?: VectorTransformValue;
+  styleName?: "normal" | "italic" | "oblique";
+  whiteSpace?: "normal" | "pre";
   /** Character reveal progress (0..1) for typewriter / progressive text reveal. */
   reveal?: number;
 }
@@ -269,6 +284,7 @@ export interface VectorRunProps extends Pick<MediaProps, "id" | "key" | "style" 
   weight?: number | string;
   styleName?: "normal" | "italic" | "oblique";
   letterSpacing?: number | string;
+  whiteSpace?: "normal" | "pre";
 }
 
 function isPropsBag(value: unknown): value is MediaProps {
@@ -369,13 +385,22 @@ const filter = native<"VectorFilter", VectorFilterProps>("VectorFilter");
 const gaussianBlur = native<"VectorGaussianBlur", VectorGaussianBlurProps>("VectorGaussianBlur");
 const mergeNode = native<"VectorMergeNode", VectorMergeNodeProps>("VectorMergeNode");
 const turbulence = native<"VectorTurbulence", VectorTurbulenceProps>("VectorTurbulence");
+export interface VectorColorMatrixProps extends VectorAttributes {
+  in?: string;
+  result?: string;
+  type?: "matrix" | "saturate" | "hueRotate" | "luminanceToAlpha";
+  values?: string | number;
+}
+
 const displacementMap = native<"VectorDisplacementMap", VectorDisplacementMapProps>("VectorDisplacementMap");
+const colorMatrix = native<"VectorColorMatrix", VectorColorMatrixProps>("VectorColorMatrix");
 const merge = (...children: MediaChild[]) => h("VectorMerge", {}, ...children);
 
 export const vector = {
+  ref,
   circle, rect, line, ellipse, polyline, polygon,
   viewport, image, linearGradient, radialGradient, stop, pattern, filter, gaussianBlur,
-  merge, mergeNode, turbulence, displacementMap,
+  merge, mergeNode, turbulence, displacementMap, colorMatrix,
   group,
   path,
   defs,
@@ -389,7 +414,7 @@ export const VECTOR_NODE_TYPES = new Set([
   "VectorCircle", "VectorRect", "VectorLine", "VectorEllipse", "VectorPolyline", "VectorPolygon",
   "VectorViewport", "VectorImage", "VectorLinearGradient", "VectorRadialGradient",
   "VectorStop", "VectorPattern", "VectorFilter", "VectorGaussianBlur",
-  "VectorMerge", "VectorMergeNode", "VectorTurbulence", "VectorDisplacementMap",
+  "VectorMerge", "VectorMergeNode", "VectorTurbulence", "VectorDisplacementMap", "VectorColorMatrix",
   "Vector",
   "VectorGroup",
   "VectorPath",

@@ -6,6 +6,7 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     dom: "src/index.dom.ts",
+    scrubber: "src/index.scrubber.ts",
     program: "src/index.program.ts",
     inspection: "src/index.inspection.ts",
     "timeline-lanes": "src/timeline-lanes.ts",

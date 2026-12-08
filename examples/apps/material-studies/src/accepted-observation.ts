@@ -1,4 +1,4 @@
-import type { SceneSnapshot } from '@foxworth/superimg/interactive/define';
+import type { SceneSnapshot } from '@foxworth/superimg/interactive';
 import type { StudyId } from './studies.ts';
 
 const NODE_IDS: Partial<Record<StudyId, string>> = {

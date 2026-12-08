@@ -56,13 +56,13 @@ it("reviews exact published bytes, with bounded decoded frame/crop/clip provenan
 
 it("re-exports identical movie bytes and keeps the earlier review capture", async () => {
   const first = run("stable-first");
-  expect(first.status).toBe(0);
+  expect(first.status, first.stderr + first.stdout).toBe(0);
   const oldPacket = JSON.parse(readFileSync(first.value.review.path, "utf8")) as ReviewPacket;
   const oldMovie = readFileSync(oldPacket.delivery!.path);
   // Ensure the encoder's wall-clock creation time differs between exports.
   await new Promise(resolve => setTimeout(resolve, 1100));
   const second = run("stable-second");
-  expect(second.status).toBe(0);
+  expect(second.status, second.stderr + second.stdout).toBe(0);
   expect(second.value.review.path).toBe(first.value.review.path);
   expect(second.value.review.selectionPath).toBe(first.value.review.selectionPath);
   expect(JSON.parse(readFileSync(second.value.review.selectionPath, "utf8")).delivery.sha256).toBe(second.value.artifacts.find((item: { kind: string }) => item.kind === "movie").sha256);
@@ -77,7 +77,8 @@ it("keeps completed publication and receipt when review writing fails", () => {
   const output = join(root, "blocked");
   const blockedRoot = join(root, "blocked-project"); mkdirSync(blockedRoot);
   writeFileSync(join(blockedRoot, "package.json"), '{"type":"module"}');
-  writeFileSync(join(blockedRoot, ".superimg"), "block review directory");
+  mkdirSync(join(blockedRoot, ".superimg"));
+  writeFileSync(join(blockedRoot, ".superimg", "reviews"), "block review directory");
   const blockedSource = join(blockedRoot, "film.media.ts");
   writeFileSync(blockedSource, readFileSync(source));
   const exported = run("blocked", [], blockedSource);

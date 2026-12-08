@@ -3,12 +3,14 @@ name: superimg
 description: >
   Create deterministic video, image, SVG, Open Graph, collection, responsive,
   interactive, and export workflows with SuperImg *.media.ts programs.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg
 
 Author media content; select delivery when exporting.
+
+Use `defineLayout()` in `_layout.ts` for folder-wide wrappers or typed entries. A route group such as `(season-1)` is omitted from the route ID. Node hosts can export one route or a collection through `@foxworth/superimg-node/export` and manage take feedback through `@foxworth/superimg-node/takes`. Inspect a cut with `superimg inspect strip <source> --qa` and measure its encoded audio with `superimg inspect loudness <file>`.
 
 ## Choose the helper
 
@@ -42,6 +44,8 @@ export default video({
 
 ## Director & Multi-Beat Narrative Timing
 
+In timed renders, use `ctx.globalFrame` for the zero-based frame across the entire video and `ctx.timeline.frame` for the scene-local frame.
+
 Never build manual `BEAT` / `T` timestamp tables. Use `ctx.director()` for both simple phase layouts (`enter` / `hold` / `exit`) and multi-act or overlapping cue windows in seconds:
 
 ```ts
@@ -68,15 +72,19 @@ Last act holds by default; pass `exit: true` (or an `exit` phase on that motion'
 - **Easing:** `easeOutCubic`, `easeInCubic`, `easeInOutCubic` (plus `easeOutExpo`, `easeOutBack`, etc.)
 - **Responsive & safe areas:** `createResponsive(ctx)`, `Safe` / `getSafeBox` (broadcast & `social-vertical` 9:16 safe zones)
 - **Timing & cascades:** `layoutTimeline`, `readTimeSeconds`, `stagger` (`stagger.ms` for millisecond gaps with automatic `500ms` cascade cap)
+- **Frame animation:** `onN`, `exposure`, `noise` / `noise.fbm`, `boil`, and `spring.exact` / `spring.stepped`. See [frame animation helpers](references/api.md#frame-animation-helpers).
+- **Spatial layout & path morphing:** `resolveSpatialLayout` (non-overlapping 2D callout/bubble solver inside `getSafeBox`), `measureVectorBounds`, and `morphPath(dA, dB, t)` (arbitrary cubic-bezier path morphing even with mismatched segment counts).
+- **Pure interruptible state machines & typed inputs:** `defineInputs()` / `input.{number,boolean,string,enum,color,trigger}` on `video()`/`image()`/`defineInteractive()`, `defineStateMachine()` / `evaluateStateMachine()` for deterministic spring-blended rigs, `recordPath()` to compile scripted trigger paths to `VideoDefinition`, and `generateInputBindings()` (`ts` / `swift` / `kotlin`).
 
 ## Vector & Typography (No Raw `<svg>` in `Html()`, No Font Outliners)
 
 **Paint** is `Fill` / `Image` / `Video`. **Vector art** is `Vector(...)` with the typed `vector.*` namespace:
 
 - **Primitives:** `vector.circle`, `vector.rect`, `vector.line`, `vector.ellipse`, `vector.polyline`, `vector.polygon`, `vector.path`, `vector.group`, `vector.text`, `vector.run`
+- **Portable vector craft:** `vector.path` supports `trimStart`, `trimEnd`, `trimOffset` (`[0..1]` stroke reveals), and all `VectorPaintProps` support `feather` (soft Gaussian blur edge/glow lowered automatically to deduplicated SVG `<filter><feGaussianBlur/>` and native Apple/Android renderers).
 - **Defs, masks, clips, paint & filters:** `vector.defs`, `vector.mask`, `vector.clip`, `vector.linearGradient`, `vector.radialGradient`, `vector.stop`, `vector.pattern`, `vector.filter`, `vector.gaussianBlur`, `vector.turbulence`, `vector.displacementMap`
 
-Masks, clips, gradients, and filters take explicit stable ids, and groups/nodes refer to those ids directly without writing `url(#...)`. Feed `std.svg.draw()` and `std.svg.morph()` geometry into `vector.path()` rather than assembling SVG strings. **Never write raw `<svg>` strings inside `Html({ html })`** (flagged by `superimg check` as `RAW_SVG_IN_HTML`). The only markup hole is boxed `Html({ id, width, height, html })` for third-party HTML — never `html` on Frame.
+Use the `vsvg` tagged template inside `Vector()` when SVG syntax is easier to author. The template produces typed Vector children. Use `vector.ref("name")` to scope definitions to each Vector occurrence or Scene part. Keep `std.svg.draw()` and `std.svg.morph()` geometry in `vector.path()`. Set `whiteSpace: "pre"` on monospace labels that need repeated spaces. Use `Raster({ width, height, data, cell, palette })` for pixel grids. For third-party markup set `Html({ id, width, height, html, opaque: true })`. Without that acknowledgement `check` warns with `HTML_REQUIRES_OPAQUE`.
 
 **Typography & native font measurement:**
 - `Text`, `Code`, and `vector.text` support `reveal` (`0..1` typewriter/character reveal) natively.
@@ -118,12 +126,22 @@ video({
 
 Root `variants` are shallow data patches. They never contain size, fps, duration, format, codec, path, or filename.
 
+## Render clocks, state, and facts
+
+Use `ctx.time.frame` and `ctx.time.seconds` for discrete frame sampling.
+Use `ctx.timeline` and `ctx.director()` for choreography. `loop: true` wraps
+`time.prev` and `time.next`. Declare pure `state.init` and `state.step` callbacks
+for simulations, then read `ctx.state` and `ctx.history(offset)` in render.
+Use `ctx.report()` for structured per-frame measurements and
+`superimg facts --json` to capture a baseline. See the
+[clock, state, and facts contract](references/api.md#render-clocks-state-and-facts).
+
 ## Reusable compositions
 
 Use a `Program` when a named part must remain inspectable or be used in another work. `sequence()` orders parts, `together()` places them on one clock, and `choose()` names alternatives. `time()` makes a deterministic video with an explicit canvas, fps, and route for each choice.
 
 ```ts
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 
 const story = sequence([
   { id: "opener", content: openerImage, hold: "1s" },
@@ -132,7 +150,7 @@ const story = sequence([
 export default time(story, { size: { width: 1920, height: 1080 }, fps: 25 });
 ```
 
-IDs are stable path segments (`chapter/demo`). Stills need a hold in a timed sequence. A child of a different size needs `fit: "contain"` or `fit: "cover"`. Keep the original Program for another projection; the timed media definition is a final output. For host-controlled selection, pass a Program to `present()` from `@foxworth/superimg/player/program` with `mode: "manual"`; the host owns navigation. See [references/api.md](references/api.md#retained-composition) for placement, routes, scoped collection data, and current resource limits.
+IDs are stable path segments (`chapter/demo`). Stills need a hold in a timed sequence. A child of a different size needs `fit: "contain"` or `fit: "cover"`. Keep the original Program for another projection; the timed media definition is a final output. For host-controlled selection, pass a Program to `present()` from `@foxworth/superimg/compose` with `mode: "manual"`; the host owns navigation. See [references/api.md](references/api.md#retained-composition) for placement, routes, scoped collection data, and current resource limits.
 Child asset names stay local: two children may each use `ctx.asset("logo")` when they declare portable bytes or an absolute HTTP(S) URL. `time()` gives each occurrence a qualified resource key. Imported child modules cannot use relative asset paths after bundling.
 Child audio clips get qualified IDs and root clock offsets; placement ends within the child's authored duration. Use portable audio sources and matching child mix settings. See [references/api.md](references/api.md#retained-composition) for the accepted audio timing rules.
 
@@ -161,14 +179,14 @@ Provider code stays server-only. Never place secrets, Node imports, or large sta
 
 CLI `check` / `export` / `dev` compile first-party `*.media.ts` in-process. Browser-framework hosts compile those files with their own Rolldown/OXC. Trusted Node hosts use `compileNodeMediaSource` from `@foxworth/superimg-node/source`. Collection providers run in a child Node with an allowlisted env. Export Chromium runs `Html()` scripts (Three / Lottie). Production Player (`render-only`) strips scripts. Untrusted templates are out of scope — see `SECURITY.md`.
 
-Helpers (`video`, `image`, `svg`, `ogImage`, `define`, `collection`) are `@superimg/types` re-exports on `@foxworth/superimg`. Tree nodes (`Frame`, `Stack`, `Text`, `Html`, `Plate`) come from the root `@foxworth/superimg` entry, not `index.shared`. `defineInteractive` is `@foxworth/superimg/interactive/define`. `createDirector` is `@superimg/stdlib` / `ctx.director()`, not a root export. `@superimg/core` is rasterize / IR, not the authoring helpers.
+Helpers (`video`, `image`, `svg`, `ogImage`, `define`, `collection`) are `@superimg/types` re-exports on `@foxworth/superimg`. Tree nodes (`Frame`, `Stack`, `Text`, `Html`, `Plate`) come from the root `@foxworth/superimg` entry. `defineInteractive` and `createInteractivePlayer` live on `@foxworth/superimg/interactive`. Pure helpers (`clamp`, `lerp`, `span`, `env`, `seededRandom`, `easeOutCubic`, `mix`, `onN`, `getSafeBox`) live on `@foxworth/superimg/stdlib`. `createDirector` is `@foxworth/superimg/stdlib` / `ctx.director()`, not a root export. `@superimg/core` is rasterize / IR, not the authoring helpers.
 
 ## Interactive media
 
 Interactive media is singular and host-driven:
 
 ```ts
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 
 export default defineInteractive<Lesson>({
   guide: lessonGuide,
@@ -176,7 +194,7 @@ export default defineInteractive<Lesson>({
 });
 ```
 
-Do not wrap interactive definitions in collections. Author with `@foxworth/superimg/interactive/define`, mount framework-neutral controllers from `@foxworth/superimg/interactive/player`, and import `InteractivePlayer` from `@foxworth/superimg/react/interactive`.
+Do not wrap interactive definitions in collections. Author and mount framework-neutral controllers from `@foxworth/superimg/interactive`, and import `InteractivePlayer` from `@foxworth/superimg/react`.
 
 ## Dev preview
 
@@ -201,7 +219,7 @@ superimg check foo.media.ts --for 1080x1920 --craft
 
 # 2. Pre-encode visual review -> generates contact-sheet.png + frame PNGs in .superimg/reviews/...
 #    (Omit --at to automatically sample every director act/phase hold!)
-superimg inspect foo.media.ts --for 1080x1920 --at 0.8s,1.9s,6.2s --review
+superimg inspect report foo.media.ts --for 1080x1920 --at 0.8s,1.9s,6.2s --review
 
 # 3. Direct file export + post-encode contact-sheet.png decoded from actual MP4 frames
 superimg export foo.media.ts --for 1080x1920 --review -o foo-9x16.mp4
@@ -211,13 +229,29 @@ In this repo use `just cli` (builds the render stack first). Elsewhere: `npm i @
 
 `just cli doctor --json` before setup or export. Run `npx superimg setup` only on `CHROMIUM_MISSING`. `CHROMIUM_LAUNCH_DENIED` means leave the OS sandbox — do not re-install.
 
-`check` goes red on layout and authoring issues (`ZERO_BOX`, `EMPTY_CONTAINER`, `TEXT_OUTSIDE_PARENT`, `FLOW_TEXT_LINE_OVERLAP`, `RAW_SVG_IN_HTML`, `IDENTITY_FLICKER`, `UNPAINTED_STAGE`, `LOW_CONTRAST_TEXT`, `SPARSE_FOCAL`) as well as empty/NaN HTML. Uncolored Text on an unpainted stage fails `UNPAINTED_STAGE` / `LOW_CONTRAST_TEXT` — paint a `Fill` and set Text color (default ink `#111827`). Square chat stills (`1080x1080`, `instagram-square`) fail `MISSING_EDITION` unless the root is already square or `editions.square` exists — do not letterbox landscape art. Tiny ink on a square stage fails `SPARSE_FOCAL`.
+`check` goes red on layout and authoring issues (`ZERO_BOX`, `EMPTY_CONTAINER`, `TEXT_OUTSIDE_PARENT`, `FLOW_TEXT_LINE_OVERLAP`, `IDENTITY_FLICKER`, `UNPAINTED_STAGE`, `LOW_CONTRAST_TEXT`, `SPARSE_FOCAL`) as well as empty/NaN HTML. Uncolored Text on an unpainted stage fails `UNPAINTED_STAGE` / `LOW_CONTRAST_TEXT` — paint a `Fill` and set Text color (default ink `#111827`). Square chat stills (`1080x1080`, `instagram-square`) fail `MISSING_EDITION` unless the root is already square or `editions.square` exists — do not letterbox landscape art. Tiny ink on a square stage fails `SPARSE_FOCAL`.
 
-`--for` on `check`, `inspect`, and `export` accepts organic destination ids (`youtube`, `instagram-square`, `tiktok`, `linkedin`, `facebook`, `x`, `pinterest`, `threads`, `reddit`) or `WIDTHxHEIGHT[.format]`. Pass `-o <path>` on single-artifact exports to write directly to a file path while keeping atomic bundle publication. Collections export all entries by default; repeat `--entry` to restrict them. Animated-to-still requires `--poster` or `--at TIME` in **seconds** (`0s`, `1.5s`, `1500ms`). Inspect/check `--at` accepts explicit `1.5s`, `1500ms`, `45f`/`f:45`, or explicit progress such as `50%`.
+`--for` on `check`, `inspect`, and `export` accepts organic destination ids (`youtube`, `instagram-square`, `tiktok`, `linkedin`, `facebook`, `x`, `pinterest`, `threads`, `reddit`) or `WIDTHxHEIGHT[.format]`. Pass `-o <path>` on single-artifact exports to write directly to a file path while keeping atomic bundle publication. Collections export all entries by default; repeat `--entry` to restrict them. Animated-to-still requires `--poster` or `--at TIME` in **seconds** (`0s`, `1.5s`, `1500ms`). The CLI requires units on every inspect/check `--at` sample. Use `0.5s`, `500ms`, `12f`/`f:12`, or `50%`.
 
 Attaching a picture to a message is a different job: `superimg check spec.json` then `--for 1080x1080.png` renders a perceptual arrangement straight from JSON, no `*.media.ts` needed. See the `superimg-arrangements` skill.
 
-For particles, camera travel, or procedural material, use `inspect <media> --review --review-clips --json` and a co-located `*.review.ts` plan. Read [references/motion-and-review.md](references/motion-and-review.md) for the complete timing, easing, stagger, safe-area, and critique reference, and [references/api.md](references/api.md) for the full public contract.
+Use focused pixel inspection when comparing poses or measuring motion.
+
+```bash
+superimg inspect still foo.media.ts --at 2s --crop 20,30,240,160
+superimg inspect strip foo.media.ts --from 0s --to 2s --step 6 --cols 4
+superimg inspect onion foo.media.ts --at 2s --ghosts 3
+superimg inspect changed foo.media.ts --at 2s --threshold 8
+superimg inspect motion foo.media.ts --from 1s --to 2s --region 20,30,240,160 --json
+```
+
+The PNG commands print the path and a short summary. Use `--json` for structured
+output. Motion measures the full canvas and any repeated regions. Changed %
+uses the full pixel count. Ink moved % uses the current non-background pixel
+count and can exceed 100%. Use `--bg` when the modal color is an unsuitable
+background. Use `inspect report` for semantic diffs and authored review packets.
+
+For particles, camera travel, or procedural material, use `inspect report <media> --review --review-clips --json` and a co-located `*.review.ts` plan. Read [references/motion-and-review.md](references/motion-and-review.md) for the complete timing, easing, stagger, safe-area, and critique reference, and [references/api.md](references/api.md) for the full public contract.
 
 ## Library runtime
 

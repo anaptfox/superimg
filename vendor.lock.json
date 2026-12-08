@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "packages": {
+    "@foxworth/boundary": {
+      "repo": "anaptfox/boundary",
+      "ref": "8ef81ebbe47bfffb2b43d74b6fc9a2f80818538a",
+      "version": "0.2.0",
+      "tarball": "vendor/boundary/foxworth-boundary-0.2.0.tgz",
+      "buildSteps": [
+        ["pnpm", "install", "--frozen-lockfile"],
+        ["node", "./scripts/build/build-packages.mjs"],
+        ["node", "./scripts/build/pack-packages.mjs"]
+      ],
+      "packedTarball": "dist/boundary/foxworth-boundary-{version}.tgz",
+      "packedReceipt": "dist/boundary/foxworth-boundary-{version}.tgz.receipt.json"
+    },
+    "@foxworth/harness": {
+      "repo": "anaptfox/harness",
+      "ref": "1d464d225d2b66e1bd3c32f7ba02ea022de2a522",
+      "version": "0.1.0",
+      "tarball": "vendor/harness/foxworth-harness-0.1.0.tgz",
+      "buildSteps": [
+        ["pnpm", "install", "--frozen-lockfile"],
+        ["pnpm", "run", "pack:dist"]
+      ],
+      "packedTarball": "dist/foxworth-harness-{version}.tgz"
+    },
+    "@foxworth/sigil": {
+      "repo": "anaptfox/sigil",
+      "ref": "11930c3e3043ecba37bc9bdd46f3e5a8274b8eb4",
+      "version": "0.1.0",
+      "tarball": "vendor/sigil/foxworth-sigil-0.1.0.tgz",
+      "buildSteps": [
+        ["pnpm", "install", "--frozen-lockfile"],
+        ["pnpm", "run", "pack:dist"]
+      ],
+      "packedTarball": "dist/foxworth-sigil-{version}.tgz"
+    }
+  }
+}

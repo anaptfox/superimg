@@ -1,4 +1,4 @@
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import first from "./parts/first/clip.media.js";
 import second from "./parts/second/clip.media.js";
 

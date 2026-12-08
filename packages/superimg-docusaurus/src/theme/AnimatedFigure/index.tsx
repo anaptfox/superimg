@@ -1,7 +1,7 @@
 //! @theme/AnimatedFigure — prose + compact hover-to-play SuperImg loop.
 
 import type { CSSProperties, ReactNode } from "react";
-import type { PlayerInput } from "@foxworth/superimg/react/player";
+import type { PlayerInput } from "@foxworth/superimg/react";
 // Relative import so the package builds without Docusaurus @theme aliases.
 import SuperImgPlayer from "../SuperImgPlayer/index.js";
 

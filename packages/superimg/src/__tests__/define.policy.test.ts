@@ -50,10 +50,16 @@ describe("superimg authoring-root policy", () => {
     expect(mod.collection).toBeTypeOf("function");
     expect(mod.listCollectionEntries).toBeTypeOf("function");
     expect(mod.planNarration).toBeTypeOf("function");
-    expect(mod.sequence).toBeTypeOf("function");
-    expect(mod.time).toBeTypeOf("function");
+    expect(mod.inkFor).toBeTypeOf("function");
+    expect(mod.sequence).toBeUndefined();
+    expect(mod.time).toBeUndefined();
+    expect(mod.arrange).toBeUndefined();
+    expect(mod.Code).toBeUndefined();
     expect(mod.compileTemplate).toBeUndefined();
     expect(mod.compose).toBeUndefined();
+    const composeMod = await import(pathToFileURL(join(distRoot, "compose.js")).href);
+    expect(composeMod.sequence).toBeTypeOf("function");
+    expect(composeMod.time).toBeTypeOf("function");
   });
 
   it("authoring root graph has no forbidden imports", () => {
@@ -75,13 +81,15 @@ describe("superimg authoring-root policy", () => {
     const hits: string[] = [];
     for (const file of graph) {
       const src = readFileSync(join(distRoot, file), "utf8");
-      for (const banned of FORBIDDEN) {
-        if (src.includes(`"${banned}`) || src.includes(`'${banned}`)) {
-          hits.push(`${file}: ${banned}`);
+      for (const spec of collectSourceImports(src)) {
+        for (const banned of FORBIDDEN) {
+          if (spec === banned || spec.startsWith(`${banned}/`) || (banned.endsWith(":") && spec.startsWith(banned))) {
+            hits.push(`${file}: ${spec}`);
+          }
         }
-      }
-      if (src.includes("bundler-browser")) {
-        hits.push(`${file}: opt-in entry leak`);
+        if (spec.includes("bundler-browser")) {
+          hits.push(`${file}: opt-in entry leak (${spec})`);
+        }
       }
     }
     expect(hits).toEqual([]);

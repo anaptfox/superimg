@@ -3,8 +3,10 @@ import { loadDataScriptWithIdentity } from "./data-loader.js";
 //! Bounded review evidence for authored beats. Facts, probes, and craft are separate.
 
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import type { OverlayOptions } from "sharp";
+import { encodeCompactPng, writeFileAtomic, writeFileAtomicSync } from "./png.js";
 import type { JsonObject, MediaIRCapabilities, RuntimeTechnicalCoverage } from "@superimg/types";
 import { canonicalizeToJson } from "@superimg/core";
 import { observeReviewBeat, evaluateReviewAssertions, type ReviewAssertion } from "@superimg/core/review";
@@ -249,9 +251,36 @@ export function reviewSelectionDigest(input: {
   })).digest("hex");
 }
 
-export function reviewOutputDirectory(templatePath: string, mediaBundleHash: string, reviewBundleHash: string | undefined, captureSelectionDigest: string): string {
+function findNearestReviewRoot(startDir: string): string {
+  let cursor = resolve(startDir);
+  while (true) {
+    if (
+      existsSync(join(cursor, "superimg.config.ts")) ||
+      existsSync(join(cursor, "superimg.config.mjs")) ||
+      existsSync(join(cursor, "superimg.config.js")) ||
+      existsSync(join(cursor, "package.json"))
+    ) {
+      return cursor;
+    }
+    const parent = dirname(cursor);
+    if (parent === cursor) return resolve(startDir);
+    cursor = parent;
+  }
+}
+
+export function reviewOutputDirectory(
+  templatePath: string,
+  mediaBundleHash: string,
+  reviewBundleHash: string | undefined,
+  captureSelectionDigest: string,
+  projectRoot?: string,
+  stateDir = ".superimg",
+): string {
   const identity = createHash("sha256").update(`${mediaBundleHash}\n${reviewBundleHash ?? "no-companion"}\n${captureSelectionDigest}`).digest("hex").slice(0, 16);
-  return join(dirname(templatePath), "output", ".superimg", "review", identity);
+  const root = projectRoot ? resolve(projectRoot) : findNearestReviewRoot(dirname(templatePath));
+  const rel = relative(root, resolve(templatePath)).split(sep).join("/").replace(/\.media\.[^.]+$/i, "");
+  const safeRel = rel && !rel.startsWith("..") ? rel : "media";
+  return join(root, stateDir || ".superimg", "review", safeRel, identity);
 }
 
 function evidence(path: string, kind: ReviewEvidence["kind"]): ReviewEvidence {
@@ -269,16 +298,50 @@ async function renderContactSheet(beats: ReviewPacket["beats"], path: string, co
   const height = Math.round(width * config.height / config.width);
   const labelHeight = 52, gap = 16, padding = 20, columns = Math.min(3, beats.length);
   const rows = Math.ceil(beats.length / columns);
-  const inputs: Array<{ input: Buffer; left: number; top: number }> = [];
-  for (const [index, beat] of beats.entries()) {
-    const full = beat.evidence.find((entry) => entry.kind === "frame");
-    const left = padding + (index % columns) * (width + gap);
-    const top = padding + Math.floor(index / columns) * (height + labelHeight + gap);
-    if (full !== undefined) inputs.push({ input: await sharp(full.path).resize(width, height, { fit: "contain", background: "#111318" }).png().toBuffer(), left, top });
-    const label = `${beat.resolved.seconds.toFixed(2)}s · f:${beat.resolved.frame} · ${beat.label}`;
-    inputs.push({ input: Buffer.from(`<svg width="${width}" height="${labelHeight}" xmlns="http://www.w3.org/2000/svg"><text x="0" y="23" fill="#d7dce5" font-family="sans-serif" font-size="14">${xml(label.slice(0, 65))}</text><text x="0" y="43" fill="#9da8ba" font-family="sans-serif" font-size="12">${full ? "Full authored frame" : "Capture unavailable"} · craft awaits review</text></svg>`), left, top: top + height });
-  }
-  await sharp({ create: { width: padding * 2 + columns * width + (columns - 1) * gap, height: padding * 2 + rows * (height + labelHeight) + (rows - 1) * gap, channels: 4, background: "#090b10" } }).composite(inputs).png().toFile(path);
+  const tileLayers = await Promise.all(
+    beats.map(async (beat, index): Promise<OverlayOptions[]> => {
+      const full = beat.evidence.find((entry) => entry.kind === "frame");
+      const left = padding + (index % columns) * (width + gap);
+      const top = padding + Math.floor(index / columns) * (height + labelHeight + gap);
+      const layers: OverlayOptions[] = [];
+      if (full !== undefined) {
+        const resized = await sharp(full.path)
+          .resize(width, height, { fit: "contain", background: "#111318" })
+          .ensureAlpha()
+          .raw()
+          .toBuffer({ resolveWithObject: true });
+        layers.push({
+          input: resized.data,
+          raw: {
+            width: resized.info.width,
+            height: resized.info.height,
+            channels: resized.info.channels,
+          },
+          left,
+          top,
+        });
+      }
+      const label = `${beat.resolved.seconds.toFixed(2)}s · f:${beat.resolved.frame} · ${beat.label}`;
+      layers.push({
+        input: Buffer.from(`<svg width="${width}" height="${labelHeight}" xmlns="http://www.w3.org/2000/svg"><text x="0" y="23" fill="#d7dce5" font-family="sans-serif" font-size="14">${xml(label.slice(0, 65))}</text><text x="0" y="43" fill="#9da8ba" font-family="sans-serif" font-size="12">${full ? "Full authored frame" : "Capture unavailable"} · craft awaits review</text></svg>`),
+        left,
+        top: top + height,
+      });
+      return layers;
+    }),
+  );
+  const inputs = tileLayers.flat();
+  const sheetWidth = padding * 2 + columns * width + (columns - 1) * gap;
+  const sheetHeight = padding * 2 + rows * (height + labelHeight) + (rows - 1) * gap;
+  const { data, info } = await sharp({
+    create: { width: sheetWidth, height: sheetHeight, channels: 4, background: "#090b10" },
+  })
+    .composite(inputs)
+    .ensureAlpha()
+    .raw()
+    .toBuffer({ resolveWithObject: true });
+  const pngBytes = await encodeCompactPng(data, info.width, info.height);
+  await writeFileAtomic(path, pngBytes);
   return evidence(path, "contact-sheet");
 }
 
@@ -344,8 +407,8 @@ export async function writeReviewPacket(input: {
     const files: ReviewEvidence[] = [];
     try {
       const path = join(outDir, `${beat.id}-f${resolved.frame}.png`);
-      if (input.delivery === undefined && sample?.pngPath !== undefined) writeFileSync(path, readFileSync(sample.pngPath));
-      else writeFileSync(path, await png(resolved.frame));
+      if (input.delivery === undefined && sample?.pngPath !== undefined) writeFileAtomicSync(path, readFileSync(sample.pngPath));
+      else writeFileAtomicSync(path, await png(resolved.frame));
       files.push({ ...evidence(path, "frame"), ...fromMovie([resolved.frame]) });
       if (beat.crop !== undefined) {
         const cropPath = join(outDir, `${beat.id}-crop.png`);
@@ -364,7 +427,8 @@ export async function writeReviewPacket(input: {
         const bottom = Math.max(top, Math.min(capture.height, Math.round((beat.crop.y + beat.crop.height) * scaleY)));
         const crop = { left, top, width: right - left, height: bottom - top };
         if (crop.width < 1 || crop.height < 1) throw new Error("Authored crop maps to an empty captured pixel rectangle");
-        await sharp(path).extract(crop).png().toFile(cropPath);
+        const cropped = await sharp(path).extract(crop).ensureAlpha().raw().toBuffer({ resolveWithObject: true });
+        await writeFileAtomic(cropPath, await encodeCompactPng(cropped.data, cropped.info.width, cropped.info.height));
         files.push({ ...evidence(cropPath, "crop"), ...fromMovie([resolved.frame]), crop: { authored: { ...beat.crop }, pixels: crop, capture } });
       }
     } catch (error) {
@@ -388,7 +452,7 @@ export async function writeReviewPacket(input: {
             await profileStage("encoding.frame", async () => encoder.addFrame(await sharp(await png(frame)).resize(width, height).png().toBuffer(), index / range.fps));
           }
           const path = join(outDir, `${beat.id}-clip.mp4`);
-          writeFileSync(path, await profileStage("encoding.finalize", () => encoder.finalize()));
+          writeFileAtomicSync(path, await profileStage("encoding.finalize", () => encoder.finalize()));
           input.signal?.throwIfAborted();
           files.push({ ...evidence(path, "clip"), ...fromMovie(range.sourceFrames) });
           clip = { requestedRange: beat.range, ...range };
@@ -426,7 +490,7 @@ export async function writeReviewPacket(input: {
     ] as const) {
       input.signal?.throwIfAborted();
       const path = join(outDir, name);
-      writeFileSync(path, bytes);
+      writeFileAtomicSync(path, bytes);
       artifacts.push(evidence(path, kind));
     }
   }
@@ -453,7 +517,7 @@ export async function writeReviewPacket(input: {
     beats, evidence: artifacts,
   };
   input.signal?.throwIfAborted();
-  writeFileSync(packet.reportPath, JSON.stringify(packet, null, 2));
+  writeFileAtomicSync(packet.reportPath, JSON.stringify(packet, null, 2));
   return packet;
 }
 

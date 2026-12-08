@@ -1,4 +1,4 @@
-import { time } from "@foxworth/superimg";
+import { time } from "@foxworth/superimg/compose";
 import { program } from "./data-family.js";
 
 export default time(program, {

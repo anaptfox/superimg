@@ -12,6 +12,8 @@ Motion comes from **director**, **stdlib**, and math on `timeline` — not from 
 
 ## Do
 
+- Use `ctx.time.frame` and `ctx.time.seconds` to address encoded frames
+- Declare pure `state.init()` and `state.step(previous, time)` callbacks when each frame needs the preceding state. Keep returned state immutable and read it via `ctx.state` or `ctx.history(offset)`.
 - Use `ctx.director()`, `timeline.progress` / `timeline.seconds`, `std.stack` / `std.carousel` / motion helpers
 - Put defaults in `sample`; supply live `data` at Player load or use a deterministic collection for batch materialization
 - Use `resolve()` when duration/phases depend on data
@@ -26,7 +28,7 @@ Motion comes from **director**, **stdlib**, and math on `timeline` — not from 
 | Network fetches inside `render()` | Flaky CI and export |
 | Unitless motion times (`at: 0.2`) | Must be `"0.2s"` / `"30%"` |
 | `ctx.director()` on static image/svg (no fps/duration) | Temporal API on still medium |
-| Scene-local animation driven by `ctx.globalFrame` | Prefer `timeline` / director (globals are for multi-scene compose) |
+| Discrete frame addressing using legacy globals | Use `ctx.time.frame` for the current media or composed child |
 
 `superimg check` reports many of these as named issue codes.
 

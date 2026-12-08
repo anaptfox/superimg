@@ -1,5 +1,5 @@
 import type { MediaDefinition } from '@foxworth/superimg';
-import type { InteractiveDefinition } from '@foxworth/superimg/interactive/define';
+import type { InteractiveDefinition } from '@foxworth/superimg/interactive';
 
 export type Fidelity = 'full' | 'reduced';
 export type StudyId = 'sandglass' | 'cleft' | 'returning-shore' | 'borrowed-shapes' | 'aster-basin';

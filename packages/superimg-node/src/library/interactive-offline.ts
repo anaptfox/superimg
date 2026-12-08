@@ -8,7 +8,7 @@ export async function bundleInteractiveOfflineProgram(
   templatePath: string,
 ): Promise<TemplateBundle> {
   let interactiveModule: string;
-  try { interactiveModule = fileURLToPath(import.meta.resolve("@foxworth/superimg/interactive/define")); }
+  try { interactiveModule = fileURLToPath(import.meta.resolve("@foxworth/superimg/interactive")); }
   catch { interactiveModule = fileURLToPath(import.meta.resolve("@superimg/interactive/define")); }
   const source = [
     `import definition from ${JSON.stringify(templatePath)};`,

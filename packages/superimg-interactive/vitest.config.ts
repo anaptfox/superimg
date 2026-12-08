@@ -6,6 +6,7 @@ export default defineConfig({
     alias: {
       "@superimg/core/ir": resolve(__dirname, "../superimg-core/src/ir/index.ts"),
       "@superimg/core/player-core": resolve(__dirname, "../superimg-core/src/player-core.ts"),
+      "@superimg/core/player-resolve": resolve(__dirname, "../superimg-core/src/player-resolve.ts"),
       "@superimg/core/player-composition": resolve(__dirname, "../superimg-core/src/player-composition.ts"),
       "@superimg/core": resolve(__dirname, "../superimg-core/src/index.ts"),
       "@superimg/media": resolve(__dirname, "../superimg-media/src/index.ts"),

@@ -453,12 +453,16 @@ export function createPreviewInteractionMount<Context, AuthContext = Context>(
     realized.controller.revoke();
     throw new Error("Preview projection could not be bound");
   }
-  const caller = result.binding.connect();
+  const binding = result.binding as Extract<
+    ReturnType<typeof bindProjection<typeof projection, Context>>,
+    { status: "bound" }
+  >["binding"];
+  const caller = binding.connect();
   return {
     program: program.program,
     projection,
     ...realized,
-    binding: result.binding,
+    binding,
     caller,
     try: caller.try,
     dispose: () => {
@@ -468,6 +472,7 @@ export function createPreviewInteractionMount<Context, AuthContext = Context>(
   };
 }
 
+/* eslint-disable @typescript-eslint/no-explicit-any -- Boundary BindingSlot handle map varies dynamically by exposed preview alias set */
 export type PreviewInteractionSlot<Context> = Readonly<{
   program: ReturnType<typeof compilePreviewInteractions>["program"];
   slot: BindingSlot<Record<string, any>, Context>;
@@ -487,6 +492,7 @@ export type PreviewInteractionSlot<Context> = Readonly<{
   subscribe(listener: (slot: BindingSlot<Record<string, any>, Context>) => void): () => void;
   dispose(): void;
 }>;
+/* eslint-enable @typescript-eslint/no-explicit-any */
 
 /**
  * Atomic hot-reload slot for preview hosts. On rebind, the live preview binding

@@ -4,7 +4,8 @@ import {
 } from "@foxworth/boundary";
 import { portableSchema } from "@foxworth/boundary/program";
 import { isWebMcpAvailable, registerWebMcpBinding, webMcpTools } from "@foxworth/boundary/webmcp";
-import { Html, sequence, time, video } from "@foxworth/superimg";
+import { Html, video } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 import { Player } from "@foxworth/superimg/player";
 
 const player = new Player({ container: document.querySelector<HTMLElement>("#primary")! });

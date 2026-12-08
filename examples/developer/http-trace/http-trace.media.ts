@@ -2,7 +2,7 @@
 // A playhead sweeps the timeline; the response lands where the wait ends.
 
 import { video, Frame, Stack, Text, Html, type RenderContext, googleFont } from "@foxworth/superimg";
-import type { LangName } from "@foxworth/superimg/stdlib/code";
+import type { LangName } from "@foxworth/superimg/code";
 import {
   type HttpMethod,
   METHOD_COLORS,

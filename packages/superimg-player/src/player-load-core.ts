@@ -3,12 +3,7 @@
 //! createDomPlayer is useful as an island shell before any media is loaded.
 //! Keep resolver and session construction out of that initial browser graph.
 
-import {
-  applyTemplateResolve,
-  sessionOptionsFromResolve,
-  normalizeCues,
-  type NormalizedCue,
-} from "@superimg/core/player-core";
+import { parseDuration, type NormalizedCue } from "@superimg/core/player-core";
 import { createMediaSession, type MediaSession, type MediaSessionOptions } from "@superimg/media";
 import type {
   CanvasSize,
@@ -77,7 +72,11 @@ export async function prepareSessionLoad(
   const retained = (input as MediaDefinition & { composition?: RetainedComposition }).composition;
   if (retained && (options.data !== undefined || hasChildResolve(retained.program))) {
     const compositionSize = size ?? retained.outputSize;
-    const { prepareComposition, time, interactiveCompositionRuntimes } = await import("@superimg/core/player-composition");
+    const [{ prepareComposition, time, interactiveCompositionRuntimes }, { applyTemplateResolve, sessionOptionsFromResolve, normalizeCues }] =
+      await Promise.all([
+        import("@superimg/core/player-composition"),
+        import("@superimg/core/player-resolve"),
+      ]);
     const interactiveRuntimes = Object.fromEntries(interactiveCompositionRuntimes(input).map(({ path, runtime }) => [path, runtime]));
     const preparedComposition = await prepareComposition(retained.program, {
       size: compositionSize,
@@ -123,7 +122,50 @@ export async function prepareSessionLoad(
     };
   }
 
-  const applied = await applyTemplateResolve(input as MediaDefinition, {
+  const mediaInput = input as MediaDefinition;
+  const needsResolve =
+    typeof mediaInput.resolve === "function" ||
+    options.overrides !== undefined ||
+    (mediaInput.animated === true && mediaInput.config?.duration == null);
+
+  if (!needsResolve) {
+    const cfg = mediaInput.config;
+    const fps = cfg?.fps ?? 30;
+    const mergedData: Record<string, unknown> = {
+      ...(mediaInput.sample ?? {}),
+      ...(options.data ?? {}),
+    };
+    sessionInput = input;
+    sessionData = mergedData;
+    sessionDuration = cfg?.duration != null ? parseDuration(cfg.duration, "duration", fps) : undefined;
+    sessionFps = cfg?.fps;
+    sessionWidth = dimensions.width !== undefined ? dimensions.width : cfg?.width;
+    sessionHeight = dimensions.height !== undefined ? dimensions.height : cfg?.height;
+    markers = options.markers ?? [];
+    let captureSemantic: MediaSessionOptions["captureSemantic"];
+    if (retained) {
+      const { interactiveCompositionRuntimes } = await import("@superimg/core/player-composition");
+      const entries = interactiveCompositionRuntimes(input);
+      if (entries.length) captureSemantic = () => Object.fromEntries(entries.map(({ path, runtime }) => [path, runtime.getSnapshot()]));
+    }
+    return {
+      sessionInput,
+      sessionData,
+      sessionDuration,
+      sessionFps,
+      sessionWidth,
+      sessionHeight,
+      markers,
+      cues: [],
+      resolveCues: () => [],
+      dimensions,
+      ...(captureSemantic ? { captureSemantic } : {}),
+    };
+  }
+
+  const { applyTemplateResolve, sessionOptionsFromResolve, normalizeCues } =
+    await import("@superimg/core/player-resolve");
+  const applied = await applyTemplateResolve(mediaInput, {
     ...(options.data !== undefined ? { data: options.data } : {}),
     ...(options.overrides !== undefined ? { overrides: options.overrides } : {}),
     ...(options.assets !== undefined ? { assets: options.assets } : {}),
@@ -189,11 +231,15 @@ export async function openPlayerSession(
     playerMode,
     playbackMode,
     playback: "native",
-    validateClock: ({ fps, duration }) => { normalizeCues(prepared.cues, fps, duration); },
+    ...(prepared.cues.length > 0
+      ? { validateClock: ({ fps, duration }) => { prepared.resolveCues(fps, duration); } }
+      : {}),
   });
   try {
-    const state = candidate.getState();
-    normalizeCues(prepared.cues, state.fps, state.duration);
+    if (prepared.cues.length > 0) {
+      const state = candidate.getState();
+      prepared.resolveCues(state.fps, state.duration);
+    }
     return candidate;
   } catch (error) { candidate.dispose(); throw error; }
 }

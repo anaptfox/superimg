@@ -1,9 +1,9 @@
 # Scene Guides
 
-Guides describe a singular interactive experience. They are imported from `@foxworth/superimg/interactive/define` and consumed by `InteractivePlayer`.
+Guides describe a singular interactive experience. They are imported from `@foxworth/superimg/interactive` and consumed by `InteractivePlayer` from `@foxworth/superimg/react`.
 
 ```ts
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 
 interface Lesson {
   title: string;
@@ -20,7 +20,7 @@ export default defineInteractive<Lesson>({
 ```
 
 ```tsx
-import { InteractivePlayer } from "@foxworth/superimg/react/interactive";
+import { InteractivePlayer } from "@foxworth/superimg/react";
 
 <InteractivePlayer media={lesson} data={selectedLesson} />
 ```

@@ -1,8 +1,10 @@
 //! superimg compile — direct CLI adapter over media.artifact.compile.
 
-import { readFile, rm } from "node:fs/promises";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
+import { compileTemplate, createRenderContext } from "@superimg/core";
 import { formatError } from "@superimg/core/errors";
+import { compileNativeTimeline, generateInputBindings, isMediaElement, lowerDisplayList } from "@superimg/core/runtime";
 import { MEDIA_INTERACTION_IDS, type MediaArtifactTarget } from "@foxworth/superimg-interactions";
 import { SuperImgError, type JsonObject } from "@superimg/types";
 import { resolveTemplatePath } from "../utils/resolve-template.js";
@@ -22,6 +24,8 @@ export interface CompileCommandOptions {
   target?: CompileTarget;
   artifactVersion?: string;
   output?: string;
+  swiftOut?: string;
+  zeroJs?: boolean;
   json?: boolean;
   pretty?: boolean;
 }
@@ -66,6 +70,19 @@ export interface CompileReport {
   manifest: unknown;
   target?: "native";
   nativePortable?: true;
+  swiftBindingPath?: string;
+  zeroJsTimelinePath?: string;
+  zeroJsReason?: string;
+}
+
+function toPascalTypeName(raw: string): string {
+  const cleaned = raw.replace(/\.media$/u, "").replace(/[^A-Za-z0-9]+/gu, " ").trim();
+  if (!cleaned) return "Media";
+  const pascal = cleaned
+    .split(/\s+/u)
+    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+    .join("");
+  return /^[0-9]/u.test(pascal) ? `M${pascal}` : pascal;
 }
 
 function normalizeCompileTarget(target: string | undefined): CompileTarget {
@@ -145,10 +162,72 @@ export async function runCompile(
           {
             target: "native",
             portable: false,
-            reasons,
+            reasons: reasons.map((r) => ({
+              ...(r.nodeId !== undefined ? { nodeId: r.nodeId } : {}),
+              reason: r.reason,
+            })),
           },
           "Run `superimg check <template> --target native` to inspect and replace browser-only nodes or config.",
         );
+      }
+    }
+
+    let swiftBindingPath: string | undefined;
+    let zeroJsTimelinePath: string | undefined;
+    let zeroJsReason: string | undefined;
+
+    if (options.swiftOut !== undefined || options.zeroJs === true) {
+      const programRaw = await readFile(join(destination.path, "program.mjs"), "utf8");
+      const compiledResult = compileTemplate(programRaw);
+      const compiled = compiledResult.media;
+      if (!compiled) {
+        throw compiledResult.error ?? new Error("Failed to evaluate compiled program.mjs");
+      }
+      const baseName = toPascalTypeName(basename(templatePath, ".ts"));
+
+      if (options.swiftOut !== undefined) {
+        const swiftDir = resolve(options.swiftOut);
+        await mkdir(swiftDir, { recursive: true });
+        const swiftCode = generateInputBindings(compiled, { lang: "swift", name: baseName });
+        swiftBindingPath = join(swiftDir, `${baseName}Inputs.swift`);
+        await writeFile(swiftBindingPath, swiftCode, "utf8");
+      }
+
+      if (options.zeroJs === true) {
+        const width = compiled.config?.width ?? 1920;
+        const height = compiled.config?.height ?? 1080;
+        const fps = compiled.config?.fps ?? 30;
+        const duration = typeof compiled.config?.duration === "number" ? compiled.config.duration : 1;
+        const totalFrames = Math.max(1, Math.round(duration * fps));
+        const sampleCount = Math.min(totalFrames, 61);
+        const samples: Array<{ time: number; frame: ReturnType<typeof lowerDisplayList> }> = [];
+        for (let i = 0; i < sampleCount; i++) {
+          const t = sampleCount === 1 ? 0 : (i / (sampleCount - 1)) * duration;
+          const frameIndex = Math.round(t * fps);
+          const ctx = createRenderContext(
+            frameIndex,
+            fps,
+            totalFrames,
+            width,
+            height,
+            { ...(compiled.sample ?? {}), ...(data ?? {}) },
+          );
+          const output = compiled.render(ctx);
+          if (!isMediaElement(output)) {
+            zeroJsReason = "NON_TREE_OUTPUT";
+            break;
+          }
+          samples.push({ time: t, frame: lowerDisplayList(output, { width, height }) });
+        }
+        if (!zeroJsReason) {
+          const result = compileNativeTimeline(samples, { fps, duration });
+          if (result.ok) {
+            zeroJsTimelinePath = join(destination.path, "timeline.sidl.json");
+            await writeFile(zeroJsTimelinePath, JSON.stringify(result.timeline, null, 2), "utf8");
+          } else {
+            zeroJsReason = result.reason;
+          }
+        }
       }
     }
 
@@ -167,6 +246,9 @@ export async function runCompile(
       artifactHash: receipt.artifactHash,
       manifest: receipt.manifest,
       ...(target === "native" ? { target: "native" as const, nativePortable: true as const } : {}),
+      ...(swiftBindingPath ? { swiftBindingPath } : {}),
+      ...(zeroJsTimelinePath ? { zeroJsTimelinePath } : {}),
+      ...(zeroJsReason ? { zeroJsReason } : {}),
     };
   } finally {
     await session.dispose();
@@ -188,7 +270,7 @@ export async function compileCommand(
     } else {
       console.log(`Compiled ${report.path}`);
       console.log(`  intent: ${report.hashes.intentHash.slice(0, 12)}…`);
-      console.log(`  artifact: ${report.hashes.artifactHash.slice(0, 12)}…`);
+      console.log(`  artifact: ${report.artifactHash.slice(0, 12)}…`);
       if (report.target === "native") {
         console.log("  target: native (portable)");
       }

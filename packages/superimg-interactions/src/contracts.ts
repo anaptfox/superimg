@@ -1,5 +1,5 @@
 import type { JsonObject, JsonValue } from "@foxworth/boundary/program";
-import type { CheckReport, InspectReport } from "@superimg/types";
+import type { CheckReport, InspectReport, RuntimeFinding, RuntimeTechnicalCoverage } from "@superimg/types";
 import type { MediaInteractionProgressReporter } from "./progress.js";
 import type { SpeechVoicesInput, SpeechSynthesizeInput, NarrationPrepareInput, NarrationReviewInput, NarrationInteractionResult } from "./narration-contracts.js";
 
@@ -10,6 +10,7 @@ export type MediaJsonArray = readonly MediaJsonValue[];
 
 export const MEDIA_INTERACTION_IDS = Object.freeze({
   discover: "media.project.discover",
+  checkBatch: "media.project.checkBatch",
   describe: "media.source.describe",
   check: "media.source.check",
   inspect: "media.source.inspect",
@@ -43,14 +44,101 @@ export type MediaCollectionSnapshotInteractionInput = Readonly<{
   source: string;
 }>;
 
+export type MediaSourceAtInput = number | string | readonly (number | string)[];
+
 export type MediaSourceSelectionInput = Readonly<{
   data?: MediaJsonObject;
   entryId?: string;
   variantId?: string;
   editionId?: string;
   snapshot?: MediaCollectionSnapshot;
-  at?: number | string;
+  at?: MediaSourceAtInput;
   renderedLayout?: boolean;
+}>;
+
+export type MediaSourceCheckTimingsMs = Readonly<{
+  hash?: number;
+  compile?: number;
+  resources?: number;
+  staticCheck?: number;
+  browserLayout?: number;
+  total: number;
+}>;
+
+export type MediaProjectCheckBatchItemInput = Readonly<{
+  /** Project-relative path, source id, or unambiguous short name. */
+  source: string;
+  at?: MediaSourceAtInput;
+  data?: MediaJsonObject;
+  entryId?: string;
+  entryIds?: readonly string[];
+  variantId?: string;
+  editionId?: string;
+  snapshot?: MediaCollectionSnapshot;
+  renderedLayout?: boolean;
+  craft?: boolean;
+}>;
+
+export type MediaProjectCheckBatchInteractionInput = Readonly<{
+  sources: readonly MediaProjectCheckBatchItemInput[];
+  renderedLayout?: boolean;
+  concurrency?: number;
+  craft?: boolean;
+  /** Enable on-disk check cache (true -> .superimg/check-cache.json, or project-relative path). */
+  cache?: boolean | string;
+  /**
+   * Host salt folded into every `graphHash` and cache key. Bare package imports
+   * (such as `@foxworth/superimg`) are outside the OXC graph,
+   * so hosts pass a lockfile/toolchain digest here to invalidate on upgrades.
+   */
+  cacheSalt?: string;
+}>;
+
+/** One collection entry's check inside a batch item (present when `entryId`/`entryIds` were requested). */
+export type MediaProjectCheckBatchEntryResult = Readonly<{
+  entryId: string;
+  ok: boolean;
+  programDigest: string | null;
+  findings: readonly RuntimeFinding[];
+  coverage?: RuntimeTechnicalCoverage;
+}>;
+
+/** Item could not be checked (resolve, compile, provider, or check threw). Content findings stay in `findings`. */
+export type MediaProjectCheckBatchItemError = Readonly<{
+  code: string;
+  message: string;
+}>;
+
+export type MediaProjectCheckBatchItemResult = Readonly<{
+  /** Position of the request in `input.sources`; results are always in input order. */
+  index: number;
+  /** The `source` string exactly as requested. */
+  requested: string;
+  sourceId: string;
+  relativePath: string;
+  ok: boolean;
+  programDigest: string | null;
+  programHash?: string;
+  graphHash?: string;
+  /** Echo of the frozen collection snapshot the item was checked against. */
+  snapshotDigest?: string;
+  cached?: boolean;
+  /** False when this result was not eligible for the disk cache (uncacheable graph, environment failure, or error). */
+  cacheable?: boolean;
+  findings: readonly RuntimeFinding[];
+  coverage?: RuntimeTechnicalCoverage;
+  entries?: readonly MediaProjectCheckBatchEntryResult[];
+  error?: MediaProjectCheckBatchItemError;
+  skipped?: string;
+  timingsMs?: MediaSourceCheckTimingsMs;
+}>;
+
+export type MediaProjectCheckBatchResult = Readonly<{
+  schemaVersion: 0;
+  kind: "media-project-check-batch";
+  ok: boolean;
+  results: readonly MediaProjectCheckBatchItemResult[];
+  timingsMs?: Readonly<{ hash: number; total: number }>;
 }>;
 
 export type MediaSourceCheckInteractionInput = Readonly<{
@@ -182,6 +270,7 @@ export type MediaSourceCheckResult = Readonly<{
   relativePath: string;
   programHash: string;
   report: CheckReport;
+  timingsMs?: MediaSourceCheckTimingsMs;
 }>;
 
 export type MediaSourceInspectResult = Readonly<{
@@ -256,6 +345,7 @@ export interface MediaInteractionInputById {
   readonly "media.speech.synthesize": SpeechSynthesizeInput;
   readonly "media.narration.prepare": NarrationPrepareInput;
   readonly "media.project.discover": MediaProjectDiscoverInteractionInput;
+  readonly "media.project.checkBatch": MediaProjectCheckBatchInteractionInput;
   readonly "media.source.describe": MediaSourceDescribeInteractionInput;
   readonly "media.source.check": MediaSourceCheckInteractionInput;
   readonly "media.source.inspect": MediaSourceInspectInteractionInput;
@@ -272,6 +362,7 @@ export interface MediaInteractionOutputById {
   readonly "media.speech.synthesize": NarrationInteractionResult;
   readonly "media.narration.prepare": NarrationInteractionResult;
   readonly "media.project.discover": MediaProjectDiscovery;
+  readonly "media.project.checkBatch": MediaProjectCheckBatchResult;
   readonly "media.source.describe": MediaSourceDescription;
   readonly "media.source.check": MediaSourceCheckResult;
   readonly "media.source.inspect": MediaSourceInspectResult;
@@ -306,6 +397,9 @@ export interface MediaInteractionHandlers<Context> {
   discover(
     args: MediaInteractionHandlerArgs<MediaProjectDiscoverInteractionInput, Context>,
   ): Promise<MediaProjectDiscovery> | MediaProjectDiscovery;
+  checkBatch?(
+    args: MediaInteractionHandlerArgs<MediaProjectCheckBatchInteractionInput, Context>,
+  ): Promise<MediaProjectCheckBatchResult> | MediaProjectCheckBatchResult;
   describe(
     args: MediaInteractionHandlerArgs<MediaSourceDescribeInteractionInput, Context>,
   ): Promise<MediaSourceDescription> | MediaSourceDescription;

@@ -117,13 +117,16 @@ public class SuperImgArtifactSession private constructor(
     private val engine: SuperImgJsEngine,
     private val artifactId: String,
     public val artifact: LoadedSuperImgArtifact,
+    private val preferBinary: Boolean = false,
 ) {
     private val mutex = Mutex()
     private var disposed = false
+    private var binaryTransportSupported: Boolean = preferBinary
 
     public companion object {
         private const val FN_LOAD = "__superimgNative.loadArtifact"
         private const val FN_SAMPLE = "__superimgNative.sampleArtifact"
+        private const val FN_SAMPLE_BINARY_B64 = "__superimgNative.sampleArtifactBinaryBase64"
         private const val FN_DISPOSE = "__superimgNative.disposeArtifact"
 
         /**
@@ -133,6 +136,7 @@ public class SuperImgArtifactSession private constructor(
             engine: SuperImgJsEngine,
             artifact: LoadedSuperImgArtifact,
             fontManifest: Map<String, String> = emptyMap(),
+            preferBinary: Boolean = false,
         ): SuperImgArtifactSession {
             val mediaEl = ArtifactJson.parseToJsonElement(artifact.mediaJson)
             val jobEl = ArtifactJson.parseToJsonElement(artifact.jobJson)
@@ -149,6 +153,7 @@ public class SuperImgArtifactSession private constructor(
                 engine = engine,
                 artifactId = artifactId,
                 artifact = artifact,
+                preferBinary = preferBinary,
             )
         }
 
@@ -200,11 +205,41 @@ public class SuperImgArtifactSession private constructor(
         val idJson = DisplayListJson.encodeToString(artifactId)
         val reqJson = DisplayListJson.encodeToString(request)
 
-        val frameJson = mutex.withLock {
+        return mutex.withLock {
             if (disposed) throw SuperImgJsException("Artifact session '$artifactId' already disposed")
-            engine.callGlobalJson(FN_SAMPLE, listOf(idJson, reqJson))
+            if (binaryTransportSupported) {
+                val binaryResult = runCatching {
+                    val b64Json = engine.callGlobalJson(FN_SAMPLE_BINARY_B64, listOf(idJson, reqJson))
+                    val b64 = ArtifactJson.decodeFromString<JsonPrimitive>(b64Json).content
+                    DisplayListBinaryDecoder.decode(decodeBase64(b64))
+                }
+                if (binaryResult.isSuccess) {
+                    return@withLock binaryResult.getOrThrow()
+                }
+                binaryTransportSupported = false
+            }
+            val frameJson = engine.callGlobalJson(FN_SAMPLE, listOf(idJson, reqJson))
+            parseDisplayListFrame(frameJson, validate = true)
         }
-        return parseDisplayListFrame(frameJson, validate = true)
+    }
+
+    private fun decodeBase64(input: String): ByteArray {
+        val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+        val clean = input.filter { !it.isWhitespace() }
+        val out = ArrayList<Byte>((clean.length * 3) / 4)
+        var i = 0
+        while (i + 3 < clean.length) {
+            val c0 = alphabet.indexOf(clean[i])
+            val c1 = alphabet.indexOf(clean[i + 1])
+            val c2 = if (clean[i + 2] == '=') 0 else alphabet.indexOf(clean[i + 2])
+            val c3 = if (clean[i + 3] == '=') 0 else alphabet.indexOf(clean[i + 3])
+            val n = (c0 shl 18) or (c1 shl 12) or (c2 shl 6) or c3
+            out.add(((n ushr 16) and 0xFF).toByte())
+            if (clean[i + 2] != '=') out.add(((n ushr 8) and 0xFF).toByte())
+            if (clean[i + 3] != '=') out.add((n and 0xFF).toByte())
+            i += 4
+        }
+        return out.toByteArray()
     }
 
     /**

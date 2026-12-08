@@ -1,4 +1,5 @@
-import { Html, sequence, time, video } from "@foxworth/superimg";
+import { Html, video } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 
 const clip = video({
   size: { width: 320, height: 180 },

@@ -41,6 +41,10 @@ const EASING_MAP: Record<EasingName, EasingFn> = {
   easeInBounce: easing.easeInBounce,
   easeOutBounce: easing.easeOutBounce,
   easeInOutBounce: easing.easeInOutBounce,
+  easeOutUi: easing.easeOutUi,
+  easeInOutUi: easing.easeInOutUi,
+  easeDrawer: easing.easeDrawer,
+  easeMaterial: easing.easeMaterial,
 } satisfies Record<EasingName, EasingFn>;
 
 export interface TweenOptions {

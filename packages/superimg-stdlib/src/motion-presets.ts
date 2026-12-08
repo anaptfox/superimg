@@ -1,12 +1,18 @@
 /**
- * Motion tone presets — premium / playful / broadcast / social.
+ * Motion tone presets — premium / playful / broadcast / social / editorial / apple.
  * Used by director({ tone }) and std.motion.style().
  */
 
 import type { SpringName } from "./spring.js";
 import type { EasingName } from "./easing.js";
 
-export type MotionTone = "premium" | "playful" | "broadcast" | "social";
+export type MotionTone =
+  | "premium"
+  | "playful"
+  | "broadcast"
+  | "social"
+  | "editorial"
+  | "apple";
 
 export type MotionToneEasing = EasingName | SpringName;
 
@@ -27,7 +33,7 @@ export interface MotionTonePreset {
 
 export const MOTION_TONES: Record<MotionTone, MotionTonePreset> = {
   premium: {
-    enterEasing: "easeInOutCubic",
+    enterEasing: "easeOutUi",
     exitEasing: "easeInCubic",
     enter: { y: 16, fromOpacity: 0 },
     exitSpeed: 1.25,
@@ -56,6 +62,22 @@ export const MOTION_TONES: Record<MotionTone, MotionTonePreset> = {
     enter: { y: 32, scale: 0.94, fromOpacity: 0 },
     exitSpeed: 1.35,
     stagger: { eachMs: 45, capMs: 450 },
+    overshoot: false,
+  },
+  editorial: {
+    enterEasing: "easeDrawer",
+    exitEasing: "easeInCubic",
+    enter: { y: 18, fromOpacity: 0 },
+    exitSpeed: 1.25,
+    stagger: { eachMs: 55, capMs: 420 },
+    overshoot: false,
+  },
+  apple: {
+    enterEasing: "fluid",
+    exitEasing: "easeInCubic",
+    enter: { y: 14, scale: 0.96, fromOpacity: 0 },
+    exitSpeed: 1.25,
+    stagger: { eachMs: 45, capMs: 360 },
     overshoot: false,
   },
 };
@@ -88,9 +110,9 @@ export function motionStyle(
 ): MotionStyleOpts {
   const t = getMotionTone(tone);
   return {
-    y: t.enter.y,
-    scale: t.enter.scale,
-    blur: t.enter.blur,
+    ...(t.enter.y !== undefined ? { y: t.enter.y } : {}),
+    ...(t.enter.scale !== undefined ? { scale: t.enter.scale } : {}),
+    ...(t.enter.blur !== undefined ? { blur: t.enter.blur } : {}),
     fromOpacity: t.enter.fromOpacity ?? 0,
     easing: t.enterEasing,
     exitEasing: t.exitEasing,

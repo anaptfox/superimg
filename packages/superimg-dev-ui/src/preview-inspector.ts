@@ -25,6 +25,88 @@ export function mountPreviewInspector(player: InspectionPlayer, sourceId: string
   let current: PreviewSnapshot | null = null, captured: InspectorCapture | null = null, baseline: InspectorCapture | null = null;
   let busy = false, disposed = false, refreshTimer: ReturnType<typeof setTimeout> | undefined, nodeRevision = "", findingsRequest = 0;
   let findingsReport: InspectorFindingsReport | undefined;
+  let renderedInputSchemaKey = "";
+  const inputsSection = document.createElement("section");
+  inputsSection.dataset.siInputsPanel = "1";
+  inputsSection.hidden = true;
+  inputsSection.style.cssText = "display:flex;flex-direction:column;gap:8px;margin-top:10px;padding-top:10px;border-top:1px solid rgba(255,255,255,0.12);";
+  inspectorPanel.appendChild(inputsSection);
+
+  function syncInputsPanel() {
+    type InputCapable = {
+      getInputSchema?: () => Record<string, { kind: string; label?: string; min?: number; max?: number; step?: number; values?: readonly string[]; default?: unknown }> | null;
+      getInputs?: () => Readonly<Record<string, unknown>>;
+      setInput?: (key: string, value: unknown) => Promise<void>;
+      fireTrigger?: (key: string) => Promise<number>;
+    };
+    const p = player as unknown as InputCapable;
+    const schema = typeof p.getInputSchema === "function" ? p.getInputSchema() : null;
+    if (!schema || Object.keys(schema).length === 0) {
+      inputsSection.hidden = true;
+      renderedInputSchemaKey = "";
+      return;
+    }
+    inputsSection.hidden = false;
+    const schemaKey = JSON.stringify(schema);
+    if (schemaKey === renderedInputSchemaKey) return;
+    renderedInputSchemaKey = schemaKey;
+    const values = typeof p.getInputs === "function" ? p.getInputs() : {};
+    inputsSection.replaceChildren();
+    const heading = document.createElement("strong");
+    heading.textContent = "Live Inputs";
+    heading.style.fontSize = "12px";
+    inputsSection.appendChild(heading);
+
+    for (const [key, field] of Object.entries(schema)) {
+      const row = document.createElement("label");
+      row.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;";
+      const nameSpan = document.createElement("span");
+      nameSpan.textContent = field.label ?? key;
+      row.appendChild(nameSpan);
+
+      if (field.kind === "trigger") {
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.textContent = field.label ?? `Fire ${key}`;
+        btn.addEventListener("click", () => { void p.fireTrigger?.(key); });
+        row.appendChild(btn);
+      } else if (field.kind === "boolean") {
+        const cb = document.createElement("input");
+        cb.type = "checkbox";
+        cb.checked = Boolean(values[key] ?? field.default);
+        cb.addEventListener("change", () => { void p.setInput?.(key, cb.checked); });
+        row.appendChild(cb);
+      } else if (field.kind === "enum" && Array.isArray(field.values)) {
+        const sel = document.createElement("select");
+        for (const v of field.values) sel.add(new Option(String(v), String(v)));
+        sel.value = String(values[key] ?? field.default ?? field.values[0] ?? "");
+        sel.addEventListener("change", () => { void p.setInput?.(key, sel.value); });
+        row.appendChild(sel);
+      } else if (field.kind === "color") {
+        const inp = document.createElement("input");
+        inp.type = "color";
+        inp.value = String(values[key] ?? field.default ?? "#ffffff");
+        inp.addEventListener("input", () => { void p.setInput?.(key, inp.value); });
+        row.appendChild(inp);
+      } else if (field.kind === "number") {
+        const inp = document.createElement("input");
+        inp.type = field.min !== undefined && field.max !== undefined ? "range" : "number";
+        if (field.min !== undefined) inp.min = String(field.min);
+        if (field.max !== undefined) inp.max = String(field.max);
+        if (field.step !== undefined) inp.step = String(field.step);
+        inp.value = String(values[key] ?? field.default ?? 0);
+        inp.addEventListener("input", () => { void p.setInput?.(key, Number(inp.value)); });
+        row.appendChild(inp);
+      } else {
+        const inp = document.createElement("input");
+        inp.type = "text";
+        inp.value = String(values[key] ?? field.default ?? "");
+        inp.addEventListener("input", () => { void p.setInput?.(key, inp.value); });
+        row.appendChild(inp);
+      }
+      inputsSection.appendChild(row);
+    }
+  }
   const lifetime = new AbortController();
   const listeners: (() => void)[] = [];
   function listen(target: EventTarget, event: string, callback: EventListener) { target.addEventListener(event, callback); listeners.push(() => target.removeEventListener(event, callback)); }
@@ -62,7 +144,7 @@ export function mountPreviewInspector(player: InspectionPlayer, sourceId: string
       for (const node of value.nodes.slice(0, 800)) nodeSelect.add(new Option(`${node.id}${node.occurrence ? ` · ${node.occurrence}` : ""}`, JSON.stringify([node.id, node.occurrence])));
       nodeSelect.value = selected;
     }
-    controls(); void selectedNode().catch(error => { nodeDetail.textContent = String(error); });
+    controls(); syncInputsPanel(); void selectedNode().catch(error => { nodeDetail.textContent = String(error); });
     if (previousOwner !== value.clock.owner) onModeChange();
   }
   async function loadFindings(value: PreviewSnapshot) {
@@ -208,6 +290,7 @@ export function mountPreviewInspector(player: InspectionPlayer, sourceId: string
   const unsubscribe = player.on("presentation", () => { if (!inspectorPanel.classList.contains("open") || refreshTimer || busy) return; refreshTimer = setTimeout(() => { refreshTimer = undefined; void refresh(); }, 100); });
   function dispose() {
     if (disposed) return; disposed = true; lifetime.abort(); clearTimeout(refreshTimer); unsubscribe(); listeners.forEach(remove => remove());
+    inputsSection.remove();
     window.removeEventListener("pagehide", dispose); attached.dispose(); inspection.dispose();
     if (captured) URL.revokeObjectURL(captured.url); if (baseline && baseline !== captured) URL.revokeObjectURL(baseline.url);
     if (Reflect.get(window, "superimgInspection") === exposed) Reflect.deleteProperty(window, "superimgInspection");

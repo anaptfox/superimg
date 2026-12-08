@@ -14,7 +14,7 @@ import { decodeWoff1ToSfnt, isWoff1, isWoff2 } from "@superimg/stdlib/svg/woff";
 import { assertNativeFont } from "./font-format.js";
 import { fontMimeType } from "./font-css.js";
 import { decodeWoff2IdentityToSfnt } from "./woff2.js";
-import { loadBundledInter } from "./bundled-inter.js";
+import { loadBundledInter, loadBundledMono } from "./bundled-inter.js";
 import { sha256Hex } from "../ir/pure/sha256.js";
 import { cancellationError, isAbortError, raceSignal } from "./abort-signal.js";
 
@@ -314,6 +314,18 @@ export async function resolveRuntimeFonts(
         });
       }
     }
+    if (!opts?.defaultFonts) {
+      try {
+        const mono = await loadBundledMono({
+          ...(opts?.fetch !== undefined ? { fetch: opts.fetch } : {}),
+          ...(opts?.signal !== undefined ? { signal: opts.signal } : {}),
+        });
+        bundled = [...bundled, ...mono];
+      } catch (error) {
+        if (isAbortError(error, opts?.signal)) throw cancellationError(error);
+        // Best-effort in custom fetch harnesses that only mock Inter assets.
+      }
+    }
   }
   return { faces: overlayFontFaces(bundled, author), errors, warnings };
 }
@@ -330,7 +342,17 @@ export function overlayFontFaces(base: readonly ResolvedFont[], author: readonly
 /** Stable string for Media IR / replay jobs. Google specs stay unchanged. */
 export function fontIrToken(input: FontInput): string {
   if (isGoogleFontDeclaration(input)) return input.spec.trim();
-  if (typeof input.src === "string") return input.src.trim();
+  if (typeof input.src === "string") {
+    const trimmed = input.src.trim();
+    // Never leak host-local absolute filesystem paths into canonical Media IR.
+    if (/^\/|^[A-Za-z]:[\\/]/.test(trimmed)) {
+      const weight = input.weight ?? 400;
+      const style = input.style ?? "normal";
+      const file = trimmed.replace(/\\/g, "/").split("/").pop() || "font";
+      return `local:${input.family.trim()}:${weight}:${style}:${file}`;
+    }
+    return trimmed;
+  }
   const bytes = input.src instanceof Uint8Array ? input.src : new Uint8Array(input.src);
   const weight = input.weight ?? 400;
   const style = input.style ?? "normal";

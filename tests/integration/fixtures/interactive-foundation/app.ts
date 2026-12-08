@@ -1,6 +1,6 @@
 import { Html } from "@foxworth/superimg";
-import { createInteractivePlayer, type InteractiveLoadOptions } from "@foxworth/superimg/interactive/player";
-import { defineInteractive, type InteractiveRenderContext, type SceneActionEvent, type SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import { createInteractivePlayer, type InteractiveLoadOptions } from "@foxworth/superimg/interactive";
+import { defineInteractive, type InteractiveRenderContext, type SceneActionEvent, type SceneSnapshot } from "@foxworth/superimg/interactive";
 import { createPreviewInspection } from "@foxworth/superimg/inspection";
 
 type Projection = {

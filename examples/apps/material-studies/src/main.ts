@@ -1,6 +1,6 @@
 import { Player } from '@foxworth/superimg/player';
-import { createInteractivePlayer } from '@foxworth/superimg/interactive/player';
-import { type InteractiveDefinition } from '@foxworth/superimg/interactive/define';
+import { createInteractivePlayer } from '@foxworth/superimg/interactive';
+import { type InteractiveDefinition } from '@foxworth/superimg/interactive';
 import { createPreviewInspection, type PreviewSnapshot } from '@foxworth/superimg/inspection';
 import { MATERIAL_FONT_CSS, MATERIAL_FONT_HASHES } from '../../../showcase/_material/resources.ts';
 import { canvasPoint, fingerprint, HostClock, LatestPump, SelectionEpoch, StrokeRecorder, type BrushStroke } from './host.ts';

@@ -1,7 +1,7 @@
 import {
   declaredInteractionError,
   installInteractions,
-  type InstallInteractionsOptions,
+  type ControlRequestContributions,
   type InstallationId,
   type InstalledInteractions,
   type NativeInteractionBinding,
@@ -16,10 +16,7 @@ import { MEDIA_DECLARED_ERROR_SCHEMAS, MEDIA_INTERACTION_SPECS } from "./schemas
 export type InstallMediaInteractionsOptions<Context> = Readonly<{
   installationId: InstallationId;
   realizationIds: RealizationIds;
-  requests?: InstallInteractionsOptions<
-    typeof MEDIA_INTERACTION_DEFINITIONS,
-    Context
-  >["requests"];
+  requests?: ControlRequestContributions<typeof MEDIA_INTERACTION_DEFINITIONS, Context>;
 }>;
 
 type MediaAlias = keyof typeof MEDIA_INTERACTION_SPECS;

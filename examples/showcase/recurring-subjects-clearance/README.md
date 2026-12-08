@@ -23,15 +23,15 @@ Run these commands from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile
-just cli inspect examples/showcase/recurring-subjects-clearance/recurring-subjects-clearance.media.ts --review --json
-just cli inspect examples/showcase/recurring-subjects-clearance/recurring-subjects-clearance.media.ts --variant touching --review --json
+just cli inspect report examples/showcase/recurring-subjects-clearance/recurring-subjects-clearance.media.ts --review --json
+just cli inspect report examples/showcase/recurring-subjects-clearance/recurring-subjects-clearance.media.ts --variant touching --review --json
 just cli export examples/showcase/recurring-subjects-clearance/recurring-subjects-clearance.media.ts --variant default --for 1280x720.mp4 --for 1080x1080.mp4
 ```
 
 The `touching` variant retains the original spoon placement for reproducing the
 warning. Select `default` explicitly when exporting the repaired film; export
 otherwise includes all variants. Ordinary `check` does not execute these authored
-review rules. `inspect --review` does.
+review rules. `inspect report --review` does.
 
 The tests cover every encoded frame in both editions. The renderer exposes a
 local `coffeeGeometryEvidence()` canvas probe for comparing actual Three.js mesh

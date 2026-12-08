@@ -66,7 +66,7 @@ try {
   run(process.execPath, ['root-only.mjs'], rootOnly);
   if (evidence) for (const name of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml']) copyFileSync(join(rootOnly, name), join(evidence, `root-only-${name}`));
   rmSync(rootOnly, { recursive: true, force: true });
-  install(combined, [join(packs, rootPack), join(packs, nodePack), 'mediabunny@1.66.2', '@mediabunny/server@1.66.2', '@mediabunny/dts@1.66.2', 'node-av@6.2.0', 'playwright@1.65.0']);
+  install(combined, [join(packs, rootPack), join(packs, nodePack), 'mediabunny@1.66.5', '@mediabunny/server@1.66.5', '@mediabunny/dts@1.66.5', 'node-av@6.2.0', 'playwright@1.65.1']);
   const typescript = JSON.parse(readFileSync(join(repo, 'node_modules/typescript/package.json'), 'utf8')).version;
   const nodeTypes = JSON.parse(readFileSync(join(repo, 'node_modules/@types/node/package.json'), 'utf8')).version;
   run('pnpm', ['add', '-D', '--config.auto-install-peers=false', `typescript@${typescript}`, `@types/node@${nodeTypes}`], combined);

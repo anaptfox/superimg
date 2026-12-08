@@ -144,6 +144,34 @@ export async function speechVoicesCommand(
   }
 }
 
+export async function narrationReviewCommand(
+  artifactId: string,
+  options: { json?: boolean; encodedArtifact?: string },
+): Promise<void> {
+  const session = createCliMediaInteractionSession(process.cwd());
+  try {
+    const report = await session.mount.dispatch({
+      interactionId: "media.narration.review",
+      input: {
+        target: { targetId: "project-artifacts", artifactId },
+        ...(options.encodedArtifact === undefined
+          ? {}
+          : { encodedArtifactId: options.encodedArtifact }),
+      },
+    }, { timeoutMs: 30000 });
+    process.stdout.write(
+      options.json
+        ? `${JSON.stringify(report)}\n`
+        : `Review: output/${artifactId}/review.html\n`,
+    );
+    if (Array.isArray(report.findings) && report.findings.some((finding) =>
+      finding !== null && typeof finding === "object" && !Array.isArray(finding) && finding.severity === "error"
+    )) process.exitCode = 1;
+  } finally {
+    await session.dispose();
+  }
+}
+
 export function registerNarrationCommands(program: Command): void {
   const speech = program.command("speech").description(
     "Host speech providers and frozen audio",
@@ -180,33 +208,5 @@ export function registerNarrationCommands(program: Command): void {
       "Encoded file under output/ to verify and include",
     )
     .option("--json", "Machine-readable result")
-    .action(
-      async (
-        artifactId: string,
-        options: { json?: boolean; encodedArtifact?: string },
-      ) => {
-        const session = createCliMediaInteractionSession(process.cwd());
-        try {
-          const report = await session.mount.dispatch({
-            interactionId: "media.narration.review",
-            input: {
-              target: { targetId: "project-artifacts", artifactId },
-              ...(options.encodedArtifact === undefined
-                ? {}
-                : { encodedArtifactId: options.encodedArtifact }),
-            },
-          }, { timeoutMs: 30000 });
-          process.stdout.write(
-            options.json
-              ? `${JSON.stringify(report)}\n`
-              : `Review: output/${artifactId}/review.html\n`,
-          );
-          if (Array.isArray(report.findings) && report.findings.some((finding) =>
-            finding !== null && typeof finding === "object" && !Array.isArray(finding) && finding.severity === "error"
-          )) process.exitCode = 1;
-        } finally {
-          await session.dispose();
-        }
-      },
-    );
+    .action(narrationReviewCommand);
 }

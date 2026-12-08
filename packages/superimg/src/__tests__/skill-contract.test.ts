@@ -76,7 +76,7 @@ describe("skill contract — documented imports", () => {
 
   it("documents defineInteractive on @foxworth/superimg/interactive/define", () => {
     const md = readFileSync(SKILL_MD, "utf-8");
-    expect(md).toContain('from "@foxworth/superimg/interactive/define"');
+    expect(md).toContain('from "@foxworth/superimg/interactive"');
   });
 });
 

@@ -12,14 +12,7 @@ import {
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const pkg = JSON.parse(readFileSync(resolve(__dirname, "package.json"), "utf8"));
 
-export const stdlibEntries = {
-  scene: "src/scene.ts",
-  "stdlib/code": "../superimg-stdlib/src/code.ts",
-  "stdlib/easing": "../superimg-stdlib/src/easing.ts",
-  "stdlib/math": "../superimg-stdlib/src/math.ts",
-  "stdlib/text": "../superimg-stdlib/src/text.ts",
-  "stdlib/arrange": "../superimg-stdlib/src/arrange/index.ts",
-};
+export const stdlibEntries = {};
 
 export const sharedDeps = {
   alwaysBundle: superimgAlwaysBundle,
@@ -49,6 +42,7 @@ export const platformAlias = {
   // Saxes only declares a CommonJS main; neutral builds otherwise leave an
   // unresolved bare import even though the platform closure must be portable.
   saxes: require.resolve("saxes"),
+  morphdom: require.resolve("morphdom"),
 };
 
 export const sharedDefine = {

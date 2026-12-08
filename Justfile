@@ -10,47 +10,60 @@ default:
 # === Setup ===
 
 # First-time setup: install deps + rebuild all packages (clean + build)
-setup:
-    @gum spin --spinner dot --title "Installing dependencies..." -- just install
-    @gum spin --spinner dot --title "Building all packages..." -- just rebuild
-    @gum style --foreground 212 "✓ Setup complete! You're ready to go."
+[group('setup')]
+setup: install rebuild
+    @echo "✓ Setup complete! You're ready to go."
 
 # Install all dependencies
+[group('setup')]
 install:
-    cd "{{root}}" && pnpm install
+    pnpm install
+
+# Prune the local Turbo cache (frees disk space)
+[group('setup')]
+cache-clean:
+    rm -rf .turbo/cache
 
 # === Development ===
 
 # Start all packages in dev/watch mode
+[group('dev')]
 dev:
-    cd "{{root}}" && pnpm run dev
+    pnpm run dev
 
 # Generate playground examples from examples/<category>/
+[group('dev')]
 generate-examples:
-    cd "{{root}}" && npx tsx scripts/generate-examples.ts
+    npx tsx scripts/generate-examples.ts
 
 # Scaffold a Scene Studio artwork under apps/scene-studio/src/artworks/<name>/
+[group('dev')]
 new-artwork name:
-    cd "{{root}}" && npx tsx scripts/new-artwork.ts {{name}}
+    npx tsx scripts/new-artwork.ts {{name}}
 
-# Start the docs site (port 3001) with Turbo-managed dependencies
+# Start the docs site (port 3001) after building/generating its dependencies
+[group('dev')]
 docs:
-    cd "{{root}}" && pnpm run build:docs
-    cd "{{root}}" && pnpm --filter docs run dev
+    pnpm turbo:prepare && npx turbo run generate ^build --filter=docs
+    pnpm --filter docs run dev
 
 # Run an example by name
+[group('dev')]
 example name:
     cd "{{root}}/examples/{{name}}" && pnpm run dev
 
 # Build a specific package
+[group('dev')]
 build-pkg name:
-    cd "{{root}}" && pnpm --filter "*{{name}}*" run build
+    pnpm --filter "*{{name}}*" run build
 
 # Dev/watch a specific package
+[group('dev')]
 dev-pkg name:
-    cd "{{root}}" && pnpm --filter "*{{name}}*" run dev
+    pnpm --filter "*{{name}}*" run dev
 
 # Test a specific package (name = directory under packages/, e.g. superimg-core)
+[group('dev')]
 test-pkg name:
     cd "{{root}}/packages/{{name}}" && pnpm run test
 
@@ -64,125 +77,188 @@ test-pkg name:
 # stale dist is the usual "my flag/encoder change did nothing" failure.
 
 # Build render stack in dependency order (turbo filter)
+[group('media')]
 build-render:
-    cd "{{root}}" && pnpm run build:render
+    pnpm run build:render
 
-# Inspect an already-mounted live browser (does not build, launch, or reload).
-browser-inspect *args:
-    cd "{{root}}" && node --import tsx scripts/browser-inspection/cli.ts {{args}}
-
-# Run the shared value-runtime contract in Node, Chromium, and workerd.
-test-runtime: build-render
-    cd "{{root}}" && pnpm --filter @superimg/core test -- runtime/runtime.test.ts
-    cd "{{root}}" && pnpm --filter @superimg/runtime-conformance test
-    cd "{{root}}" && pnpm --filter @superimg/runtime-conformance test:browser
-    cd "{{root}}" && pnpm --filter @superimg/runtime-conformance test:edge-resolution
-    cd "{{root}}" && pnpm --filter @superimg/runtime-conformance test:edge
-
-# Run Boundary-native project interaction and publication proofs.
-test-interactions: build-render
-    cd "{{root}}" && pnpm --filter @superimg/interactions test
-
-# Pull, pack, vendor, and verify `@foxworth/boundary` directly from GitHub (`anaptfox/boundary`).
-vendor-boundary ref="main" repo="anaptfox/boundary":
-    cd "{{root}}" && node scripts/vendor-boundary.mjs --ref "{{ref}}" --repo "{{repo}}"
+# Build the @foxworth/superimg linked-consumer surface (define, player, node, edge, browser + v2 receipt)
+[group('media')]
+build-linked:
+    pnpm run build:linked
 
 # Clean + rebuild render stack only
+[group('media')]
 rebuild-render:
-    cd "{{root}}" && pnpm run rebuild:render
+    pnpm run rebuild:render
+
+# Inspect an already-mounted live browser (does not build, launch, or reload).
+[group('media')]
+browser-inspect *args:
+    node --import tsx scripts/browser-inspection/cli.ts {{args}}
+
+# Run the shared value-runtime contract in Node, Chromium, and workerd.
+[group('media')]
+test-runtime: build-render
+    pnpm --filter @superimg/core test -- runtime/runtime.test.ts
+    pnpm --filter @superimg/runtime-conformance test
+    pnpm --filter @superimg/runtime-conformance test:browser
+    pnpm --filter @superimg/runtime-conformance test:edge-resolution
+    pnpm --filter @superimg/runtime-conformance test:edge
+
+# Run Boundary-native project interaction and publication proofs.
+[group('media')]
+test-interactions: build-render
+    pnpm --filter @superimg/interactions test
+
+# Run Web (Chromium) <-> Apple (CoreGraphics + Metal + Zero-JS + Swift codegen) pixel-parity E2E
+[group('media')]
+test-native-e2e:
+    cd "{{root}}/packages/superimg-swift" && swift test
+    node "{{root}}/scripts/run-apple-parity-e2e.mjs"
+
+# Run full SuperImg Swift test suite live on the booted iOS Simulator (or first available iPhone simulator)
+[group('media')]
+test-ios-sim:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    SIM_ID=$(xcrun simctl list devices booted -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")).devices; for(const list of Object.values(d)){const m=list.find(x=>x.state==="Booted" && /iPhone/.test(x.name)); if(m){console.log(m.udid); process.exit(0);}}' || true)
+    if [ -z "$SIM_ID" ]; then
+      SIM_ID=$(xcrun simctl list devices available -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")).devices; for(const list of Object.values(d)){const m=list.find(x=>/iPhone/.test(x.name)); if(m){console.log(m.udid); process.exit(0);}}')
+    fi
+    echo "Running SuperImg Swift tests on iOS Simulator $SIM_ID..."
+    cd "{{root}}/packages/superimg-swift"
+    xcodebuild test -scheme SuperImg-Package -destination "platform=iOS Simulator,id=$SIM_ID" -skip-testing:SuperImgTests/CrossOSEndToEndTests
+
+# Build & test the multiplatform SwiftUI demo app (macOS + booted iOS Simulator)
+[group('media')]
+test-apple-demo:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{root}}/examples/apple-swiftui-demo"
+    swift build --product SuperImgDemoApp
+    swift test
+    SIM_ID=$(xcrun simctl list devices booted -j | node -e 'const d=JSON.parse(require("fs").readFileSync(0,"utf8")).devices; for(const list of Object.values(d)){const m=list.find(x=>x.state==="Booted" && /iPhone/.test(x.name)); if(m){console.log(m.udid); process.exit(0);}}' || true)
+    if [ -n "$SIM_ID" ]; then
+      echo "Running SuperImgDemoTests on iOS Simulator $SIM_ID..."
+      xcodebuild test -scheme SuperImgDemoApp-Package -destination "platform=iOS Simulator,id=$SIM_ID"
+    fi
+
+# Fetch, build, and pack required private/sibling repos (`vendor.lock.json`) into gitignored `vendor/`
+[group('media')]
+vendor *args:
+    node scripts/vendor-sync.mjs {{args}}
+
+# Refresh `vendor.lock.json` to latest upstream `main` and re-pack into gitignored `vendor/`
+[group('media')]
+vendor-update *args:
+    node scripts/vendor-sync.mjs --update {{args}}
+
+# Pull, pack, and refresh `@foxworth/boundary` directly from GitHub (`anaptfox/boundary`).
+[group('media')]
+vendor-boundary ref="main" repo="anaptfox/boundary":
+    node scripts/vendor-sync.mjs --package @foxworth/boundary --ref "{{ref}}" --repo "{{repo}}"
 
 # Ensure render stack is built, then print the monorepo CLI path
+[group('media')]
 cli-path: build-render
     @echo "{{root}}/packages/superimg-cli/dist/cli.js"
 
-# Example: just cli list
-#          just cli export path/to/foo.media.ts --for youtube
+# Build render stack, then run the monorepo CLI
+[group('media')]
 cli *args: build-render
-    cd "{{root}}" && node packages/superimg-cli/dist/cli.js {{args}}
+    node packages/superimg-cli/dist/cli.js {{args}}
+
+# Run the already-built monorepo CLI without rebuilding (fast repeated calls)
+[group('media')]
+cli-now *args:
+    node packages/superimg-cli/dist/cli.js {{args}}
 
 # Validate a retained composition end to end: focused schedule/player tests,
 # compiled inspection, and one encoded export. Example is a canonical .media.ts path.
-verify-composition example destination="youtube":
-    cd "{{root}}" && pnpm run build:render
-    cd "{{root}}" && pnpm --filter @superimg/player build
-    cd "{{root}}" && pnpm --filter @superimg/core test -- composition/plan.test.ts
-    cd "{{root}}" && pnpm --filter @superimg/player test -- src/dom-player.test.ts
-    cd "{{root}}" && pnpm --filter @foxworth/superimg-cli test -- composition.e2e.test.ts
-    cd "{{root}}" && pnpm --filter @superimg/integration-tests test -- composition-host.e2e.test.ts
-    cd "{{root}}" && node packages/superimg-cli/dist/cli.js check "{{example}}"
-    cd "{{root}}" && node packages/superimg-cli/dist/cli.js inspect "{{example}}" --pretty
-    cd "{{root}}" && node packages/superimg-cli/dist/cli.js export "{{example}}" --for "{{destination}}"
+[group('media')]
+verify-composition example destination="youtube": build-render
+    pnpm --filter @superimg/player build
+    pnpm --filter @superimg/core test -- composition/plan.test.ts
+    pnpm --filter @superimg/player test -- src/dom-player.test.ts
+    pnpm --filter @foxworth/superimg-cli test -- composition.e2e.test.ts
+    pnpm --filter @superimg/integration-tests test -- composition-host.e2e.test.ts
+    node packages/superimg-cli/dist/cli.js check "{{example}}"
+    node packages/superimg-cli/dist/cli.js inspect "{{example}}" --pretty
+    node packages/superimg-cli/dist/cli.js export "{{example}}" --for "{{destination}}"
 
 # Compile a short clip to a seekable plate atlas
+[group('media')]
 plate *args: build-render
-    cd "{{root}}" && node packages/superimg-cli/dist/cli.js plate {{args}}
+    node packages/superimg-cli/dist/cli.js plate {{args}}
 
 # === Quality ===
 
+# L1 fast affected check (for inner-loop dev & agents)
+[group('quality')]
+quick:
+    pnpm run check:affected
+
+# L2 full authoritative Turbo quality graph + boundary/codec verification
+[group('quality')]
+check:
+    pnpm run check
+
 # Build all packages
+[group('quality')]
 build:
-    cd "{{root}}" && pnpm run build
+    pnpm run build
+
+# Build only affected packages
+[group('quality')]
+build-affected:
+    pnpm run build:affected
 
 # Clean all dist/ artifacts and rebuild everything from scratch
+[group('quality')]
 rebuild:
-    cd "{{root}}" && pnpm run rebuild
+    pnpm run rebuild
 
 # Run all tests
+[group('quality')]
 test:
-    cd "{{root}}" && pnpm run test
+    pnpm run test
+
+# Run tests only for affected packages
+[group('quality')]
+test-affected:
+    pnpm run test:affected
 
 # Run all tests with coverage
+[group('quality')]
 test-coverage:
-    cd "{{root}}" && pnpm run test:coverage
+    pnpm run test:coverage
 
 # Lint all packages
+[group('quality')]
 lint:
-    cd "{{root}}" && pnpm run lint
+    pnpm run lint
 
 # Type-check every workspace that declares a type-check task
+[group('quality')]
 typecheck:
-    cd "{{root}}" && pnpm run typecheck
+    pnpm run typecheck
 
 # Clean all build artifacts
+[group('quality')]
 clean:
-    cd "{{root}}" && pnpm run clean
-
-# Run the authoritative Turbo quality graph
-check:
-    cd "{{root}}" && pnpm run check
-
-[private]
-_spin title task:
-    #!/usr/bin/env bash
-    tmpfile=$(mktemp)
-    trap 'rm -f "$tmpfile"' EXIT
-    if gum spin --spinner dot --title "{{ title }}" -- sh -c "just {{ task }} >\"$tmpfile\" 2>&1"; then
-        true
-    else
-        echo ""
-        gum style --foreground 196 "✗ {{ title }}"
-        echo ""
-        cat "$tmpfile"
-        exit 1
-    fi
+    pnpm run clean
 
 # Verify browser virtual modules are built from current sources
+[group('quality')]
 verify-browser-virtuals:
     cd "{{root}}/packages/superimg-core" && pnpm run verify:generated
-
-# Gate script for the timing model
-verify-timing-redesign scratch="":
-    #!/usr/bin/env bash
-    set -euo pipefail
-    export SCRATCH="{{ if scratch == "" { root + "/verify-timing-scratch" } else { scratch } }}"
-    chmod +x "{{root}}/scripts/verify-timing-redesign.sh"
-    "{{root}}/scripts/verify-timing-redesign.sh"
 
 # === Release ===
 # Publishing is manual-only: run these from a maintainer machine.
 # CI never publishes to npm — GitHub Actions are for testing/rendering only.
 
 # Interactive version bump for the public package
+[group('release')]
 bump:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -191,19 +267,24 @@ bump:
     echo ""
     just versions
     echo ""
-    if gum confirm "Bump superimg ($BUMP_TYPE)?"; then
-        cd "$ROOT/packages/superimg" && pnpm version $BUMP_TYPE --no-git-tag-version
+    if gum confirm "Bump all 4 public packages ($BUMP_TYPE)?"; then
+        cd "$ROOT/packages/superimg" && pnpm version "$BUMP_TYPE" --no-git-tag-version
         NEW_VERSION=$(cd "$ROOT/packages/superimg" && node -p 'require("./package.json").version')
         cd "$ROOT/packages/superimg-cli" && pnpm version "$NEW_VERSION" --no-git-tag-version
+        cd "$ROOT/packages/superimg-node-public" && pnpm version "$NEW_VERSION" --no-git-tag-version
+        cd "$ROOT/packages/superimg-interactions-public" && pnpm version "$NEW_VERSION" --no-git-tag-version
         echo ""
-        gum style --foreground 212 "✓ superimg bumped to v$NEW_VERSION!"
+        gum style --foreground 212 "✓ All 4 public packages bumped to v$NEW_VERSION!"
         echo ""
         just versions
         echo ""
-        # Commit the version bump so the working tree is clean for publish
-        cd "$ROOT" && git add packages/superimg/package.json packages/superimg-cli/package.json
+        cd "$ROOT" && git add \
+            packages/superimg/package.json \
+            packages/superimg-cli/package.json \
+            packages/superimg-node-public/package.json \
+            packages/superimg-interactions-public/package.json
         cd "$ROOT" && git commit -m "chore: bump to v$NEW_VERSION"
-        cd "$ROOT" && git tag "v$NEW_VERSION"
+        cd "$ROOT" && git tag -a "v$NEW_VERSION" -m "Release v$NEW_VERSION"
         gum style --foreground 212 "✓ Committed and tagged v$NEW_VERSION"
     else
         gum style --foreground 196 "Cancelled"
@@ -211,6 +292,7 @@ bump:
     fi
 
 # Publish the public package to npm (manual-only; runs full check first)
+[group('release')]
 publish:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -227,7 +309,6 @@ publish:
     echo ""
 
     # Full check so a standalone `just publish` can never ship a stale dist/
-    # (includes package verify scripts such as browser virtual modules)
     just check
     echo ""
 
@@ -243,36 +324,54 @@ publish:
         exit 1
     fi
 
-# Dry-run publish to see what would be published
-publish-dry:
+# Dry-run publish across all 4 public packages to see what would be published
+[group('release')]
+publish-dry: versions
     #!/usr/bin/env bash
     set -euo pipefail
-    ROOT="{{root}}"
     CACHE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/superimg-publish-dry.XXXXXX")"
     trap 'rm -rf "$CACHE_DIR"' EXIT
-    echo ""
-    just versions
-    echo ""
-    gum style --foreground 99 "Dry-run: showing what would be published"
-    echo ""
-    echo "=== superimg ==="
-    cd "$ROOT/packages/superimg" && NPM_CONFIG_CACHE="$CACHE_DIR" pnpm publish --dry-run --no-git-checks
+    for dir in packages/superimg packages/superimg-cli packages/superimg-node-public packages/superimg-interactions-public; do
+        echo "=== $dir ==="
+        (cd "{{root}}/$dir" && NPM_CONFIG_CACHE="$CACHE_DIR" pnpm publish --dry-run --no-git-checks)
+    done
+
+# Pack release .tgz tarballs + SHA-256 manifest for all 4 public packages into dist-release/
+[group('release')]
+pack-release: versions
+    #!/usr/bin/env bash
+    set -euo pipefail
+    OUT="{{root}}/dist-release"
+    rm -rf "$OUT"
+    mkdir -p "$OUT"
+    for dir in packages/superimg packages/superimg-cli packages/superimg-node-public packages/superimg-interactions-public; do
+        (cd "{{root}}/$dir" && pnpm pack --pack-destination "$OUT")
+    done
+    (cd "$OUT" && shasum -a 256 *.tgz > SHA256SUMS.txt && cat SHA256SUMS.txt)
+
+# Verify packed @foxworth/superimg tarball in an isolated strict TypeScript + Node consumer
+[group('release')]
+check-canary: pack-release
+    node scripts/check-canary.mjs
+
+# Run the automated Intelligence Elasticity A/B/C benchmark gate + surface/coupling guards
+[group('quality')]
+check-elasticity: build-render
+    node scripts/run-elasticity-benchmark.mjs
 
 # Full release: optionally bump -> publish (publish runs the full check)
+[group('release')]
 release:
     #!/usr/bin/env bash
     set -euo pipefail
-    ROOT="{{root}}"
-    
+
     gum style --border double --align center --width 50 --margin "1" \
         "$(gum style --foreground 212 --bold '🚀 Release Workflow')"
     echo ""
-    
-    # Show current versions first so user can verify
+
     just versions
     echo ""
-    
-    # Ask if user wants to bump (default No for safety when already bumped)
+
     if gum confirm "Bump versions?" --default=false; then
         just bump
         echo ""
@@ -287,80 +386,52 @@ release:
 
 # Install the SuperImg skill via the CLI (after building packages/superimg).
 # For end users: `superimg skill install` — see packages/superimg-cli/src/cli/commands/skill/.
+[group('skills')]
 skill-dev:
     cd "{{root}}/packages/superimg" && pnpm exec superimg skill install --all-hosts
 
-# Regenerate the Codex plugin's bundled skill
-codex-plugin:
-    cd "{{root}}" && pnpm --filter @superimg/codex-plugin run build
-
-# Install SuperImg into the local Codex CLI (skill + marketplace registration).
-codex-plugin-install:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    cd "{{root}}"
-
-    if ! command -v codex >/dev/null 2>&1; then
-        gum style --foreground 196 "✗ codex CLI not found on PATH"
-        echo "Install: https://developers.openai.com/codex/" >&2
-        exit 1
-    fi
-
-    gum spin --spinner dot --title "Building superimg CLI..." -- \
-        pnpm --filter @foxworth/superimg run build
-
-    gum spin --spinner dot --title "Generating plugin..." -- \
-        pnpm --filter @superimg/codex-plugin run build
-
-    gum style --foreground 212 "→ Installing skill into ~/.codex/AGENTS.md..."
-    node "{{root}}/packages/superimg-cli/dist/cli.js" skill install --host codex --global -y
-
-    gum style --foreground 212 "→ Registering marketplace..."
-    if codex plugin marketplace remove anaptfox >/dev/null 2>&1; then :; fi
-    codex plugin marketplace add "{{root}}" >/dev/null
-
-    echo ""
-    gum style --foreground 212 "✓ SuperImg installed for Codex."
-    echo ""
-    echo "  Verify:"
-    echo "    cat ~/.codex/AGENTS.md | head -5"
-    echo ""
-    echo "  Try it:"
-    echo "    codex   # ask: 'create a SuperImg launch announcement template'"
-
-# Uninstall SuperImg from the local Codex CLI
-codex-plugin-uninstall:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    if codex plugin marketplace remove anaptfox >/dev/null 2>&1; then
-        gum style --foreground 212 "✓ Removed marketplace"
-    fi
-    if [ -f ~/.codex/AGENTS.md ]; then
-        node "{{root}}/packages/superimg-cli/dist/cli.js" skill remove --host codex --global -y || true
-    fi
+# Regenerate all agent plugin adapters (Grok Build, Grok Bot, Codex)
+[group('skills')]
+agent-plugins:
+    pnpm --filter @superimg/agent-plugins run build
 
 # === Blitz wasm rasterizer (HTML, no Playwright) ===
 
 # Build @superimg/blitz wasm (crates.io Blitz, no NAPI)
+[group('blitz')]
 blitz-wasm:
     cd "{{root}}/packages/superimg-blitz" && pnpm run build:wasm
 
 # Rasterize a sample HTML frame via Blitz wasm (writes packages/superimg-blitz/output/*.png)
+[group('blitz')]
 blitz-spike: blitz-wasm
     cd "{{root}}/packages/superimg-blitz" && pnpm run spike
 
-# HTML video/still without Chromium: just cli export <media> --for youtube --rasterizer blitz
-
 # === Info ===
 
-# Show current package versions with pretty formatting
+# Show current package versions across all 4 public packages
+[group('info')]
 versions:
     #!/usr/bin/env bash
-    ROOT="{{root}}"
-    SUPERIMG_VER=$(cd "$ROOT/packages/superimg" && node -p 'require("./package.json").version')
-    gum style --border rounded --padding "1 2" --margin "0" --width 40 \
-        "$(gum style --foreground 212 --bold 'superimg:')        v$SUPERIMG_VER"
+    set -euo pipefail
+    SUPERIMG_VER=$(node -p 'require("./packages/superimg/package.json").version')
+    CLI_VER=$(node -p 'require("./packages/superimg-cli/package.json").version')
+    NODE_VER=$(node -p 'require("./packages/superimg-node-public/package.json").version')
+    INT_VER=$(node -p 'require("./packages/superimg-interactions-public/package.json").version')
+    if command -v gum >/dev/null 2>&1; then
+        gum style --border rounded --padding "1 2" --margin "0" --width 52 \
+            "$(gum style --foreground 212 --bold '@foxworth/superimg:')              v$SUPERIMG_VER" \
+            "$(gum style --foreground 212 --bold '@foxworth/superimg-cli:')          v$CLI_VER" \
+            "$(gum style --foreground 212 --bold '@foxworth/superimg-node:')         v$NODE_VER" \
+            "$(gum style --foreground 212 --bold '@foxworth/superimg-interactions:') v$INT_VER"
+    else
+        echo "@foxworth/superimg:              v$SUPERIMG_VER"
+        echo "@foxworth/superimg-cli:          v$CLI_VER"
+        echo "@foxworth/superimg-node:         v$NODE_VER"
+        echo "@foxworth/superimg-interactions: v$INT_VER"
+    fi
 
 # Check npm authentication
+[group('info')]
 check-auth:
-    @npm whoami && gum style --foreground 212 "✓ Authenticated" || gum style --foreground 196 "✗ Not authenticated"
+    @npm whoami && echo "✓ Authenticated" || (echo "✗ Not authenticated" && exit 1)

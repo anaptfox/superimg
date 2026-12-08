@@ -365,6 +365,11 @@
     "category": "developer",
     "description": "Keep a function in view while director beats focus typed Code lines and their explanation"
   },
+  "live-code-tape": {
+    "title": "Live Code Tape",
+    "category": "developer",
+    "description": "Refactor a cache key with Vim commands, autocomplete, Magic Move, and keystroke audio"
+  },
   "status-badge": {
     "title": "Status Badge",
     "category": "vector",

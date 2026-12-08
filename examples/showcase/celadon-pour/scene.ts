@@ -1,7 +1,8 @@
 //! "The Pour": one Scene, persistent instances, camera cuts. Artwork comes
 //! from the shared editable SVG documents; this file only places and edits.
 
-import { Instance, Scene, visual, svgPart, type SvgPaintEdit as SvgEdit } from "@foxworth/superimg";
+import { svgPart, type SvgPaintEdit as SvgEdit } from "@foxworth/superimg";
+import { Instance, Scene, visual } from "@foxworth/superimg/scene";
 import { cupDoc, envDoc, handDoc, potDoc, shadowDoc, streamDoc, teaEdits, trivetDoc } from "./art.ts";
 import { CUP, CUP_SCALE, GRIP_ANCHOR, POT_SCALE, SPOUT_ANCHOR, TRIVET, type PourState } from "./action.ts";
 

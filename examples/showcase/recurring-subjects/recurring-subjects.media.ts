@@ -1,4 +1,5 @@
-import { video, Frame, Fill, Text, Vector, vector, visual, subjectSet, Instance, Scene } from "@foxworth/superimg";
+import { video, Frame, Fill, Text, Vector, vector } from "@foxworth/superimg";
+import { visual, subjectSet, Instance, Scene } from "@foxworth/superimg/scene";
 
 type MugData = {
   design: { ceramic: string; handle: string };

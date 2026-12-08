@@ -454,6 +454,9 @@ export async function resolveMediaIR(
         frameSink,
         { sceneId, sceneIndex: segmentIndex, sceneStartFrame },
         preparedStdlib,
+        undefined,
+        undefined,
+        config?.temporal === "loop",
       );
       attachIrSink(ctx, frameSink);
 
@@ -911,8 +914,10 @@ export async function resolveMediaIR(
                 fps: composition.schedule.fps,
                 totalFrames: composition.schedule.totalFrames,
                 selectedRoutes: { ...(composition.schedule.selectedRoutes ?? {}) },
-                leaves: composition.schedule.leaves.map(({ placementChain, ...leaf }) => ({
+                leaves: composition.schedule.leaves.map(({ placementChain, enter, exit, ...leaf }) => ({
                   ...leaf,
+                  ...(enter ? { enter: { ...enter } } : {}),
+                  ...(exit ? { exit: { ...exit } } : {}),
                   ...(placementChain
                     ? { placementChain: placementChain.map((placement) => ({
                         ...placement,

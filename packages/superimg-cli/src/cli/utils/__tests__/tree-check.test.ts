@@ -35,13 +35,18 @@ describe("scanTreeLayoutIssues", () => {
     });
   });
 
-  it("flags zero-area boxes", () => {
+  it("flags painted zero-area boxes but not collapsed unpainted wrappers", () => {
     const issues = scanTreeLayoutIssues(
-      [{ tag: "Frame", id: "win", childCount: 1, layout: { x: 0, y: 0, width: 0, height: 80 } }],
+      [{ tag: "Frame", id: "win", childCount: 1, layout: { x: 0, y: 0, width: 0, height: 80 }, paint: { fill: "#ffffff" } }],
       { frame: 10, progress: 0.25 },
     );
     expect(issues.some((i) => i.code === "ZERO_BOX")).toBe(true);
     expect(issues[0]?.suggestion).toMatch(/inspect/);
+    const wrapper = scanTreeLayoutIssues(
+      [{ tag: "Frame", id: "wrap", childCount: 1, layout: { x: 0, y: 0, width: 0, height: 80 } }],
+      { frame: 10, progress: 0.25 },
+    );
+    expect(wrapper.some((i) => i.code === "ZERO_BOX")).toBe(false);
   });
 
   it("flags empty labeled containers", () => {
@@ -356,6 +361,29 @@ describe("scanIdentityFlicker", () => {
       },
     ]);
     expect(issues.some((i) => i.code === "IDENTITY_FLICKER" && i.message.includes("opacity"))).toBe(true);
+  });
+
+  it("ignores reusable overlay slots whose content changes across a silent gap", () => {
+    const htmlSlot = scanIdentityFlicker([
+      { progress: 0.25, frame: 30, nodes: [{ tag: "Html", id: "fable-lettering", childCount: 0, contentHash: "aaaa1111" }] },
+      { progress: 0.5, frame: 60, nodes: [] },
+      { progress: 0.75, frame: 90, nodes: [{ tag: "Html", id: "fable-lettering", childCount: 0, contentHash: "bbbb2222" }] },
+    ]);
+    expect(htmlSlot).toEqual([]);
+
+    const textSlot = scanIdentityFlicker([
+      { progress: 0.2, frame: 10, nodes: [{ tag: "Text", id: "subtitle", childCount: 1, text: "First line" }] },
+      { progress: 0.5, frame: 25, nodes: [] },
+      { progress: 0.8, frame: 40, nodes: [{ tag: "Text", id: "subtitle", childCount: 1, text: "Second line" }] },
+    ]);
+    expect(textSlot).toEqual([]);
+
+    const identicalHtmlFlicker = scanIdentityFlicker([
+      { progress: 0.25, frame: 30, nodes: [{ tag: "Html", id: "widget", childCount: 0, contentHash: "aaaa1111" }] },
+      { progress: 0.5, frame: 60, nodes: [] },
+      { progress: 0.75, frame: 90, nodes: [{ tag: "Html", id: "widget", childCount: 0, contentHash: "aaaa1111" }] },
+    ]);
+    expect(identicalHtmlFlicker.some((i) => i.code === "IDENTITY_FLICKER")).toBe(true);
   });
 });
 

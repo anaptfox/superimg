@@ -12,7 +12,7 @@ export async function GET() {
 ```
 
 For an authored value's canvas, clock, variants, and editions, call
-`describeMedia(value)` from `@foxworth/superimg/runtime/describe`. It leaves
+`describeMedia(value)` from `@foxworth/superimg/runtime/html`. It leaves
 collection providers and retained Programs unevaluated. Pass
 `{ probePhases: true }` to sample the director from an animated definition's
 render callback using its authored sample. Neither mode starts an export runtime.

@@ -100,10 +100,6 @@ export async function exportArrangement(path: string, options: ExportOptions & {
     throw Object.assign(new Error("Arrangement inputs do not support entry, variant, dry-run, rasterizer, debug-html, timeout or provider-timeout selection"), { code: "UNSUPPORTED_SELECTION" });
   }
   if (options.at !== undefined && options.poster) throw Object.assign(new Error("Pass either --poster or --at, not both"), { code: "INVALID_SELECTION" });
-  let at: number | undefined;
-  try { at = options.at === undefined ? undefined : parseDuration(options.at, "--at"); }
-  catch (error) { throw Object.assign(error instanceof Error ? error : new Error(String(error)), { code: "INVALID_TIME" }); }
-  if (at !== undefined && (!Number.isFinite(at) || at < 0)) throw Object.assign(new Error("--at must be non-negative and finite"), { code: "INVALID_TIME" });
   if (options.duration !== undefined && !/^\d+(\.\d+)?(s|ms|f)$/.test(options.duration)) throw Object.assign(new Error("--duration must look like 6s, 1500ms, or 180f"), { code: "INVALID_DURATION" });
   let input: Awaited<ReturnType<typeof readNodeArrangement>>;
   try { input = classified ?? await readNodeArrangement(path); } catch (error) { throw annotate(error, "PREPARATION_FAILED", "preparation", "not-started"); }
@@ -111,6 +107,10 @@ export async function exportArrangement(path: string, options: ExportOptions & {
   assertEditionIds(input, options.edition ?? []);
   let prepared: Awaited<ReturnType<typeof prepareNodeArrangement>>;
   try { prepared = await prepareNodeArrangement(input, options.duration as Duration | undefined); } catch (error) { throw annotate(error, "PREPARATION_FAILED", "preparation", "not-started"); }
+  let at: number | undefined;
+  try { at = options.at === undefined ? undefined : parseDuration(options.at, "--at", prepared.media.config?.fps ?? 30); }
+  catch (error) { throw Object.assign(error instanceof Error ? error : new Error(String(error)), { code: "INVALID_TIME" }); }
+  if (at !== undefined && (!Number.isFinite(at) || at < 0)) throw Object.assign(new Error("--at must be non-negative and finite"), { code: "INVALID_TIME" });
   try { assertArrangementDestinations(prepared.media, options.for, options.edition); }
   catch (error) { throw annotate(error, "MISSING_EDITION", "admission", "not-started"); }
   const isStill = options.for.some(destination => {

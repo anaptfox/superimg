@@ -114,6 +114,6 @@ Check and export with the existing CLI. There is no chart-specific command:
 
 ```sh
 just cli check examples/data/chart-primitives/chart-primitives.media.ts
-just cli inspect examples/data/chart-primitives/chart-primitives.media.ts --at 50% --png
+just cli inspect still examples/data/chart-primitives/chart-primitives.media.ts --at 50%
 just cli export examples/data/chart-primitives/chart-primitives.media.ts --for youtube
 ```

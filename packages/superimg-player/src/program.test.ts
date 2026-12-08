@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { video, type InteractiveCompositionRuntime } from "@superimg/types";
 import { Html } from "@superimg/stdlib/tree";
 import { choose, sequence, together } from "@superimg/core";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { present } from "./program.js";
 import { createDomPlayer } from "./dom-player.js";
 import type { DomPlayer } from "./dom-player.js";
@@ -123,7 +123,7 @@ describe("present retained programs", () => {
       expect(clickedDuringCommit).toBe(true);
       expect(actions).toEqual([]);
       host.querySelector("iframe")!.contentDocument!.querySelector("button")!.click();
-      expect(actions).toEqual([{ path: "second", action: "accept", nodeId: "answer", frame: 0,
+      expect(actions).toEqual([{ path: "second", action: "accept", trigger: "click", nodeId: "answer", frame: 0,
         presentation: { generation: firstGeneration + 1, revision: 1, frame: 0, sceneId: "default" } }]);
     } finally { session.dispose(); player.dispose(); host.remove(); }
   });
@@ -569,5 +569,20 @@ describe("Program operation state", () => {
     expect(await failed.ready).toMatchObject({ status: "error", message: "initial failure" });
     expect(failed.snapshot()).toMatchObject({ currentId: null, currentIndex: -1, pending: null, result: { status: "error" } });
     failed.dispose();
+  });
+
+  it("supports headless ProgramPlayer implementations without hostElement or container", async () => {
+    const headless: import("./program.js").ProgramPlayer = {
+      load: async () => success,
+      update: () => {},
+      seek: () => {},
+      getState: () => ({ currentFrame: 0, totalFrames: 10, fps: 10, playing: false, duration: 1, progress: 0 }),
+    };
+    const session = present(headless, story(), { mode: "manual", size, fps: 10 });
+    await session.ready;
+    expect(session.currentId).toBe("a");
+    await session.go("b");
+    expect(session.currentId).toBe("b");
+    session.dispose();
   });
 });

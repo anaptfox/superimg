@@ -5,8 +5,7 @@
 /** Workspace packages inlined into published bundles. The public facade does not inline the CLI or interactions host. */
 export const workspaceBundle = [
   "@superimg/types",
-  "@foxworth/superimg-script",
-  "@superimg/stdlib",
+  /^@superimg\/stdlib(?:\/|$)/,
   /^@superimg\/core/,
   "@superimg/media",
   "@superimg/node",
@@ -30,9 +29,9 @@ export const cliInlineBundle = [
 /** Node/server externals — resolved from node_modules at runtime. */
 export const nodeExternals = [
   /^@foxworth\/boundary(?:\/|$)/,
+  /^@foxworth\/sigil(?:\/|$)/,
   "@clack/prompts",
   "commander",
-  "ink",
   "execa",
   "chokidar",
   "hono",
@@ -80,6 +79,8 @@ export const cliNeverBundle = [
   /^@foxworth\/superimg-interactions(?:\/|$)/,
   /^@foxworth\/superimg-node(?:\/|$)/,
   /^@foxworth\/boundary(?:\/|$)/,
+  /^@foxworth\/harness(?:\/|$)/,
+  /^@foxworth\/sigil(?:\/|$)/,
   "@modelcontextprotocol/client",
   /^@modelcontextprotocol\/client\//,
   "@modelcontextprotocol/server",
@@ -90,9 +91,6 @@ export const cliNeverBundle = [
   "execa",
   "hono",
   "@hono/node-server",
-  "ink",
-  "react",
-  "react/jsx-runtime",
   "ws",
   "rolldown",
   "oxc-parser",
@@ -119,6 +117,7 @@ export const superimgNeverBundle = [
   "@mediabunny/server",
   "@mediabunny/dts",
   /^@foxworth\/boundary(?:\/|$)/,
+  /^@foxworth\/sigil(?:\/|$)/,
   "react",
   "react-dom",
   /^react\//,

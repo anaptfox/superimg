@@ -63,7 +63,7 @@ val result = exporter.exportMp4(
 ## Tests
 
 ```sh
-./gradlew :jvmTest
+gradle :jvmTest
 ```
 
 See [Cross-OS Architecture](../../docs/cross-os-architecture.md) for the full `DisplayList v1` schema, `__superimgNative` bridge specification, portability rules, and profiling playbook.

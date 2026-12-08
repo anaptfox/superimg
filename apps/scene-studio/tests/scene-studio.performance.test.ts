@@ -2,7 +2,7 @@ import { expect, it } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { mkdirSync, writeFileSync } from "node:fs";
-import type { SceneSnapshot, SceneNodeSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneSnapshot, SceneNodeSnapshot } from "@foxworth/superimg/interactive";
 import { MeaningDrawer } from "../src/components/MeaningDrawer";
 import { indexScene } from "../src/kit/scene-index";
 

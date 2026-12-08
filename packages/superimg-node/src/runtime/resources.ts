@@ -295,3 +295,16 @@ function kindFromMimeType(mimeType: string): FrozenAssetMetadata["kind"] {
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
+
+export function metricFonts(resources: PreparedRuntimeResources) {
+  return resources.fonts.flatMap((font, index) => {
+    const data = resources.fontBuffers[index];
+    if (!data) return [];
+    return [{
+      family: font.family,
+      weight: font.weight ?? 400,
+      style: font.style === "italic" ? "italic" as const : "normal" as const,
+      data,
+    }];
+  });
+}

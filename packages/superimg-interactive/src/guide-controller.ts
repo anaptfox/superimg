@@ -146,6 +146,8 @@ export function layoutInteractiveGuide(
       stepId: step.id,
       label: step.label,
       ...(step.note !== undefined ? { note: step.note } : {}),
+      ...(step.prompt !== undefined ? { prompt: step.prompt } : {}),
+      ...(step.data !== undefined ? { data: step.data } : {}),
       scene: step.scene,
       ...(step.focusNodeId !== undefined ? { focusNodeId: step.focusNodeId } : {}),
       startFrame,
@@ -177,7 +179,11 @@ export function interactiveSceneAtFrame(
   return interactiveStepAtFrame(layout, frame)?.scene;
 }
 
-export function parseInteractiveDuration(value: string, fps: number): number {
+export function parseInteractiveDuration(value: string | { readonly durationSeconds: number }, fps: number): number {
+  if (typeof value !== "string") {
+    if (!value || !Number.isFinite(value.durationSeconds) || value.durationSeconds <= 0) throw new Error("Guide duration must be positive");
+    return value.durationSeconds;
+  }
   const match = /^([0-9]+(?:\.[0-9]+)?)(ms|s|f)$/.exec(value);
   if (!match) throw new Error(`Invalid guide duration \"${value}\"`);
   const amount = Number(match[1]);

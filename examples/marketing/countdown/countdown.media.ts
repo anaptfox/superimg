@@ -1,4 +1,4 @@
-import { escapeHtml } from "@foxworth/superimg/stdlib/text";
+import { escapeHtml } from "@foxworth/superimg/stdlib";
 // Countdown — a mechanical split-flap board counting down to a moment.
 // Film: night station wall, bone flaps on ink cards, one vermillion signal.
 

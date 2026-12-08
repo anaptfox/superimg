@@ -48,7 +48,7 @@ const DEFAULT_AT = ["0", "0.25", "0.5", "0.75", "1"];
  * Parse a comma-separated --at list.
  * Accepts progress 0–1, explicit seconds/milliseconds, and frames f:N or Nf.
  */
-export function parseAtList(raw: string | undefined): AtSample[] {
+export function parseAtList(raw: string | undefined, bareSeconds = false): AtSample[] {
   const parts = (raw?.trim() ? raw.split(",") : DEFAULT_AT)
     .map((s) => s.trim())
     .filter(Boolean);
@@ -67,13 +67,13 @@ export function parseAtList(raw: string | undefined): AtSample[] {
       return { kind: "frame" as const, frame, label: /^f:/i.test(part) ? `f:${frame}` : part };
     }
 
-    const timeToken = /^((?:\d+(?:\.\d*)?|\.\d+))(ms|s)$/i.exec(part);
-    if (timeToken) {
-      const seconds = Number(timeToken[1]) / (timeToken[2]!.toLowerCase() === "ms" ? 1000 : 1);
+    const timeToken = /^((?:\d+(?:\.\d*)?|\.\d+))(ms|s)?$/i.exec(part);
+    if (timeToken && (timeToken[2] !== undefined || bareSeconds)) {
+      const seconds = Number(timeToken[1]) / (timeToken[2]?.toLowerCase() === "ms" ? 1000 : 1);
       if (!Number.isFinite(seconds)) {
         throw new Error(`Invalid --at time sample: "${part}" (expected non-negative seconds or milliseconds)`);
       }
-      return { kind: "seconds" as const, seconds, label: part };
+      return { kind: "seconds" as const, seconds, label: timeToken[2] === undefined ? `${part}s` : part };
     }
 
     const percent = /^((?:\d+(?:\.\d*)?|\.\d+))%$/.exec(part);
@@ -91,10 +91,10 @@ export function parseAtList(raw: string | undefined): AtSample[] {
 export function parseCliAtList(raw: string): AtSample[] {
   try {
     if (!raw.trim()) throw new Error("--at list is empty");
-    if (raw.split(",").some(part => !/(?:%|ms|s|f)$|^f:\d+$/i.test(part.trim()))) {
-      throw new Error("--at requires explicit units, for example 50%, 0.5s, 500ms, or 15f");
+    if (raw.split(",").some(part => !/^(?:f:\d+|\d+f|(?:\d+(?:\.\d*)?|\.\d+)(?:%|ms|s)?)$/i.test(part.trim()))) {
+      throw new Error("Invalid --at sample. Use seconds, milliseconds, frame indices, or progress (0.5, 500ms, 15f, 50%)");
     }
-    return parseAtList(raw);
+    return parseAtList(raw, true);
   } catch (error) {
     throw Object.assign(error instanceof Error ? error : new Error(String(error)), { code: "INVALID_TIME" });
   }

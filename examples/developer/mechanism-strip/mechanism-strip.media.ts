@@ -1,5 +1,5 @@
 import { image } from "@foxworth/superimg";
-import { mechanismStrip } from "@foxworth/superimg/stdlib/arrange";
+import { mechanismStrip } from "@foxworth/superimg/arrange";
 
 export default image({
   size: { width: 1080, height: 1080 },

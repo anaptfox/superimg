@@ -38,6 +38,22 @@ describe("renderTemplateFrame", () => {
     expect(() => renderTemplateFrame({ template: film, totalFrames: 8 })).toThrow(/retained clock/);
     expect(() => renderTemplateFrame({ template: film, fps: 30 })).toThrow(/retained clock/);
   });
+  it("keeps exact frame addresses and state replay on frame boundaries", () => {
+    const template = video({
+      fps: 100, duration: 1,
+      state: { init: () => 0, step: state => state + 1 },
+      render: ctx => boxedHtml(`<span>${ctx.time.frame}:${ctx.state}</span>`),
+    });
+    for (const sample of [{ frame: 29 }, { seconds: 0.29 }, { progress: 0.29 }]) {
+      const result = renderTemplateFrame({ template, ...sample, snapToFrame: false });
+      expect(result.frame).toBe(29);
+      expect(result.html).toContain("<span>29:29</span>");
+    }
+    const subframe = renderTemplateFrame({ template, seconds: 0.289, snapToFrame: false });
+    expect(subframe.frame).toBeCloseTo(28.9);
+    expect(subframe.html).toContain("<span>28:28</span>");
+  });
+
   it("merges sample data and binds scene progress at frame", () => {
     const template: TemplateModule & { sample?: Record<string, unknown> } = {
       medium: "html",
@@ -145,5 +161,33 @@ describe("renderTemplateFrame", () => {
     expect(frame.svg).toBeUndefined();
     expect(frame.browserReasons).toEqual([{ nodeId: "markup", reason: "Html" }]);
     expect(frame.compositeHtml).toContain("<b>x</b>");
+  });
+
+  it("forwards reducedMotion from options and symbol carrier into RenderContext", async () => {
+    const { createImageRenderContext, createRenderContext } = await import("../rendering/create-render-context.js");
+    const directCtx = createRenderContext(0, 30, 30, 320, 180, {}, {}, undefined, undefined, undefined, undefined, undefined, undefined, undefined, false, undefined, true);
+    expect(directCtx.reducedMotion).toBe(true);
+    expect(createImageRenderContext(320, 180, { reducedMotion: true }).reducedMotion).toBe(true);
+
+    const template: TemplateModule = {
+      medium: "html",
+      animated: true,
+      config: { width: 320, height: 180, fps: 30, duration: 1 },
+      render: (ctx) => boxedHtml(`<div data-rm="${String(ctx.reducedMotion)}"></div>`),
+    };
+    const explicit = renderTemplateFrame({ template, frame: 0, reducedMotion: true });
+    expect(explicit.ctx.reducedMotion).toBe(true);
+    expect(explicit.html).toContain('data-rm="true"');
+
+    let dynamicReduced = false;
+    const carried = Object.create(template) as TemplateModule;
+    Object.defineProperty(carried, Symbol.for("superimg.reducedMotion"), {
+      value: () => dynamicReduced,
+      enumerable: false,
+      configurable: true,
+    });
+    expect(renderTemplateFrame({ template: carried, frame: 0 }).html).toContain('data-rm="false"');
+    dynamicReduced = true;
+    expect(renderTemplateFrame({ template: carried, frame: 0 }).html).toContain('data-rm="true"');
   });
 });

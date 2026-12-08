@@ -8,7 +8,6 @@ import { serializeProgramLock } from "./artifacts.js";
 import { MEDIA_COMPILED_INTERACTIONS } from "./compiled.js";
 import { EDIT_COMPILED_INTERACTIONS } from "./edit/compiled.js";
 import { RENDER_COMPILED_INTERACTIONS } from "./render/compiled.js";
-import { SCRIPT_COMPILED_INTERACTIONS } from "./script/compiled.js";
 import { createMediaInteractionMount } from "./mount.js";
 import { installMediaInteractions } from "./install.js";
 import { projectMediaInteractions } from "./projection.js";
@@ -120,11 +119,11 @@ function handlers(): MediaInteractionHandlers<Record<string, never>> {
 }
 
 describe("generated media interaction artifacts", () => {
-  it("publishes all 25 host interaction identifiers", () => {
-    const programs = [MEDIA_COMPILED_INTERACTIONS.program, EDIT_COMPILED_INTERACTIONS.program, RENDER_COMPILED_INTERACTIONS.program, SCRIPT_COMPILED_INTERACTIONS.program];
-    expect(programs.map((program) => program.interactions.length)).toEqual([13, 8, 1, 3]);
+  it("publishes all 23 host interaction identifiers", () => {
+    const programs = [MEDIA_COMPILED_INTERACTIONS.program, EDIT_COMPILED_INTERACTIONS.program, RENDER_COMPILED_INTERACTIONS.program];
+    expect(programs.map((program) => program.interactions.length)).toEqual([14, 8, 1]);
     const ids = programs.flatMap((program) => program.interactions.map((entry) => entry.contract.id));
-    expect(new Set(ids).size).toBe(25);
+    expect(new Set(ids).size).toBe(23);
     expect(ids).toEqual(expect.arrayContaining([
       "media.edit.set-node-text", "media.edit.set-node-property", "media.edit.set-audio-clip-placement",
     ]));
@@ -132,12 +131,11 @@ describe("generated media interaction artifacts", () => {
     expect(programs.every((program) => !("operations" in program))).toBe(true);
   });
 
-  it("matches the four compiled Programs byte for byte", async () => {
+  it("matches the three compiled Programs byte for byte", async () => {
     const expectedLock = serializeProgramLock({
       media: MEDIA_COMPILED_INTERACTIONS.program,
       edit: EDIT_COMPILED_INTERACTIONS.program,
       render: RENDER_COMPILED_INTERACTIONS.program,
-      script: SCRIPT_COMPILED_INTERACTIONS.program,
     });
     const lock = await readFile(resolve(packageRoot, "program.lock"), "utf8");
     expect(lock).toBe(expectedLock);
@@ -186,6 +184,7 @@ describe("generated media interaction artifacts", () => {
           narrationPrepare: { direct: "realization:narrationPrepare:1" },
           narrationReview: { direct: "realization:narrationReview:1" },
           export: { direct: "realization:export:1" },
+          checkBatch: { direct: "realization:checkBatch:1" },
         },
       },
     );

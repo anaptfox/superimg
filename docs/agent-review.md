@@ -2,7 +2,7 @@
 
 SuperImg reviews technical validity, authored acceptance, and visual craft as
 separate results. `check` produces compact machine-readable findings.
-`inspect --review` produces rendered evidence and optional observations tied
+`inspect report --review` produces rendered evidence and optional observations tied
 to the compiled media and review sources. Agents inspect that evidence before
 making a visual judgment.
 
@@ -10,7 +10,7 @@ making a visual judgment.
 
 ```bash
 just cli check examples/showcase/sand-city/sand-city.media.ts --craft --json
-just cli inspect examples/showcase/sand-city/sand-city.media.ts --review --review-clips --json
+just cli inspect report examples/showcase/sand-city/sand-city.media.ts --review --review-clips --json
 ```
 
 The co-located `sand-city.review.ts` selects thirteen beats, a detail crop, and
@@ -22,7 +22,7 @@ geometry remains finite and collision-free, while its authored assertion fails.
 
 ## Time selectors
 
-Inspect and check accept explicit seconds (`17.7s`), milliseconds (`17700ms`),
+Inspect and check accept seconds (`17.7` or `17.7s`), milliseconds (`17700ms`),
 frames (`531f` or `f:531`), and explicit progress (`75%`). A selector
 resolves after data and authored resolve have established the final frame clock.
 Each sample reports the requested selector, resolved frame, encoded `seconds`,

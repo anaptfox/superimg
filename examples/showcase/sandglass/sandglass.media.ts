@@ -1,5 +1,5 @@
 import { video } from "@foxworth/superimg";
-import { defineInteractive } from "@foxworth/superimg/interactive/define";
+import { defineInteractive } from "@foxworth/superimg/interactive";
 import { MATERIAL_FONTS } from "../_material/resources";
 import { INITIAL_SANDGLASS, sampleSandglass, sampleFilmClock, observeSandglass, type SandglassData } from "./model";
 import { renderSandglass } from "./render";

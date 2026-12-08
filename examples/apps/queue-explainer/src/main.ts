@@ -1,4 +1,4 @@
-import { createInteractivePlayer } from '@foxworth/superimg/interactive/player';
+import { createInteractivePlayer } from '@foxworth/superimg/interactive';
 import queue from './queue.media.ts';
 import { INITIAL, DURATION, explainQueue, type QueueData } from './model.ts';
 import { applyDirection, direction, parseDirection, RequestGate, type Direction } from './commands.ts';

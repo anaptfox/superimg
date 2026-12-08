@@ -15,6 +15,7 @@ import { lowerRenderOutput } from "../rendering/lower-output.js";
 import { textMeasurerForDeclarations } from "../rendering/text-measurer-declarations.js";
 import { isRenderOutput } from "@superimg/types";
 import { extractTemplateMetadata } from "../shared/template-metadata.js";
+import { computeTotalFrames } from "../shared/frame-clock.js";
 import {
   extractProblemContext,
   scanHtmlIssues,
@@ -297,7 +298,7 @@ export async function validateAITemplate(
   if (typeof resolvedDuration !== "number" || !Number.isFinite(resolvedDuration) || resolvedDuration <= 0) {
     resolvedDuration = 3;
   }
-  const totalFrames = template.composition?.schedule.totalFrames ?? Math.ceil(resolvedDuration * fps);
+  const totalFrames = template.composition?.schedule.totalFrames ?? computeTotalFrames(resolvedDuration, fps);
   const mergedData = { ...(template.sample ?? {}), ...(opts.data ?? {}) };
 
   for (const progress of opts.sampleFrames) {
@@ -318,6 +319,9 @@ export async function validateAITemplate(
       undefined,
       undefined,
       preparedStdlib,
+      undefined,
+      undefined,
+      cfg?.temporal === "loop",
     );
 
     try {
@@ -425,6 +429,16 @@ export async function validateAITemplate(
       LINEAR_POSITIONAL: "CRAFT_LINEAR_POSITIONAL",
       LONG_CONTINUOUS_MOVE: "CRAFT_LONG_CONTINUOUS_MOVE",
       NO_HOLD_PHASE: "CRAFT_NO_HOLD_PHASE",
+      SCALE_FROM_ZERO: "CRAFT_SCALE_FROM_ZERO",
+      EASE_IN_ON_ENTER: "CRAFT_EASE_IN_ON_ENTER",
+      EASE_OUT_ON_EXIT: "CRAFT_EASE_OUT_ON_EXIT",
+      UNIFORM_STAGGER: "CRAFT_UNIFORM_STAGGER",
+      DOUBLE_ENTRANCE: "CRAFT_DOUBLE_ENTRANCE",
+      BLUR_OVER_BUDGET: "CRAFT_BLUR_OVER_BUDGET",
+      JITTERY_TICKER: "CRAFT_JITTERY_TICKER",
+      NO_MOTION_HIERARCHY: "CRAFT_NO_MOTION_HIERARCHY",
+      STROBE_VELOCITY: "CRAFT_STROBE_VELOCITY",
+      MISSING_REDUCED_MOTION: "CRAFT_MISSING_REDUCED_MOTION",
     } as const;
     for (const issue of craft.issues) {
       const mapped = codeMap[issue.code];

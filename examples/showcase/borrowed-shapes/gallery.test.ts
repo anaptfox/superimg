@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive/define";
+import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive";
 import { createRenderContext } from "../../../packages/superimg-core/src/rendering/create-render-context";
 import { galleryLive } from "./gallery";
 import { INITIAL_FORMS } from "./model";

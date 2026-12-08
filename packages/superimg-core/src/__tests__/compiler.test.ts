@@ -135,7 +135,7 @@ describe("compileTemplate (with bundled code)", () => {
   it("bundles public direct imports from @foxworth/superimg/stdlib/text", async () => {
     const result = await compileFromString(`
       import { define, Html } from '@foxworth/superimg';
-      import { formatCompact } from '@foxworth/superimg/stdlib/text';
+      import { formatCompact } from '@foxworth/superimg/stdlib';
 
       export default define({
         render() {

@@ -575,8 +575,8 @@ export class IframePresenter implements DomPresenter {
         if (targetMembership(from) !== targetMembership(to)) targetMembershipChanged = true;
         return true;
       },
-      onNodeAdded: (node) => { if (node.nodeType === 1) targetMembershipChanged = true; },
-      onNodeDiscarded: (node) => { if (node.nodeType === 1) targetMembershipChanged = true; },
+      onNodeAdded: (node) => { if (subtreeHasTargetMembership(node)) targetMembershipChanged = true; },
+      onNodeDiscarded: (node) => { if (subtreeHasTargetMembership(node)) targetMembershipChanged = true; },
     });
     if (targetMembershipChanged) this.domRevision += 1;
   }
@@ -605,6 +605,9 @@ export class IframePresenter implements DomPresenter {
   }
 }
 
+const TARGET_MEMBERSHIP_SELECTOR =
+  "video[data-superimg-media],[data-superimg-plate],[data-si-action],[data-si-actions],[data-si-hit-target]";
+
 // A node whose synchronization metadata merely changes value stays in the
 // target index. Added/removed eligibility must refresh membership instead.
 function targetMembership(element: HTMLElement): number {
@@ -612,4 +615,11 @@ function targetMembership(element: HTMLElement): number {
     (element.hasAttribute("data-superimg-plate") ? 2 : 0) |
     (element.hasAttribute("data-si-action") || element.hasAttribute("data-si-actions") ? 4 : 0) |
     (element.hasAttribute("data-si-hit-target") ? 8 : 0);
+}
+
+function subtreeHasTargetMembership(node: Node): boolean {
+  if (node.nodeType !== 1) return false;
+  const element = node as HTMLElement;
+  if (targetMembership(element) !== 0) return true;
+  return element.firstElementChild !== null && element.querySelector(TARGET_MEMBERSHIP_SELECTOR) !== null;
 }

@@ -3,18 +3,29 @@ import type { FontDeclaration } from "@superimg/types";
 import inter400Url from "../../superimg-core/assets/fonts/Inter-400.ttf?url";
 import inter500Url from "../../superimg-core/assets/fonts/Inter-500.ttf?url";
 import inter700Url from "../../superimg-core/assets/fonts/Inter-700.ttf?url";
+import jbMono400Url from "../../superimg-core/assets/fonts/JetBrainsMono-400.ttf?url";
+import jbMono700Url from "../../superimg-core/assets/fonts/JetBrainsMono-700.ttf?url";
+import jbMono400ItalicUrl from "../../superimg-core/assets/fonts/JetBrainsMono-400-Italic.ttf?url";
 import { registerRuntimeConformance } from "./contract.js";
 
-async function interFace(weight: number, url: string): Promise<FontDeclaration> {
+async function fontFace(
+  family: string,
+  weight: number,
+  style: "normal" | "italic",
+  url: string,
+): Promise<FontDeclaration> {
   const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not load bundled Inter ${weight} from ${url}`);
-  return { family: "Inter", weight, style: "normal", src: new Uint8Array(await response.arrayBuffer()) };
+  if (!response.ok) throw new Error(`Could not load bundled ${family} ${weight} from ${url}`);
+  return { family, weight, style, src: new Uint8Array(await response.arrayBuffer()) };
 }
 
 const defaultFonts = Promise.all([
-  interFace(400, inter400Url),
-  interFace(500, inter500Url),
-  interFace(700, inter700Url),
+  fontFace("Inter", 400, "normal", inter400Url),
+  fontFace("Inter", 500, "normal", inter500Url),
+  fontFace("Inter", 700, "normal", inter700Url),
+  fontFace("JetBrains Mono", 400, "normal", jbMono400Url),
+  fontFace("JetBrains Mono", 700, "normal", jbMono700Url),
+  fontFace("JetBrains Mono", 400, "italic", jbMono400ItalicUrl),
 ]);
 
 registerRuntimeConformance({

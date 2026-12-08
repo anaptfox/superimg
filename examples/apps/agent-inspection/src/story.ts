@@ -1,4 +1,5 @@
-import { choose, Fill, Frame, sequence, Text, video } from "@foxworth/superimg";
+import { Fill, Frame, Text, video } from "@foxworth/superimg";
+import { choose, sequence } from "@foxworth/superimg/compose";
 
 export const size = { width: 800, height: 450 } as const;
 export const fps = 25;

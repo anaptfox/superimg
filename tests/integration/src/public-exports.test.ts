@@ -2,8 +2,9 @@ import { describe, expect, it } from "vitest";
 
 describe("assembled public package", () => {
   it("loads the authoring, runtime, interactions, and player exports", async () => {
-    const [root, runtime, htmlRuntime, interactions, player] = await Promise.all([
+    const [root, composeMod, runtime, htmlRuntime, interactions, player] = await Promise.all([
       import("@foxworth/superimg"),
+      import("@foxworth/superimg/compose"),
       import("@foxworth/superimg/runtime"),
       import("@foxworth/superimg/runtime/html"),
       import("@foxworth/superimg-interactions"),
@@ -11,7 +12,9 @@ describe("assembled public package", () => {
     ]);
 
     expect(root.define).toBeTypeOf("function");
-    expect(root.compose).toBeTypeOf("function");
+    expect("compose" in root).toBe(false);
+    expect(composeMod.sequence).toBeTypeOf("function");
+    expect(composeMod.time).toBeTypeOf("function");
     expect(root.layoutTimeline).toBeTypeOf("function");
     expect(root.Vector).toBeTypeOf("function");
     expect(root.vector).toBeTypeOf("object");
@@ -31,6 +34,7 @@ describe("assembled public package", () => {
     expect(interactions.createNodeMediaInteractionProgressJournal).toBeTypeOf("function");
     expect(interactions.MEDIA_INTERACTION_IDS).toEqual({
       discover: "media.project.discover",
+      checkBatch: "media.project.checkBatch",
       describe: "media.source.describe",
       check: "media.source.check",
       inspect: "media.source.inspect",
@@ -62,7 +66,7 @@ describe("assembled public package", () => {
   });
 
   it("loads curated granular exports", async () => {
-    const easing = await import("@foxworth/superimg/stdlib/easing");
+    const easing = await import("@foxworth/superimg/stdlib");
     expect(easing).toBeDefined();
   });
 

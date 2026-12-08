@@ -1,7 +1,7 @@
 import {
   declaredInteractionError,
   installInteractions,
-  type InstallInteractionsOptions,
+  type ControlRequestContributions,
   type InstallationId,
   type InstalledInteractions,
   type NativeInteractionBinding,
@@ -16,10 +16,7 @@ import { EDIT_DECLARED_ERROR_SCHEMAS, EDIT_INTERACTION_SPECS } from "./schemas.j
 export type InstallEditInteractionsOptions<Context> = Readonly<{
   installationId: InstallationId;
   realizationIds: RealizationIds;
-  requests?: InstallInteractionsOptions<
-    typeof EDIT_INTERACTION_DEFINITIONS,
-    Context
-  >["requests"];
+  requests?: ControlRequestContributions<typeof EDIT_INTERACTION_DEFINITIONS, Context>;
 }>;
 
 type EditAlias = keyof typeof EDIT_INTERACTION_SPECS;

@@ -20,7 +20,7 @@ marks with a 60 ms stagger. Nothing depends on preceding frames.
 ```sh
 just cli check examples/data/graph-showcase/graph-showcase.media.ts
 just cli check examples/data/graph-showcase/graph-showcase.media.ts --edition square
-just cli inspect examples/data/graph-showcase/graph-showcase.media.ts --at 2s,7s,7.8s,11.5s,15.5s --png
+just cli inspect report examples/data/graph-showcase/graph-showcase.media.ts --at 2s,7s,7.8s,11.5s,15.5s --png
 just cli export examples/data/graph-showcase/graph-showcase.media.ts --for youtube --for instagram-square
 ```
 

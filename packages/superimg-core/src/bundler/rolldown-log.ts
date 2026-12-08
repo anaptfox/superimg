@@ -55,6 +55,7 @@ export function templateBundlerInputOptions(resolve: {
   alias: Record<string, string>;
 }): {
   tsconfig: false;
+  experimental: { attachDebugInfo: "none" };
   resolve: { alias: Record<string, string> };
   logLevel: LogLevelOption;
   onLog: typeof bundlerOnLog;
@@ -63,6 +64,8 @@ export function templateBundlerInputOptions(resolve: {
 } {
   return {
     tsconfig: false,
+    // Module boundary comments can reveal host paths when the source lives outside cwd.
+    experimental: { attachDebugInfo: "none" },
     resolve,
     shimMissingExports: false,
     ...bundlerInputLogOptions(),
@@ -70,7 +73,7 @@ export function templateBundlerInputOptions(resolve: {
 }
 
 /** Compiler behavior is part of identities consumed by downstream caches. */
-export const TEMPLATE_COMPILER_BEHAVIOR = 3;
+export const TEMPLATE_COMPILER_BEHAVIOR = 4;
 
 /** Track only unresolved imports that survive tree shaking into an output. */
 export function unresolvedImports(inScope: (file: string) => boolean, options: { relativeFile?: (file: string) => string; onSkipped?: (specifier: string, file: string) => void } = {}) {

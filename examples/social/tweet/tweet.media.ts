@@ -9,6 +9,7 @@ import {
   brandWatermark,
   canvasBackground,
   clamp,
+  css,
   FONT_FAMILY,
   formatDate,
   ghostGlyph,
@@ -182,14 +183,14 @@ export default define<TweetVideoData>({
 
     const headerItem = (i: number) => {
       const p = headerP[i] ?? 1;
-      return std.css({
+      return css({
         opacity: p,
         transform: `translateY(${std.interpolate(p, [0, 1], [-14, 0], "easeOutCubic")}px)`,
       });
     };
 
     // ---- hero text (the billboard) ----
-    const heroStyle = std.css({
+    const heroStyle = css({
       fontSize: heroSize,
       fontWeight: 700,
       lineHeight: 1.16,
@@ -214,7 +215,7 @@ export default define<TweetVideoData>({
         const lineHtml = lines
           .map((line, i) => {
             const p = lineP[i] ?? 1;
-            return `<div style="${std.css({
+            return `<div style="${css({
               opacity: p,
               transform: `translateY(${std.interpolate(p, [0, 1], [16, 0], "easeOutCubic")}px)`,
             })}">${linkify(line, tk.accent, std) || "&nbsp;"}</div>`;
@@ -225,30 +226,30 @@ export default define<TweetVideoData>({
     }
 
     // ---- media + quote (share the media beat) ----
-    const mediaStyle = std.css({
+    const mediaStyle = css({
       opacity: mediaP,
       transform: `translateY(${(1 - mediaP) * 16}px)`,
     });
     const mediaHtml =
       media.length > 0
-        ? `<div style="${std.css({ marginTop: 44 * s, maxWidth: Math.min(colWidth, 1240 * s) })}; ${mediaStyle}">${mediaGrid(media, tk, std, {
+        ? `<div style="${css({ marginTop: 44 * s, maxWidth: Math.min(colWidth, 1240 * s) })}; ${mediaStyle}">${mediaGrid(media, tk, std, {
             maxHeight: Math.round((media.length === 1 ? 460 : 380) * s),
           })}</div>`
         : "";
     const quoteHtml = quote
-      ? `<div style="${std.css({
+      ? `<div style="${css({
           marginTop: 44 * s,
           paddingLeft: 32 * s,
           borderLeft: `3px solid ${tk.border}`,
           maxWidth: Math.min(colWidth, 1240 * s),
         })}; ${mediaStyle}">
-          <div style="${std.css({ display: "flex", alignItems: "center", gap: 12 })}">
+          <div style="${css({ display: "flex", alignItems: "center", gap: 12 })}">
             ${avatarHtml(quote.author, Math.round(40 * s), std)}
-            <span style="${std.css({ fontSize: 26 * s, fontWeight: 700, color: tk.text })}">${std.text.escapeHtml(quote.author.name)}</span>
+            <span style="${css({ fontSize: 26 * s, fontWeight: 700, color: tk.text })}">${std.text.escapeHtml(quote.author.name)}</span>
             ${verifiedBadge(quote.author.verified ?? "none", Math.round(22 * s), tk.accent)}
-            <span style="${std.css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted })}">@${std.text.escapeHtml(stripAt(quote.author.handle))}</span>
+            <span style="${css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted })}">@${std.text.escapeHtml(stripAt(quote.author.handle))}</span>
           </div>
-          <div style="${std.css({ fontSize: 34 * s, fontWeight: 500, lineHeight: 1.35, color: tk.muted, marginTop: 14 * s })}">${linkify(quote.text, tk.accent, std)}</div>
+          <div style="${css({ fontSize: 34 * s, fontWeight: 500, lineHeight: 1.35, color: tk.muted, marginTop: 14 * s })}">${linkify(quote.text, tk.accent, std)}</div>
         </div>`
       : "";
 
@@ -279,7 +280,7 @@ export default define<TweetVideoData>({
     const brandHtml = brandWatermark(brand, tk, std, Math.round(24 * s));
     const footerHtml =
       metricsHtml || brandHtml
-        ? `<div style="${std.css({
+        ? `<div style="${css({
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
@@ -292,32 +293,32 @@ export default define<TweetVideoData>({
 
     // ---- author eyebrow ----
     const date = createdAt ? formatDate(createdAt) : "";
-    const headerHtml = `<div style="${std.css({ display: "flex", alignItems: "center", gap: 22 * s })}">
+    const headerHtml = `<div style="${css({ display: "flex", alignItems: "center", gap: 22 * s })}">
       <div style="${headerItem(0)}">${avatarHtml(author, Math.round(72 * s), std)}</div>
-      <div style="${std.css({ flex: 1, minWidth: 0 })}; ${headerItem(1)}">
-        <div style="${std.css({ display: "flex", alignItems: "center", gap: 10 })}">
-          <span style="${std.css({ fontSize: 34 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
+      <div style="${css({ flex: 1, minWidth: 0 })}; ${headerItem(1)}">
+        <div style="${css({ display: "flex", alignItems: "center", gap: 10 })}">
+          <span style="${css({ fontSize: 34 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
           ${verifiedBadge(author.verified ?? "none", Math.round(27 * s), tk.accent)}
         </div>
-        <div style="${std.css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}${date ? ` · ${date}` : ""}</div>
+        <div style="${css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}${date ? ` · ${date}` : ""}</div>
       </div>
       <div style="${headerItem(1)}">${platformGlyph(platform, Math.round(34 * s), tk.metricIcon)}</div>
     </div>`;
 
     // ---- composition: eyebrow / billboard / rail, over the ghost glyph ----
-    const exitStyle = std.css({
+    const exitStyle = css({
       opacity: 1 - exitP,
       transform: `translateY(${exitP * 10}px)`,
     });
-    return Html({ id: "single-post", width: "fill", height: "fill", html: `<div style="${std.css({
+    return Html({ id: "single-post", width: "fill", height: "fill", html: `<div style="${css({
       width,
       height,
       background: canvasBackground(tk, std, 0),
       position: "relative",
       overflow: "hidden",
     })}">
-      <div style="${std.css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
-      <div style="${std.css({
+      <div style="${css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
+      <div style="${css({
         position: "absolute",
         inset: 0,
         display: "flex",
@@ -328,7 +329,7 @@ export default define<TweetVideoData>({
         paddingRight: marginX,
       })}; ${exitStyle}">
         ${headerHtml}
-        <div style="${std.css({ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: 0, paddingTop: 40 * s, paddingBottom: 40 * s })}">
+        <div style="${css({ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: 0, paddingTop: 40 * s, paddingBottom: 40 * s })}">
           ${heroHtml}${quoteHtml}${mediaHtml}
         </div>
         ${footerHtml}

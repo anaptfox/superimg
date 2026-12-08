@@ -1,12 +1,14 @@
-import { resolveSceneTree } from "./scene.js";
+import { resolveSceneTree } from "./resolve-scene-tree.js";
 //! Resolve primitive geometry onto `node.layout` before lowering.
 
 import type { MediaChild, MediaElement, MediaLayout } from "./node-types.js";
 import { measureText, wrapText, type TextMeasurer } from "../svg/measure.js";
 import { getSafeBox, type SafeAreaPreset } from "../safe-area.js";
 import { isMediaElement } from "./h.js";
+import { scopeVectorRefs } from "./vector-ref.js";
 import { VECTOR_NODE_TYPES } from "./vector.js";
 import { rememberTypography, resolveTypography, type ResolvedTypography } from "./typography.js";
+import { isStructuredCodeProps, type StructuredCodeProps } from "./structured-code.js";
 
 export const PRIMITIVE_TYPES = new Set([
   "Frame",
@@ -83,6 +85,15 @@ function withLayout(
 
 function childText(el: MediaElement): string {
   const parts: string[] = [];
+  if (el.type === "Text" && Array.isArray(el.props.runs)) {
+    for (const run of el.props.runs) {
+      if (typeof run === "string") parts.push(run);
+      else if (run && typeof run === "object" && typeof (run as { text?: unknown }).text === "string") {
+        parts.push((run as { text: string }).text);
+      }
+    }
+    if (parts.length > 0) return parts.join("");
+  }
   const walk = (c: MediaChild): void => {
     if (typeof c === "string" || typeof c === "number") parts.push(String(c));
     else if (Array.isArray(c)) c.forEach(walk);
@@ -164,14 +175,21 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
 
   function resolvedBox(el: MediaElement, parent: MediaLayout): MediaLayout {
     const intrinsic = intrinsicSize(el, parent);
-    const width =
+    const hasExplicitW = el.props.width === "fill" || num(el.props.width) !== undefined;
+    const hasExplicitH = el.props.height === "fill" || num(el.props.height) !== undefined;
+    let width =
       el.props.width === "fill"
         ? parent.width
         : (num(el.props.width) ?? Math.max(0, intrinsic.width));
-    const height =
+    let height =
       el.props.height === "fill"
         ? parent.height
         : (num(el.props.height) ?? Math.max(0, intrinsic.height));
+    const aspect = num(el.props.aspectRatio);
+    if (aspect !== undefined && aspect > 0) {
+      if (hasExplicitW && !hasExplicitH) height = width / aspect;
+      else if (hasExplicitH && !hasExplicitW) width = height * aspect;
+    }
     return {
       x: parent.x + (num(el.props.x) ?? 0),
       y: parent.y + (num(el.props.y) ?? 0),
@@ -214,6 +232,27 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
     };
     const sizes = kids.map((k) => intrinsicSize(k, inner));
     const gap = num(el.props.gap) ?? 0;
+    const cols = el.type === "Stack" ? num(el.props.columns) : undefined;
+    if (cols !== undefined && cols >= 2 && kids.length > 0) {
+      const colCount = Math.floor(cols);
+      const colWidth = Math.max(0, (inner.width - gap * (colCount - 1)) / colCount);
+      const cellParent: MediaLayout = { x: inner.x, y: inner.y, width: colWidth, height: inner.height };
+      const cellSizes = kids.map((k) => intrinsicSize(k, cellParent));
+      const rows = Math.ceil(kids.length / colCount);
+      let totalH = 0;
+      for (let r = 0; r < rows; r++) {
+        let rowH = 0;
+        for (let c = 0; c < colCount; c++) {
+          const idx = r * colCount + c;
+          if (idx < cellSizes.length) rowH = Math.max(rowH, cellSizes[idx]!.height);
+        }
+        totalH += rowH + (r > 0 ? gap : 0);
+      }
+      return {
+        width: inner.width + pad.left + pad.right,
+        height: totalH + pad.top + pad.bottom,
+      };
+    }
     const gapTotal = gap * Math.max(0, kids.length - 1);
     if (el.type === "Stack" && el.props.direction === "row") {
       return {
@@ -244,6 +283,32 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
     return size;
   }
 
+  function measureStructuredCodeSize(props: StructuredCodeProps): IntrinsicSize {
+    const pad = resolvePad(props.pad);
+    const fs = num(props.fontSize) ?? 14;
+    const lb = fs * (num(props.lineHeight) ?? 1.45);
+    const cw = num(props.cellWidth) ?? fs * 0.6;
+    const gw = num(props.gutter?.width) ?? 0;
+    const contentWidth = num(props.contentWidth) ?? (
+      props.lines?.length
+        ? gw + Math.max(0, ...props.lines.map((l) => l.runs.reduce((s, r) => s + r.text.length, 0))) * cw
+        : props.tokens?.length
+          ? Math.max(gw, ...props.tokens.map((t) => (num(t.x) ?? 0) + t.text.length * cw))
+          : gw + (typeof props.code === "string" ? Math.max(0, ...props.code.split("\n").map((l) => l.length)) * cw : 0)
+    );
+    const contentHeight = num(props.contentHeight) ?? (
+      props.lines?.length
+        ? Math.max(props.lines.length * lb, ...props.lines.map((l) => (num(l.y) ?? 0) + lb))
+        : props.tokens?.length
+          ? Math.max(lb, ...props.tokens.map((t) => (num(t.y) ?? 0) + lb))
+          : Math.max(1, typeof props.code === "string" ? props.code.split("\n").length : 1) * lb
+    );
+    return {
+      width: num(props.width) ?? (props.width === "fill" ? 0 : contentWidth + pad.left + pad.right),
+      height: num(props.height) ?? (props.height === "fill" ? 0 : contentHeight + pad.top + pad.bottom),
+    };
+  }
+
   function measureIntrinsicSize(el: MediaElement, parent: MediaLayout): IntrinsicSize {
     if (el.type === "Text") {
       const m = measureTextNode(el, parent);
@@ -260,14 +325,28 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
       return { width: num(el.props.width) ?? 0, height: num(el.props.height) ?? 0 };
     }
     if (el.type === "Code") {
+      if (isStructuredCodeProps(el.props)) {
+        return measureStructuredCodeSize(el.props);
+      }
       const code = typeof el.props.code === "string" ? el.props.code : childText(el);
       const lines = Math.max(1, code.split("\n").length);
-      const size = 14;
-      return { width: num(el.props.width) ?? parent.width, height: lines * size * 1.45 + 24 };
+      const fontSize = num(el.props.fontSize) ?? 14;
+      const lineHeight = num(el.props.lineHeight) ?? 1.45;
+      const pad = resolvePad(el.props.pad);
+      const vPad = pad.top + pad.bottom > 0 ? pad.top + pad.bottom : 24;
+      return {
+        width: num(el.props.width) ?? (isFillWidth(el) ? 0 : parent.width),
+        height: num(el.props.height) ?? (isFillHeight(el) ? 0 : lines * fontSize * lineHeight + vPad),
+      };
     }
     const w = num(el.props.width);
     const h = num(el.props.height);
+    const aspect = num(el.props.aspectRatio);
     if (w !== undefined && h !== undefined) return { width: w, height: h };
+    if (aspect !== undefined && aspect > 0) {
+      if (w !== undefined) return { width: w, height: w / aspect };
+      if (h !== undefined) return { width: h * aspect, height: h };
+    }
     const content = contentSize(el, parent);
     return {
       width: w ?? (isFillWidth(el) ? 0 : content.width),
@@ -304,6 +383,47 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
     const others = el.children.filter((c) => !isMediaElement(c));
     if (nodes.length === 0) {
       return rememberLayout(withLayout(el, frame, others), parent, inner);
+    }
+
+    const cols = num(el.props.columns);
+    if (cols !== undefined && cols >= 2) {
+      const colCount = Math.floor(cols);
+      const colWidth = Math.max(0, (inner.width - gap * (colCount - 1)) / colCount);
+      const rows = Math.ceil(nodes.length / colCount);
+      const cellParent: MediaLayout = { x: inner.x, y: inner.y, width: colWidth, height: inner.height };
+      const cellSizes = nodes.map((n) => intrinsicSize(n, cellParent));
+      const rowHeights: number[] = [];
+      for (let r = 0; r < rows; r++) {
+        let rowH = 0;
+        for (let c = 0; c < colCount; c++) {
+          const idx = r * colCount + c;
+          if (idx < cellSizes.length) rowH = Math.max(rowH, cellSizes[idx]!.height);
+        }
+        rowHeights.push(rowH);
+      }
+      const laid: MediaElement[] = [];
+      let yCursor = inner.y;
+      for (let r = 0; r < rows; r++) {
+        const rowH = rowHeights[r]!;
+        for (let c = 0; c < colCount; c++) {
+          const idx = r * colCount + c;
+          if (idx >= nodes.length) break;
+          const cellNode = nodes[idx]!;
+          const placed =
+            cellNode.props.width === undefined && cellNode.type !== "Text"
+              ? { ...cellNode, props: { ...cellNode.props, width: "fill" } }
+              : cellNode;
+          const cellBox: MediaLayout = {
+            x: inner.x + c * (colWidth + gap),
+            y: yCursor,
+            width: colWidth,
+            height: rowH,
+          };
+          laid.push(layoutElement(placed, cellBox));
+        }
+        yCursor += rowH + gap;
+      }
+      return rememberLayout(withLayout(el, frame, [...laid, ...others]), parent, inner);
     }
 
     const mainMax = direction === "row" ? inner.width : inner.height;
@@ -478,7 +598,7 @@ export function layoutTree(
   root: MediaElement,
   canvas?: LayoutOptions,
 ): MediaElement {
-  root = resolveSceneTree(root);
+  root = scopeVectorRefs(resolveSceneTree(root));
   const width = num(root.props.width) ?? canvas?.width ?? root.layout?.width ?? 1920;
   const height = num(root.props.height) ?? canvas?.height ?? root.layout?.height ?? 1080;
   return createLayoutPass(width, canvas?.measurer)(root, { x: 0, y: 0, width, height });

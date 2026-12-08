@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { cpus, arch, platform } from "node:os";
 import { performance } from "node:perf_hooks";
-import { Instance, Scene, resolveSceneTree, collectSceneSnapshots } from "@foxworth/superimg";
+import { Instance, Scene, resolveSceneTree, collectSceneSnapshots } from "@foxworth/superimg/scene";
 import { filmData, sampleProcess } from "./model";
 import { workpieceVisual } from "./scene";
 

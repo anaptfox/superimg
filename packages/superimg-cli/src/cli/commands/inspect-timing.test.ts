@@ -213,7 +213,8 @@ describe("inspect frame parity", { concurrent: false }, () => {
     process.chdir(root);
     await writeFile(join(root, "package.json"), '{"type":"module"}\n');
     await writeFile(join(root, "composition.media.ts"), [
-      'import { Html, sequence, time, video } from "@foxworth/superimg";',
+      'import { Html, video } from "@foxworth/superimg";',
+      'import { sequence, time } from "@foxworth/superimg/compose";',
       'const clip = (label: string, duration: `${number}f`) => video({ duration, fps: 10, size: { width: 320, height: 180 }, render: (ctx) => Html({ width: "fill", height: "fill", html: `<p>${label}:${ctx.timeline.frame}</p>` }) });',
       'export default time(sequence([{ id: "first", content: clip("first", "4f") }, { id: "second", content: clip("second", "6f") }]), { size: { width: 320, height: 180 }, fps: 10 });',
     ].join("\n"));
@@ -241,7 +242,8 @@ describe("inspect frame parity", { concurrent: false }, () => {
     process.chdir(root);
     await writeFile(join(root, "package.json"), '{"type":"module"}\n');
     await writeFile(join(root, "composition.media.ts"), [
-      'import { Html, sequence, time, video } from "@foxworth/superimg";',
+      'import { Html, video } from "@foxworth/superimg";',
+      'import { sequence, time } from "@foxworth/superimg/compose";',
       'const clip = (label: string) => video({ duration: "4f", fps: 10, size: { width: 320, height: 180 }, render: (ctx) => Html({ width: "fill", height: "fill", html: `<p>${label}:${ctx.timeline.frame}</p>` }) });',
       'export default time(sequence(Array.from({ length: 32 }, (_, index) => ({ id: `scene-${index}`, content: clip(`scene-${index}`) }))), { size: { width: 320, height: 180 }, fps: 10 });',
     ].join("\n"));

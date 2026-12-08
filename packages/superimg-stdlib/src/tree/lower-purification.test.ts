@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { lower } from "./lower.js";
 import { h, MEDIA_ELEMENT } from "./h.js";
 import { Frame, Fill, Html, Image, Plate, Stack, Text, Video } from "./primitives.js";
+import { Code } from "./code-node.js";
 import { Vector, vector } from "./vector.js";
 import type { MediaChild, MediaElement } from "./node-types.js";
 import { rememberTypography, resolveTypography } from "./typography.js";
@@ -34,7 +35,6 @@ describe("actual serialization purification observation", () => {
 
   it.each([
     ["Html", Html({ html: '<script>alert(1)</script>' })],
-    ["Code markup", h("Code", { html: '<img onerror="bad">' })],
     ["Video markup", Video({ src: "clip.mp4", html: '<svg onload="bad"/>' })],
     ["Video URL", Video({ src: "clip.mp4" })],
     ["Image URL", Image({ src: "photo.png" })],
@@ -213,5 +213,68 @@ describe("actual serialization purification observation", () => {
     expect(result.completed).toHaveBeenCalledExactlyOnceWith(true);
     expect(map).not.toHaveBeenCalled();
     expect(join).not.toHaveBeenCalled();
+  });
+
+  it("certifies structured Code as DOMPurify-free without nested <pre> or raw html", () => {
+    const codeNode = Code({
+      id: "snippet",
+      code: '<script>alert(1)</script>\nconst tag = "<img onerror=bad>";',
+      lang: "ts",
+      lineNumbers: true,
+    });
+    const result = observe(Frame({ width: 320, height: 180 }, codeNode));
+    expect(result.required).not.toHaveBeenCalled();
+    expect(result.completed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(result.html).toContain('data-si-primitive="Code"');
+    expect(result.html).not.toContain("<pre");
+    expect(result.html).not.toContain("<script>");
+    expect(result.html).toContain("&lt;");
+    expect(result.html).toContain("&gt;");
+    expect(result.html).toContain("&quot;&lt;img onerror=bad&gt;&quot;");
+    expect(result.html).toContain('id="si-code-snippet-line-1"');
+
+    // Structured Code with tokens, camera, rects, and hitRegions is also DOMPurify-free
+    const structured = h("Code", {
+      codeScope: "demo",
+      fontFamily: "monospace",
+      fontSize: 14,
+      lineHeight: 1.5,
+      cellWidth: 8.4,
+      background: "#1e1e1e",
+      foreground: "#d4d4d4",
+      camera: { x: -10, y: -5, zoom: 1.5 },
+      rects: [{ id: "hl", x: 0, y: 0, width: 100, height: 21, fill: "rgba(255,255,255,0.1)", layer: "under" }],
+      tokens: [{ id: "t1", text: "<bad>", x: 0, y: 0, tx: 4, ty: 2, scale: 1.1, opacity: 0.9, color: "#569cd6" }],
+      hitRegions: [{ nodeId: "sym-1", actions: ["hover", "click"], x: 0, y: 0, width: 40, height: 21 }],
+    });
+    const tokenResult = observe(Frame({ width: 320, height: 180 }, structured));
+    expect(tokenResult.required).not.toHaveBeenCalled();
+    expect(tokenResult.completed).toHaveBeenCalledExactlyOnceWith(true);
+    expect(tokenResult.html).toContain('id="si-code-demo-tok-t1"');
+    expect(tokenResult.html).toContain('data-si-node="sym-1"');
+    expect(tokenResult.html).toContain('data-si-actions="hover click"');
+    expect(tokenResult.html).toContain("&lt;bad&gt;");
+    expect(tokenResult.html).not.toContain("will-change");
+
+    // Legacy raw props.html on Code is ignored (not emitted raw)
+    const legacyHtml = observe(Frame({ width: 320, height: 180 }, h("Code", { html: '<img onerror="bad">' })));
+    expect(legacyHtml.html).not.toContain("<img");
+    expect(legacyHtml.completed).toHaveBeenCalledExactlyOnceWith(true);
+
+    // Inline <svg> paths overlay on structured Code DOES trigger purification
+    const withPaths = h("Code", {
+      fontFamily: "monospace",
+      fontSize: 14,
+      lineHeight: 1.5,
+      cellWidth: 8.4,
+      background: "#1e1e1e",
+      foreground: "#d4d4d4",
+      paths: [{ d: "M 0 18 L 40 18", stroke: "#ff5555", strokeWidth: 2 }],
+    });
+    const pathResult = observe(Frame({ width: 320, height: 180 }, withPaths));
+    expect(pathResult.required).toHaveBeenCalledTimes(1);
+    expect(pathResult.completed).toHaveBeenCalledExactlyOnceWith(false);
+    expect(pathResult.html).toContain("<svg");
+    expect(pathResult.html).toContain("<path");
   });
 });

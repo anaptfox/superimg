@@ -14,10 +14,25 @@ export interface BundledInterFace {
   request: string;
 }
 
+export interface BundledMonoFace {
+  family: "JetBrains Mono";
+  weight: number;
+  style: "normal" | "italic";
+  data: Uint8Array;
+  mimeType: "font/ttf";
+  request: string;
+}
+
 const FILES = [
   { weight: 400, file: "Inter-400.ttf" },
   { weight: 500, file: "Inter-500.ttf" },
   { weight: 700, file: "Inter-700.ttf" },
+] as const;
+
+const MONO_FILES = [
+  { weight: 400, style: "normal" as const, file: "JetBrainsMono-400.ttf" },
+  { weight: 700, style: "normal" as const, file: "JetBrainsMono-700.ttf" },
+  { weight: 400, style: "italic" as const, file: "JetBrainsMono-400-Italic.ttf" },
 ] as const;
 
 interface NodeFsPromises {
@@ -115,6 +130,8 @@ async function readBundledFile(file: string, fetcher: typeof globalThis.fetch, s
 
 let cachedFaces: BundledInterFace[] | undefined;
 let pending: Promise<BundledInterFace[]> | undefined;
+let cachedMonoFaces: BundledMonoFace[] | undefined;
+let pendingMono: Promise<BundledMonoFace[]> | undefined;
 
 /** Weights 400, 500, and 700 of family "Inter". File reads happen on first call. */
 export function loadBundledInter(options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal }): Promise<BundledInterFace[]> {
@@ -145,8 +162,39 @@ export function loadBundledInter(options?: { fetch?: typeof globalThis.fetch; si
   return raceSignal(pending, options?.signal);
 }
 
+/** Bundled JetBrains Mono (400, 700, 400 italic) for pixel-exact monospace/code/resvg rendering. */
+export function loadBundledMono(options?: { fetch?: typeof globalThis.fetch; signal?: AbortSignal }): Promise<BundledMonoFace[]> {
+  if (options?.signal?.aborted === true) return Promise.reject(cancellationError());
+  if (cachedMonoFaces) return Promise.resolve(cachedMonoFaces);
+  if (!pendingMono) {
+    const fetcher = options?.fetch ?? globalThis.fetch;
+    const signal = options?.signal;
+    pendingMono = (async () => {
+      const faces: BundledMonoFace[] = [];
+      for (const entry of MONO_FILES) {
+        const data = await readBundledFile(entry.file, fetcher, signal);
+        faces.push({
+          family: "JetBrains Mono",
+          weight: entry.weight,
+          style: entry.style,
+          data,
+          mimeType: "font/ttf",
+          request: `bundled:JetBrains Mono:${entry.weight}:${entry.style}`,
+        });
+      }
+      cachedMonoFaces = faces;
+      return faces;
+    })().finally(() => {
+      pendingMono = undefined;
+    });
+  }
+  return raceSignal(pendingMono, options?.signal);
+}
+
 /** Test hook. */
 export function clearBundledInterCache(): void {
   cachedFaces = undefined;
   pending = undefined;
+  cachedMonoFaces = undefined;
+  pendingMono = undefined;
 }

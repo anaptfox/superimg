@@ -1,4 +1,5 @@
-import { define, Html, time, together } from "@foxworth/superimg";
+import { define, Html } from "@foxworth/superimg";
+import { time, together } from "@foxworth/superimg/compose";
 
 const fps = 10;
 const size = { width: 320, height: 180 } as const;

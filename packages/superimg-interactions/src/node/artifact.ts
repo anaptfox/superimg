@@ -149,7 +149,7 @@ async function bundleInteractiveOfflineProgram(
 ) {
   const source = [
     `import definition from ${JSON.stringify(templatePath)};`,
-    'import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive/define";',
+    'import { lowerInteractiveDefinition } from "@foxworth/superimg/interactive";',
     "export default lowerInteractiveDefinition(definition);",
   ].join("\n");
   return bundleTemplateCodeWithMap(source, {

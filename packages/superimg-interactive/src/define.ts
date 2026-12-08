@@ -5,13 +5,16 @@ export {
   isInteractiveDefinition,
   assertInteractiveDefinition,
   lowerInteractiveDefinition,
+  recordPath,
   resolveInteractiveClock,
   resolveInteractiveSize,
   INTERACTIVE_DEFAULT_FPS,
   INTERACTIVE_DEFAULT_SIZE,
   type InteractiveClock,
+  type InteractivePathKeyframe,
   type InteractiveRuntimeTemplate,
   type LowerInteractiveOptions,
+  type RecordPathOptions,
 } from "./definition.js";
 
 export {
@@ -94,3 +97,30 @@ export type {
   SceneTransform,
   SceneSnapshot,
 } from "./contracts.js";
+
+export {
+  defineStateMachine,
+  evaluateStateMachine,
+  lintStateMachine,
+  type StateValueMap,
+  type StateSpringEasing,
+  type StateTransitionRule,
+  type StateMachineInput,
+  type StateMachineDefinition,
+  type StateMachineEvent,
+  type StateMachineEvaluation,
+  type StateMachineLintIssue,
+} from "@superimg/stdlib/state-machine";
+
+export {
+  study,
+  type StudyAnswer,
+  type StudyData,
+  type StudyDefinition,
+  type StudyInput,
+  type StudyQuestion,
+  type StudyResponse,
+  type StudyResults,
+  type StudySession,
+  type StudyTrial,
+} from "./study.js";

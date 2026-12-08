@@ -27,6 +27,11 @@
       "types": "./dist/dom.d.ts",
       "import": "./dist/dom.js",
       "default": "./dist/dom.js"
+    },
+    "./scrubber": {
+      "types": "./dist/scrubber.d.ts",
+      "import": "./dist/scrubber.js",
+      "default": "./dist/scrubber.js"
     }
   },
   "scripts": {

@@ -138,7 +138,7 @@ selections. Discovery and ordinary checks also remain provider-free.
 ```sh
 pnpm exec superimg doctor --json
 pnpm exec superimg check hello-world
-pnpm exec superimg inspect hello-world --at 1s --png
+pnpm exec superimg inspect still hello-world --at 1s
 ```
 
 Install Chromium only on `CHROMIUM_MISSING`. `CHROMIUM_LAUNCH_DENIED` indicates an

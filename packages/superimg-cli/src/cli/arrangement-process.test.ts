@@ -92,6 +92,14 @@ it("selects authored arrangement editions and rejects an unqualified aspect", ()
   expect(refused.value.error).toMatchObject({ code: "MISSING_EDITION", path: "editions", message: expect.stringContaining("Add an editions entry") });
   expect(refused.stderr).not.toContain("@foxworth/superimg/job");
 }, 120000);
+it("exports an arrangement still selected by frame at its prepared fps", () => {
+  const result = run("export", file, "--for", "1920x1080.png", "--at", "1f", "--dpr", "1", "--output", join(root, "frame-one"));
+  expect(result.status, result.stderr + result.stdout).toBe(0);
+  expect(result.value.stillSelection).toMatchObject({
+    origin: "explicit", frame: 1, requestedSeconds: 1 / 30, encodedSeconds: 1 / 30,
+  });
+}, 120000);
+
 it("exports the answer poster and preserves explicit time and receipts", () => {
   const target = "1920x1080.png";
   const poster = run("export", file, "--for", target, "--dpr", "1", "--output", join(root, "poster.png"));

@@ -12,6 +12,12 @@ const refused = new Set(["script", "foreignObject", "animate", "animateMotion", 
 /** Parse an SVG document from caller-owned bytes without retaining them. */
 export function parseSvgTree(bytes: Uint8Array): SvgTreeElement {
   const source = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  const result = snapshotSvgTree(parseSvgRoot(source));
+  validateSvgReferences(result);
+  return result;
+}
+
+export function parseSvgRoot(source: string): SvgTreeElement {
   const parser = new SaxesParser({ xmlns: true });
   type MutableElement = { name: string; attributes: Record<string, string>; children: SvgTreeChild[] };
   const stack: MutableElement[] = [];
@@ -42,7 +48,5 @@ export function parseSvgTree(bytes: Uint8Array): SvgTreeElement {
   parser.on("closetag", () => { stack.pop(); });
   parser.write(source).close();
   if (!root || root.name !== "svg") throw new TypeError("SVG root element is required");
-  const result = snapshotSvgTree(root);
-  validateSvgReferences(result);
-  return result;
+  return root;
 }

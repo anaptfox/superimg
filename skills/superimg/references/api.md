@@ -33,7 +33,7 @@ See `examples/showcase/celadon-atelier`, `celadon-pour`, and `celadon-pavilion`
 for editable artwork, motion, and a native Three world respectively.
 
 ```ts
-import { define, video, image, svg, ogImage, collection, compose, Frame, Stack, Text, Vector, vector, Fill, Image, Video, Html } from "@foxworth/superimg";
+import { define, video, image, svg, ogImage, collection, Frame, Stack, Text, Vector, vector, Fill, Image, Video, Html } from "@foxworth/superimg";
 ```
 
 `video()` defaults to 1920×1080, 30 fps, temporal once, and MP4. `image()` defaults to 1920×1080 PNG. `svg()` defaults to 1920×1080 SVG. `ogImage()` defaults to 1200×630 PNG. Every helper accepts custom `size` and lowers to canonical `MediaDefinition`; bare `define()` is the lower-level escape hatch.
@@ -70,9 +70,71 @@ return Vector(
 );
 ```
 
-Use the typed `vector.*` namespace: `circle`, `rect`, `line`, `ellipse`, `polyline`, `polygon`, `path`, `group`, `text`, `run`, `defs`, `mask`, `clip`, `linearGradient`, `radialGradient`, `stop`, `pattern`, `filter`, `gaussianBlur`, `turbulence`, and `displacementMap`. Mask, clip, gradient, pattern, and filter ids are explicit and stable; group and paint references are plain ids, never handwritten `url(#...)`. `Text`, `Code`, and `vector.text` accept `reveal` (`0..1` typewriter/character reveal), and local `.ttf`, `.otf`, `.woff`, and `.woff2` fonts in `fonts: [...]` are measured natively without font-outlining scripts. Geometry algorithms such as `std.svg.draw()`, `morph()`, Bézier helpers, shape paths, and text measurement feed these nodes. Keep `Html()` for deliberately opaque third-party markup — never place raw `<svg>` strings inside `Html()` (flagged as `RAW_SVG_IN_HTML` by `superimg check`).
+Use the typed `vector.*` namespace or the `vsvg` tagged template. Both feed the
+same Vector tree. SVG interpolations accept strings and numbers inside text or quoted attributes.
+Use supported SVG primitives and inline presentation styles. Unsupported tags
+raise a `vsvg` error.
+
+```ts
+import { Vector, vector, vsvg } from "@foxworth/superimg";
+
+const crop = vector.ref("crop");
+const label = "A   B";
+const drawing = Vector({ width: 160, height: 80 }, vsvg`
+  <defs><clipPath id="${crop}"><rect width="150" height="70"/></clipPath></defs>
+  <g clip-path="url(#${crop})">
+    <text x="10" y="24" font-family="monospace" white-space="pre">${label}</text>
+  </g>
+`);
+```
+
+Use `whiteSpace: "pre"` on typed SVG text and `Raster()` for grayscale or
+palette-indexed pixel grids. Set `opaque: true` on intentional `Html()` boxes to
+acknowledge that check cannot inspect the contents. Use `reveal` (`0..1`) on
+`Text`, `Code`, and `vector.text`. Declare local fonts in `fonts: [...]` for
+native measurement.
 
 Shared root fields include `sample`, `resolve`, `render`, exact-aspect `editions`, and shallow data `variants`. Variants cannot own delivery or clock fields.
+
+## Frame animation helpers
+
+- `std.onN(frame, n)` holds each group of `n` frames. For example, `std.onN(7, 2)` returns 6. `std.onN.seconds(seconds, n, fps)` returns the held timestamp in seconds.
+- `std.exposure([["A", 4], ["B", 2]], { loop: true })` schedules drawing holds. A string such as `"AAAABB"` groups adjacent matching characters. `at(frame)` gives `{ key, index, frameInDrawing }` with zero-based exposure index and offset. The sheet clamps by default and wraps with `loop: true`. `total` is the frame count, `drawings` counts exposures, and `keys` lists distinct keys.
+- `sheet.toDopeSheet()` returns `{ total, rows }`. Each row has `{ key, cells }`, with one `{ index, startFrame, frames }` cell per hold.
+- `std.noise(x, y?, z?, { seed })` samples smooth seeded noise in −1 to 1. `std.noise.fbm` takes the same coordinates and adds normalized octaves, with optional `octaves`, `gain`, and `lacunarity`.
+- `std.boil({ every: 2, size: 1.5, seed: 7 })(frame, x, y)` returns `[dx, dy]`. Offsets stay within ±size per axis and the field changes seed every two frames in this example.
+- `std.spring.exact({ k, c, m, from, to, v0 })(seconds)` solves the continuous oscillator. `std.spring.stepped(config, { dt: 1 / fps, method: "semi-implicit-euler" })(frame)` samples one integration step per frame. For `k = 156.25`, `c = 12.5`, `m = 1`, `from = 0`, `to = 1`, and `v0 = 0`, `std.spring.dampingRatio(config)` is 0.5. `std.spring.overshoot(0.5)` is about 16.30% from rest. One step per frame at 24 fps peaks at about 10.65%.
+
+## Render clocks, state, and facts
+
+Animated media exposes `ctx.time` with `frame`, `seconds`, `progress`, `fps`,
+`total`, `loop`, `dt`, `prev`, and `next`. Frame indices start at zero.
+`seconds` is `frame / fps` and `dt` is `1 / fps`. Progress reaches 1 on
+the final frame of a multi-frame video. Neighbors clamp to the first and last
+frame by default. Set `loop: true` on `video()` or animated `define()` to wrap.
+Retained composition children use their own source coordinates.
+
+Keep using `ctx.timeline` or `ctx.director()` for choreography. The timeline
+maps the last frame to the full duration. In CLI inspection, `seconds` is the
+encoded frame timestamp and `timelineSeconds` is the choreography timestamp.
+For frame 12 at 24 fps in a 24-frame video, the two are 0.5 s and about 0.522 s.
+
+Declare `state: { init, step }` to accumulate a deterministic value.
+`init()` supplies frame 0 and `step(previous, time)` supplies each following
+frame. Keep state immutable and both callbacks pure. Read the result at
+`ctx.state` and use `ctx.history(-1)` for the previous frame's value.
+History accepts integer offsets at or before the current frame, with the
+same clamp or wrap rule as the clock. A wrapped read addresses the end of the
+same authored cycle. Set `checkpointEvery` to tune replay (default 24 frames).
+
+Call `ctx.report("distance", distance)` when rendering a frame. Values are
+finite numbers, strings, or booleans. The last report for a key within a frame
+wins. Optional `facts()` supplies frame-independent values.
+`superimg facts lesson.media.ts --json` samples all frames and summarizes
+numeric values by key. `--frames 4..12` restricts sampling and summaries to that
+inclusive range. Save the JSON and pass it to `superimg check --facts expected.json`
+to check the same range. `--tolerance 1e-3` permits that absolute difference in
+numeric measurements and summaries.
 
 ## Typed charts
 
@@ -103,7 +165,7 @@ repository for typed charts without SVG parsing or duplicate axis calculations.
 `sequence(parts)` retains named occurrences in authored order. A part is `{ id, content, hold?, data?, fit?, variant?, edition? }`, where `content` is a deterministic media definition or another Program. IDs are unique among siblings and produce qualified paths such as `chapter/demo`. Timed stills require `hold`; animated children keep their native fps while `time()` samples them on the output clock. A nested Program can inherit a shallow `data` patch and extend its final frame with a longer `hold`. `variant` chooses a child data patch and `edition` chooses child art direction for that occurrence. Child `resolve()` runs once per selected occurrence after `sample < variant < use.data < entry.uses[path]`; its resolved duration updates the parent schedule before render.
 
 ```ts
-import { sequence, time } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 
 const chapter = sequence([
   { id: "demo", content: demoVideo },
@@ -122,7 +184,7 @@ export default time(story, { size: { width: 1920, height: 1080 }, fps: 25 });
 
 `time<Entry>(program, options)` accepts scoped collection entries shaped `{ id, uses: { "chapter/demo": { ...childData } } }`. Root entry data cannot override every child. Keep providers in `.server` modules. `replaceOccurrence(program, path, content)` returns a new Program; `diffCompositionSchedules(before, after, changedPaths)` reports changed and shifted ranges with conservative `cacheSafe: false`. Long-lived Node hosts may opt into `createNodeRuntimeAdapter({ compositionFrameCache: { schemaVersion: 1, runtimeVersion, identity } })`; `identity({ path, media })` must return `{ id, version }` for every active child and advance the version whenever its behavior or owned bytes change. A valid captured-frame hit skips child rendering and Chromium capture, while encoding still runs. This does not change the schedule diff's proof claim.
 
-Child assets can use explicit `{ bytes, mimeType }` or absolute HTTP(S) URLs. Two imported children may both declare `assets.logo`: their render functions use `ctx.asset("logo")`, while `time()` retains separate root keys such as `first/logo` and `second/logo`. For relative child asset, font, or audio paths, explicitly bind a qualified leaf path to an absolute file or HTTP(S) source base: `time(rebaseCompositionSources(program, { "chapter/demo": new URL("./parts/demo/", import.meta.url) }), { size, fps })`. The helper clones the Program and rebases declarations synchronously. `prepareProgram(program, { size, fps, sourceBases, assets })` from `@foxworth/superimg/composition/prepare` also accepts per-job bases and an asset provider. See `examples/composed/portable-stage/` and `examples/composed/namespaced-assets/`.
+Child assets can use explicit `{ bytes, mimeType }` or absolute HTTP(S) URLs. Two imported children may both declare `assets.logo`: their render functions use `ctx.asset("logo")`, while `time()` retains separate root keys such as `first/logo` and `second/logo`. For relative child asset, font, or audio paths, explicitly bind a qualified leaf path to an absolute file or HTTP(S) source base: `time(rebaseCompositionSources(program, { "chapter/demo": new URL("./parts/demo/", import.meta.url) }), { size, fps })`. The helper clones the Program and rebases declarations synchronously. `prepareProgram(program, { size, fps, sourceBases, assets })` from `@foxworth/superimg/compose` also accepts per-job bases and an asset provider. See `examples/composed/portable-stage/` and `examples/composed/namespaced-assets/`.
 
 `source.image({ src, size, fit? })`, `source.svg({ src, size, fit? })`, and `source.video({ src, size, fps, duration?, trim?, fit? })` turn a direct file into an ordinary reusable media definition. `src` is an absolute `file:` URL or `{ bytes, mimeType }`; source video is visual-only, so declare audio separately. A video needs a positive duration or `trim.to` from which to derive one.
 
@@ -130,7 +192,7 @@ Child audio clips receive occurrence-qualified IDs and root `at` offsets. Their 
 
 ```ts
 import { Player } from "@foxworth/superimg/player";
-import { present } from "@foxworth/superimg/player/program";
+import { present } from "@foxworth/superimg/compose";
 
 const player = new Player({ container: "#stage" });
 const session = present(player, story, { mode: "manual", size: { width: 1920, height: 1080 }, fps: 25 });
@@ -142,7 +204,7 @@ Manual presentation selects top-level sequence parts using one stable Player. A 
 
 For a selected part containing a choice, pass `routes` keyed by its path in the full sequence: `present(player, story, { mode: "manual", size, fps, routes: { "lesson/explanation": "beginner" } })`. A choice that is the whole part uses the part ID as its route key.
 
-For one host API across manual selection and continuous playback, import `present` from `@foxworth/superimg/player/program`. `present(player, program, { mode: "manual" | "timeline", size, fps, routes?, initialId? })` returns a session with `ready`, `parts`, `go`, `next`, `previous`, `choose`, `setData`, `setScene`, `snapshot`, and `dispose`. The host subscribes to interactive child actions with `session.on("action", listener)`; events include the qualified child path. Use `new Player({ container, drive: "scroll" })` with `mode: "timeline"` for a scroll-driven presentation. `defineInteractive()` children retain their guide, semantic scene, and action bridge inside a Program. The host owns routes, scene state, and external effects. If children need file preparation, call `prepareProgram(program, { size, fps, routes, sourceBases, assets })` from `@foxworth/superimg/composition/prepare` for each job and present its returned `program`.
+For one host API across manual selection and continuous playback, import `present` from `@foxworth/superimg/compose`. `present(player, program, { mode: "manual" | "timeline", size, fps, routes?, initialId? })` returns a session with `ready`, `parts`, `go`, `next`, `previous`, `choose`, `setData`, `setScene`, `snapshot`, and `dispose`. The host subscribes to interactive child actions with `session.on("action", listener)`; events include the qualified child path. Use `new Player({ container, drive: "scroll" })` with `mode: "timeline"` for a scroll-driven presentation. `defineInteractive()` children retain their guide, semantic scene, and action bridge inside a Program. The host owns routes, scene state, and external effects. If children need file preparation, call `prepareProgram(program, { size, fps, routes, sourceBases, assets })` from `@foxworth/superimg/compose` for each job and present its returned `program`.
 
 ## Collections
 
@@ -162,7 +224,7 @@ A required string `id` is automatic. Returned objects pass unchanged to `ctx.dat
 
 ## Interactive
 
-`@foxworth/superimg/interactive/define` exports pure authoring, semantic query, guide layout and checks. `@foxworth/superimg/interactive/player` exports framework-neutral controllers. `@foxworth/superimg/react/interactive` exports `InteractivePlayer`. Interactive definitions are singular live experiences, not collections.
+`@foxworth/superimg/interactive` exports pure interactive authoring (`defineInteractive`), semantic query, guide layout, checks, and framework-neutral controllers (`createInteractivePlayer`). `@foxworth/superimg/react` exports `InteractivePlayer`, `Player`, and `MediaFrame`. Interactive definitions are singular live experiences, not collections.
 
 ## Runtime
 
@@ -200,90 +262,13 @@ exposes MIME type, byte length, SHA-256, coordinates, `stream()`, `bytes()`,
 `blob()`, and `text()`. `text()` rejects with `NOT_TEXT` for a non-text MIME
 type. Dispose the bundle separately from the runtime.
 
-## Scripts
+## Stories, scripts and films
 
-A script is one `*.script.md` file: `shot`, `speech`, and `card` fences, with
-optional `storyboard` sketches attached to the block above. The fence line is
-the edit (`id=`, `hold=` and `still=` on `shot`, `at=<start>..<end>` or
-`at=<start>` on `speech`/`card`); the body is the words and header fields
-(`who`, `pace`, `attribution`, `sign`, `source`, plus open `key: value` notes).
-`shot` requires `id=`; `speech` defaults its `id` to `<shotId>-<n>` (or
-`<section-slug>-<n>`) and `pace` to `say` when omitted. The script holds shot
-durations and shot-local offsets, never film clock times.
-`@foxworth/superimg-script` parses, prints, and hashes it (`parseScript`,
-`printScript`, `scriptBlocks`, `filmScript`, `scriptHash`, `editHash`).
-
-A film reads its script by importing the file. The default export is
-`{ version: 2, hash, editHash, blocks }`; storyboards and prose are left out.
-`hash` (`scriptHash`) covers words/speakers/fields and ignores timing;
-`editHash` also covers `hold`/`still`/`at`. Saving an imported `*.script.md`
-reloads `superimg dev` automatically. The film turns those into the film clock
-and publishes it from `resolve()`:
-
-```ts
-import script from "../reel.script.md";
-const timeline = cut(script.blocks);
-export default video({
-  duration: `${timeline.total}s`,
-  resolve: () => ({
-    cues: timeline.cues.map((c) => ({ id: c.id, start: c.start, end: c.end, still: c.still })),
-    cueFindings: timeline.issues.map((i) => ({ id: i.id, message: i.message })),
-  }),
-  render: (ctx) => renderScene(timeline, ctx.timeline.seconds),
-});
-```
-
-A cue id is a script block id (explicit or defaulted). Each cue also becomes a
-marker with that id. Publish no cue for a block the film does not place.
-
-```bash
-superimg script sources reel.script.md --json      # films that import it; runs no film code
-superimg script cues film/reel.media.ts --json     # per block: start, end, still, cost; unplaced; findings
-superimg script stills film/reel.media.ts --out ./stills --max-width 540 --json
-```
-
-The same reads are the `script` interaction Program: `media.script.sources`,
-`media.script.cues`, `media.script.still`, mounted with
-`createNodeScriptInteractionMount({ projectRoot, runtime })`. See `docs/scripts.md`.
-
-## Film
-
-`@foxworth/superimg/film` exports `film`, `cast`, and `closeOn`. Pass
-`film({ ...series, script, shots: [shotModule], score?, data? })` a script
-module and one or more modules whose named functions match shot IDs.
-It returns an ordinary video definition (1080×1920 and 30 fps by default).
-The optional score begins at zero and spans the film.
-
-Each `Shot<Data>` receives `{ id, t, u, duration, data }` and returns vector
-children, an SVG fragment, or `{ art, heads }`. Time and progress are local
-to the shot. `closeOn({ x, y }, { zoom, x?, y? }, art)` clamps the camera
-against stage edges and projects tagged heads through nested camera groups.
-Explicit heads use final stage coordinates and override matching cast tags.
-Vector stage art fits by containment. String stage art fits by centered crop.
-
-`cast(name, rig, { seed? })` accepts a generated pet rig with `w`, `h`, and
-`poses` of filled paths. Place it with `(t, { x, y }, options?)` where `x`
-is the painted rest pose's center and `y` is the feet line. Size, flip, pose
-and walk affect placement. A hand-drawn member takes `{ draw, head }`. Its
-draw function receives the placement. Its local head offset is scaled and
-mirrored before being added to that placement.
-
-The series owns the screen-space `bubble`, `card`, and `title` painters.
-Bubbles receive shot-local times and the projected speaker head in pixels.
-Cards receive card-local time and duration. The title painter runs on the
-first shot's clock. Supply an explicit title string with `drawTitle` when
-customizing both the string and its painter. A script title is used when
-available, with the first block heading as the legacy fallback.
-String art defaults to a fade, while vector art defaults to a cut.
-
-`resolve()` publishes cues and markers for addressed blocks. The bubble
-placement check samples each speech's still. String geometry is measured
-where the SVG fragment can be read as typed artwork. See
-`examples/film/` and `docs/film.md` for the authoring loop.
-
-Film helpers are `clamp`, `span`, `mix`, `mixColor`, `ease`, `inOut`,
-`inCubic`, `outCubic`, `outBack`, `hash`, `r`, `ellipse`, `poly`,
-`line`, and `place`.
+Multi-shot films (`film()`, `cast()`, `closeOn()`), the `*.script.md` script
+format and Familiar rigs live in Fireside's `@fireside/story` library
+(`@fireside/story/film`, `/script`, `/rig`), built on SuperImg's public API.
+SuperImg keeps the shared-scene primitives they use (`visual()`, `Instance`,
+`Scene` on `@foxworth/superimg/scene`) and portable takes (`@foxworth/superimg/review`).
 
 ## Node interactions
 
@@ -292,7 +277,7 @@ CLI delivery review: `superimg export film.media.ts --for 1920x1080.mp4 --review
 plan/packet. One explicit MP4/WebM target and one authored animated selection are
 supported; choose declared variants/editions explicitly. Collections and dynamic
 observation resolution are not supported by this review surface. Source preview
-review remains `inspect --review`. The CLI retains the publication receipt and
+review remains `inspect report --review`. The CLI retains the publication receipt and
 separate review outcome; an unsuccessful review does not undo a completed
 publication. Packet `delivery` and each derivative name the movie hash and
 encoded frames. Technical delivery checks, author-reported observations and
@@ -331,9 +316,8 @@ host responsibilities.
 ## Player
 
 `@foxworth/superimg/player` is the framework-neutral passive playback surface:
-`Player`, `MediaSession`, `MediaClock`, and their playback types. React graph
-boundaries remain under `@foxworth/superimg/react/*`. `@foxworth/superimg/react` and
-`@foxworth/superimg/react/player` accept realized media values. SuperImg's CLI compiles
+`createDomPlayer`, `Player`, `mountMediaScrubber`, `MediaSession`, `MediaClock`, and their playback types. React graph
+boundaries remain under `@foxworth/superimg/react` (`Player`, `MediaFrame`, `InteractivePlayer`, hooks). SuperImg's CLI compiles
 first-party templates in-process. Browser-framework hosts compile `*.media.ts` with
 their own Rolldown/OXC. Trusted Node hosts can compile with `compileNodeMediaSource`
 from `@foxworth/superimg-node/source`.
@@ -389,7 +373,7 @@ ordinary JavaScript is the host's fallback. The development inspector exposes
 
 ## Shared visual scenes
 
-`visual<Data>()`, `Instance()` and `Scene()` are root `superimg` exports. Use them for reusable characters, split scenery, attached props, and process diagrams across video, image, SVG and interactive media. Each definition samples explicit data once per resolution. A frame has named parts, local bounds, and local anchors. Rendering owns no simulation clock or commands.
+`visual<Data>()`, `Instance()` and `Scene()` are root `@foxworth/superimg` exports. Use them for reusable characters, split scenery, attached props, and process diagrams across video, image, SVG and interactive media. Each definition samples explicit data once per resolution. A frame has named parts, local bounds, and local anchors. Rendering owns no simulation clock or commands.
 
 ```ts
 const worker = visual<{ handY: number }>({
@@ -411,13 +395,21 @@ return Scene({ id: "street", width: ctx.width, height: ctx.height },
 
 `id` identifies the visual occurrence; `entityId` identifies a persistent host entity; the definition's `id` identifies shared art. Composition qualifies scene/instance/part paths per occurrence. Part `band`, projected depth, and `order` control paint independently of semantic ancestry. `placement` is an offset in the scene projection basis; art bounds and anchors are local pixel coordinates. Planar instance transforms support translation, rotation and independent scale axes, including mirroring. `at` and `attachTo` are mutually exclusive. Attachments inherit their owner's placement/depth and require the same world/screen space.
 
-The default basis paints x/y directly and uses z only for depth. Supply `projection: { x: [100, 0], y: [0, -90], z: [0, -45], depth: [0, 0, 1] }` for a projected street. Depth sorts far first, bands ascending. A camera explicitly pans, zooms, rotates, or fits `targets: ["worker-appearance", "sale-cup"]` with optional padding. Fit uses declared envelopes. Screen instances use pixel coordinates and bypass projection/camera. Unsupported implicit follow and 3D rotations reject before publication.
+The default basis paints x/y directly and uses z only for depth. Supply `projection: { x: [100, 0], y: [0, -90], z: [0, -45], depth: [0, 0, 1] }` for a projected street. Depth sorts far first, bands ascending. Screen instances use pixel coordinates and bypass projection/camera. Unsupported implicit follow and 3D rotations reject before publication.
 
 Normal tree nodes accept `semantic: { id, kind, role, label, tags, actions, metadata }`. An instance's own `id` supplies semantic identity. Explicit instance hit regions use `semantic.hit` (`rect` or `circle`); hits, anchors, part envelopes and paint use the same matrices. Actions declare host-interceptable intent. Hosts admit commands and publish accepted data independently.
 
 Import `resolveSceneTree`, `collectSceneSnapshots`, `collectSceneDescriptions`, `sceneObservations`, and `scenesAtFrame` from `@foxworth/superimg/scene` for pure inspection. Resolve first, then collect. Spatial packets include instance/definition/entity identity, named anchors, part order, opaque status, viewport, camera matrices and explicit hit geometry. Ordinary semantic descriptions remain available without inventing spatial geometry. Packet geometry describes declared envelopes; it does not measure opaque interiors or prove contrast/occlusion. Composition placement lifts spatial packets into the delivered canvas.
 
 Media IR schema 0 carries frame ranges under `extensions["superimg/scene"]`. Scene evidence participates in intent/scene hashes. `scenesAtFrame(ir, frame)` reads the range for a nonnegative encoded frame. Portable packets contain JSON data; handlers and host authority stay outside them. Spatial packets are detached and deeply frozen.
+
+### Cameras and anchor links
+
+`Scene` accepts a `Camera` with explicit `x`, `y`, `zoom`, and `rotation` or a framing request. `focus: { target, zoom }` centers a point at a fixed zoom. `fit: { target, padding }` or `fit: { targets, padding }` sizes the declared envelopes to the viewport. A target can be an instance id, `{ instance, anchor }`, a qualified path such as `street/worker-appearance/hand`, or world `SceneBounds`. Fit uses an anchor's optional `bounds` and focus uses its point. Anchor `bounds` and `baselineY` start in art coordinates and project with the anchor. The projected baseline is sampled at the anchor's x coordinate.
+
+`maxZoom` caps magnification. `align: { x: 0.5, y: 0.5 }` centers the result by default. Fractional alignment distributes the available viewport space, and `unit: "px"` places the leading edge or focus point at a pixel coordinate. `clampTo` limits pan against a world rectangle's projected envelope. Import `resolveCamera(camera, viewport, lookup?)`, `cameraMatrix(view)`, and `interpolateCamera(from, to, progress, viewport)` from `@foxworth/superimg/scene` for explicit, time-sampled camera motion. Interpolation uses Van Wijk–Nuij pan and zoom with shortest-path rotation. Film's `closeOn(camera, art, obstacles?)` uses the same framing rules with local shot bounds as targets.
+
+Place `Connect`, its alias `AnchorLink`, or `EntityHandoff` alongside instances inside `Scene`. Both endpoints use `{ instance, anchor }`. Arc mode reveals a curved line as `progress` advances from 0 to 1. Flight mode moves a marker along that curve. `EntityHandoff` defaults to flight, records its supplied `entityId`, and can carry native `VectorGroup` artwork around its local origin. The scene resolves both endpoints against the same projected anchors used for inspection.
 
 ### Recurring subjects
 

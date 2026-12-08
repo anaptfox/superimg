@@ -3,8 +3,22 @@
 //! This surface intentionally excludes runtime initialization, provider
 //! execution, font fetching, rasterization, publication, and host authority.
 
-import { renderTemplateFrame } from "@superimg/core/edge";
-import type { AnyTemplateModule, CanvasSize } from "@superimg/types";
+import {
+  renderTemplateFrame,
+  getEdgeStdlib,
+  prepareEdgeStdlib,
+  EDGE_STDLIB_CAPABILITIES,
+  type EdgeStdlibCapability,
+  type PreparedStdlib,
+} from "@superimg/core/edge-html";
+import type { AnyTemplateModule, CanvasSize, ReportFact } from "@superimg/types";
+
+export {
+  prepareEdgeStdlib,
+  EDGE_STDLIB_CAPABILITIES,
+  type EdgeStdlibCapability,
+  type PreparedStdlib,
+};
 
 export interface NativeRenderOptions {
   /** A realized media module (image/video/svg/gif). */
@@ -23,12 +37,24 @@ export interface NativeRenderOptions {
   seconds?: number;
   /** Scene progress 0–1 — alternative to frame. */
   progress?: number;
+  /**
+   * Snap `seconds` / `progress` to the encoded integer frame clock `[0..totalFrames-1]`
+   * (default `true`). Pass `false` to render exact timestamps without snapping
+   * `totalFrames - 1` onto `progress = 1` or clamping virtual frame `totalFrames`.
+   */
+  snapToFrame?: boolean;
   fps?: number;
   durationSeconds?: number;
   /** Include the background/watermark wrapper (default: true). */
   composite?: boolean;
+  /** Optional named edition from `media.editions` to render instead of the root render/size. */
+  edition?: string;
   /** Optional asset resolver. */
   assetResolver?: (filename: string) => string;
+  /** Optional observer for structured facts emitted via `ctx.report(key, value)`. */
+  onReport?: ReportFact;
+  /** Optional prepared edge stdlib override (defaults to the pure edge-safe stdlib pack). */
+  stdlib?: PreparedStdlib;
 }
 
 /**
@@ -50,17 +76,46 @@ export function renderToHtml(options: NativeRenderOptions): string {
     );
   }
 
-  const width = options.width ?? options.size?.width;
-  const height = options.height ?? options.size?.height;
+  let template = options.media;
+  let editionWidth: number | undefined;
+  let editionHeight: number | undefined;
+
+  if (options.edition !== undefined) {
+    const editions = (
+      options.media as {
+        editions?: Record<
+          string,
+          { size?: CanvasSize; render?: AnyTemplateModule["render"] }
+        >;
+      }
+    ).editions;
+    const matched = editions?.[options.edition];
+    if (!matched) {
+      const available = editions ? Object.keys(editions) : [];
+      throw new RangeError(
+        `Unknown edition "${options.edition}".` +
+          (available.length > 0 ? ` Available editions: ${available.join(", ")}.` : " Media defines no editions."),
+      );
+    }
+    editionWidth = matched.size?.width;
+    editionHeight = matched.size?.height;
+    if (typeof matched.render === "function") {
+      template = { ...options.media, render: matched.render } as AnyTemplateModule;
+    }
+  }
+
+  const width = options.width ?? options.size?.width ?? editionWidth;
+  const height = options.height ?? options.size?.height ?? editionHeight;
 
   const { compositeHtml } = renderTemplateFrame({
-    template: options.media,
+    template,
     ...(width !== undefined ? { width } : {}),
     ...(height !== undefined ? { height } : {}),
     ...(options.data !== undefined ? { data: options.data } : {}),
     ...(options.frame !== undefined ? { frame: options.frame } : {}),
     ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
     ...(options.progress !== undefined ? { progress: options.progress } : {}),
+    ...(options.snapToFrame !== undefined ? { snapToFrame: options.snapToFrame } : {}),
     ...(options.fps !== undefined ? { fps: options.fps } : {}),
     ...(options.durationSeconds !== undefined
       ? { durationSeconds: options.durationSeconds }
@@ -69,6 +124,8 @@ export function renderToHtml(options: NativeRenderOptions): string {
     ...(options.assetResolver !== undefined
       ? { assetResolver: options.assetResolver }
       : {}),
+    ...(options.onReport !== undefined ? { onReport: options.onReport } : {}),
+    preparedStdlib: options.stdlib ?? getEdgeStdlib(),
   });
 
   return compositeHtml;
@@ -84,3 +141,6 @@ export function renderStillHtml(
 ): string {
   return renderToHtml({ ...options, media });
 }
+
+export * from "./runtime.describe.js";
+export { renderMediaFrameHtml, type MediaFrameHtmlOptions } from "./media-frame.js";

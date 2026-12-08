@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from "vitest";
-import { createInteractivePlayer } from "@foxworth/superimg/interactive/player";
-import { type SceneActionEvent } from "@foxworth/superimg/interactive/define";
+import { createInteractivePlayer } from "@foxworth/superimg/interactive";
+import { type SceneActionEvent } from "@foxworth/superimg/interactive";
 import live from "./scene-process-live.media";
 import type { ProcessData } from "./model";
 

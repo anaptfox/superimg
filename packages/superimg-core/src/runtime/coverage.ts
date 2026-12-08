@@ -10,7 +10,7 @@ export function withRenderedLayoutCoverage(
   const observations = metadata?.renderedLayout;
   const records: Record<string, unknown>[] = [];
   if (Array.isArray(observations)) for (const item of observations) if (isRecord(item)) records.push(item);
-  if (!records.length && !findings.some(finding => finding.code === "RENDERED_LAYOUT_FAILED")) return source;
+  if (!records.length && !findings.some(finding => finding.code === "RENDERED_LAYOUT_FAILED" || finding.code === "BROWSER_NOT_INSTALLED")) return source;
   const base = source ?? mergeTechnicalCoverage([]);
   let measured = 0, opaque = 0;
   const unsupported = new Set(base.unsupported);
@@ -26,7 +26,7 @@ export function withRenderedLayoutCoverage(
     if (nodes.some(node => typeof node.id !== "string" || !node.id)) unsupported.add("browser-nodes-without-semantic-id");
     if (typeof record.frame === "number") checks.push({ id: "rendered-layout", scope: "frame", frames: [record.frame] });
   }
-  if (findings.some(finding => finding.code === "RENDERED_LAYOUT_FAILED")) unsupported.add("rendered-layout-unavailable");
+  if (findings.some(finding => finding.code === "RENDERED_LAYOUT_FAILED" || finding.code === "BROWSER_NOT_INSTALLED")) unsupported.add("rendered-layout-unavailable");
   return { ...base, checks, geometry: { ...base.geometry, browserMeasuredNodes: measured, browserOpaqueRegions: opaque, opaqueRegions: base.geometry.opaqueRegions + opaque }, unsupported: [...unsupported] };
 }
 

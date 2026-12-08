@@ -15,7 +15,7 @@ spatial index. Reduced draws 9,545 of 18,000 grains without changing the model.
 
 ```sh
 just cli check examples/showcase/returning-shore/returning-shore.media.ts --json
-just cli inspect examples/showcase/returning-shore/returning-shore.media.ts --review --review-clips --json
+just cli inspect report examples/showcase/returning-shore/returning-shore.media.ts --review --review-clips --json
 just cli export examples/showcase/returning-shore/returning-shore.media.ts --for 3840x2160.mp4
 ```
 

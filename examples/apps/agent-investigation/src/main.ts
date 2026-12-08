@@ -1,5 +1,5 @@
 import { Player } from '@foxworth/superimg/player';
-import { arrange, type ArrangeRequest } from '@foxworth/superimg/stdlib/arrange';
+import { arrange, type ArrangeRequest } from '@foxworth/superimg/arrange';
 import { makeMedia, phaseAt, DURATION } from './investigation.media.ts';
 import { makeRequest, SIZE, type View } from './requests.ts';
 import { schedule } from './model.ts';

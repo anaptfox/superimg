@@ -10,49 +10,19 @@ declare module "*?superimg-svg" {
   export default source;
 }
 
-/**
- * A compiled Familiar rig, as `*.rig.toml`, `*.toml?rig` and `rigs/` / `cast/` `*.toml` imports provide it.
- * Spelled out here (same shape as `Rig` from `@foxworth/superimg/film`) so these declarations
- * do not import the package by its own name.
- */
-declare module "*.rig.toml" {
-  const rig: {
-    w: number;
-    h: number;
-    poses: Record<string, readonly { fill: string; d: string }[]> & { rest: readonly { fill: string; d: string }[] };
-    moves?: Record<string, readonly { pose: string; ms: number; alt?: number }[]>;
-  };
-  export default rig;
+/** A code snippet pre-tokenized by the media compiler or SuperImg's Vite plugin. */
+declare module "*?superimg-code" {
+  const snippet: import("./index.code.js").HighlightedCode;
+  export default snippet;
 }
 
-declare module "*.toml?rig" {
-  const rig: {
-    w: number;
-    h: number;
-    poses: Record<string, readonly { fill: string; d: string }[]> & { rest: readonly { fill: string; d: string }[] };
-    moves?: Record<string, readonly { pose: string; ms: number; alt?: number }[]>;
-  };
-  export default rig;
+/** A pre-tokenized TypeScript snippet with optional Twoslash annotations. */
+declare module "*?twoslash" {
+  const snippet: import("./index.code.js").HighlightedCode;
+  export default snippet;
 }
 
-declare module "*.toml" {
-  const rig: {
-    w: number;
-    h: number;
-    poses: Record<string, readonly { fill: string; d: string }[]> & { rest: readonly { fill: string; d: string }[] };
-    moves?: Record<string, readonly { pose: string; ms: number; alt?: number }[]>;
-  };
-  export default rig;
-}
-
-/** Film-facing projection of a SuperImg script. */
-declare module "*.script.md" {
-  type Base = { id: string | null; section: string | null; fields: Record<string, string> };
-  type At = { start: number; end?: number };
-  type Block =
-    | (Base & { kind: "shot"; text: string; hold?: number; still?: number })
-    | (Base & { kind: "speech"; who: string; pace: string; lines: string[]; at?: At })
-    | (Base & { kind: "card"; attribution: string | null; sign: string | null; source: string | null; lines: string[]; at?: At });
-  const script: { version: 2; title: string | null; hash: string; editHash: string; blocks: Block[] };
-  export default script;
+declare module "*?superimg-code&twoslash" {
+  const snippet: import("./index.code.js").HighlightedCode;
+  export default snippet;
 }

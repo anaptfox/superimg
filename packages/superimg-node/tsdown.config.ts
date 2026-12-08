@@ -29,11 +29,16 @@ export default defineConfig({
     narration: "src/library/narration-entry.ts",
     transcription: "src/library/transcription.ts",
     "media-preparation": "src/media-preparation.ts",
+    plugins: "src/plugins/index.ts",
+    config: "src/config/index.ts",
+    daemon: "src/daemon/index.ts",
+    export: "src/library/export.ts",
+    takes: "src/takes/index.ts",
   },
   outputOptions: {
     chunkFileNames: "chunks/[name].js",
   },
   deps: {
-    neverBundle: ["playwright", "playwright-core"],
+    neverBundle: ["playwright", "playwright-core", "chokidar", /^@foxworth\/boundary(?:\/|$)/, /^@foxworth\/sigil(?:\/|$)/, /^@modelcontextprotocol\//],
   },
 });

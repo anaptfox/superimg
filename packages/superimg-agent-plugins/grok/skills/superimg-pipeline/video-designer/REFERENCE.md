@@ -10,7 +10,7 @@ description: >
 # Claude Code subagent host fields (used when symlinked into .claude/agents/)
 model: opus
 color: yellow
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # Video Designer
@@ -59,12 +59,12 @@ Study prior art in `examples/` (indexed in `examples/_templates.json`) — espec
 
 ```bash
 just cli list
-just cli inspect <path> --pretty                    # phases + multi-progress (prefer first)
-just cli inspect <path> --diff 0.35,0.85
+just cli inspect report <path> --pretty                    # phases + multi-progress (prefer first)
+just cli inspect report <path> --diff 0.35,0.85 --json
 just cli dev <path>
 just cli export <path> --for youtube               # platform-ready MP4 bundle
-just cli inspect <path> --at f:45                   # single HTML sample in JSON
-just cli inspect <path> --at f:45 --png             # write a diagnostic PNG
+just cli inspect report <path> --at f:45 --json            # single HTML sample in JSON
+just cli inspect still <path> --at f:45             # write a diagnostic PNG
 ```
 
 Project tasks use Just: `just dev`, `just example <name>`, `just build`, `just test`.

@@ -1,14 +1,17 @@
 import { describe, expect, it } from "vitest";
 import * as root from "../index.js";
+import * as composeEntry from "../index.compose.js";
+import * as arrangeEntry from "../index.arrange.js";
+import * as codeEntry from "../index.code.js";
 
 const AUTHORING_VALUES = [
   "Frame",
   "Stack",
   "Text",
+  "inkFor",
   "Safe",
   "Vector",
   "vector",
-  "Code",
   "Spacer",
   "Fill",
   "Image",
@@ -22,6 +25,10 @@ const TRIMMED_ROOT_VALUES = [
   "lower",
   "walkMediaTree",
   "compose",
+  "Code",
+  "arrange",
+  "sequence",
+  "time",
   "MEDIA_ELEMENT",
   "TemplateCompilationError",
   "ValidationError",
@@ -35,10 +42,17 @@ describe("authoring surface parity", () => {
     });
   }
 
-  it("does not export trimmed runtime and error symbols", () => {
+  it("does not export trimmed runtime, error, or split subpath symbols", () => {
     for (const name of TRIMMED_ROOT_VALUES) {
       expect(name in root).toBe(false);
     }
+  });
+
+  it("exports compose, arrange, and code from their dedicated subpaths", () => {
+    expect(composeEntry.sequence).toBeTypeOf("function");
+    expect(composeEntry.time).toBeTypeOf("function");
+    expect(arrangeEntry.arrange).toBeTypeOf("object");
+    expect(codeEntry.Code).toBeTypeOf("function");
   });
 
   it("does not retain shallow pattern primitives", () => {
@@ -48,7 +62,7 @@ describe("authoring surface parity", () => {
   });
 
   it("exports authoring helpers on the root", () => {
-    for (const name of ["video", "image", "svg", "ogImage", "define", "collection", "listCollectionEntries", "planNarration", "sequence", "time"] as const) {
+    for (const name of ["video", "image", "svg", "ogImage", "define", "collection", "listCollectionEntries", "planNarration", "inkFor"] as const) {
       expect(root[name]).toBeTypeOf("function");
     }
   });

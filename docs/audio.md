@@ -51,38 +51,23 @@ normalize → ensureClipIds → inferRole → resolve atScene
 
 Resolved output is passed to the encoder as `ResolvedAudioTimeline` (48 kHz stereo mix).
 
-## Compose + per-scene audio
+## Retained composition + per-scene audio
 
-Use global `config.audio` for beds and each `compose()` scene's `audio` for chapter narration:
+Use child `config.audio` on each scene and assemble them with `sequence` / `time` from `@foxworth/superimg/compose` (child clips are occurrence-qualified and offset onto the root clock):
 
 ```typescript
-import { compose } from "@foxworth/superimg";
+import { sequence, time } from "@foxworth/superimg/compose";
 
-export default compose(
-  [
-    { id: "hook", template: hook, duration: "8s" },
-    {
-      id: "ch1",
-      template: chapter,
-      duration: "45s",
-      audio: {
-        id: "ch1-vo",
-        src: "assets/ch1-vo.mp3",
-        role: "voice",
-        transcript: ch1Words,
-      },
-    },
-    { id: "outro", template: outro, duration: "6s" },
-  ],
-  {
-    config: {
-      audio: {
-        clips: [{ id: "bed", src: "assets/bed.mp3", role: "music", loop: true }],
-        mix: { ducking: true },
-      },
-    },
-  },
-);
+const story = sequence([
+  { id: "hook", content: hook },
+  { id: "ch1", content: chapter },
+  { id: "outro", content: outro },
+]);
+
+export default time(story, {
+  size: { width: 1920, height: 1080 },
+  fps: 30,
+});
 ```
 
 Scene clips without `at` or `atScene` default to `atScene: scene.id`.

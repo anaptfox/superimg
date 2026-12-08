@@ -155,7 +155,6 @@ try {
     }
   }
   for (const removed of [
-    "./interactive",
     "./define",
     "./node",
     "./browser",
@@ -163,6 +162,14 @@ try {
     "./server",
     "./adapters",
     "./bundler",
+    "./stdlib/math",
+    "./stdlib/easing",
+    "./stdlib/code",
+    "./stdlib/arrange",
+    "./player/dom",
+    "./interactive/define",
+    "./interactive/player",
+    "./react/player",
   ]) {
     if (removed in packedPackage.exports) {
       throw new Error(`Packed package still exposes removed subpath ${removed}`);
@@ -171,16 +178,16 @@ try {
   for (const runtimeFile of [
     "index.js",
     "index.d.ts",
+    "stdlib.js",
+    "stdlib.d.ts",
+    "scene.js",
+    "scene.d.ts",
     "player.js",
     "player.d.ts",
-    "interactive/define.js",
-    "interactive/define.d.ts",
-    "interactive/player.js",
-    "interactive/player.d.ts",
-    "react/interactive.js",
-    "react/interactive.d.ts",
-    "player/dom.js",
-    "player/dom.d.ts",
+    "interactive.js",
+    "interactive.d.ts",
+    "react/index.js",
+    "react/index.d.ts",
     "runtime.node.js",
     "runtime.browser.js",
     "runtime.edge.js",
@@ -291,18 +298,17 @@ export const renderHtml: (options: NativeRenderOptions) => string = renderToHtml
   );
   writeFileSync(
     join(consumerRoot, "consumer-playback-types.ts"),
-    `import { defineInteractive, type SceneSnapshot } from "@foxworth/superimg/interactive/define";
-import { createInteractivePlayer } from "@foxworth/superimg/interactive/player";
-import { createDomPlayer, type DomPlayer } from "@foxworth/superimg/player/dom";
-export { defineInteractive, createInteractivePlayer, createDomPlayer };
+    `import { defineInteractive, createInteractivePlayer, type SceneSnapshot } from "@foxworth/superimg/interactive";
+import { createDomPlayer, Player, type DomPlayer } from "@foxworth/superimg/player";
+export { defineInteractive, createInteractivePlayer, createDomPlayer, Player };
 export type { SceneSnapshot, DomPlayer };
-// @ts-expect-error pure authoring does not carry a runtime
-import { createInteractivePlayer as badAuthoring } from "@foxworth/superimg/interactive/define";
-// @ts-expect-error framework-neutral runtime does not carry React
-import { InteractivePlayer as badRuntime } from "@foxworth/superimg/interactive/player";
-// @ts-expect-error passive DOM entry does not carry the driven Player
-import { Player as badPassive } from "@foxworth/superimg/player/dom";
-void badAuthoring; void badRuntime; void badPassive;
+// @ts-expect-error pure root authoring does not carry interactive player runtime
+import { createInteractivePlayer as badAuthoring } from "@foxworth/superimg";
+// @ts-expect-error framework-neutral interactive runtime does not carry React
+import { InteractivePlayer as badRuntime } from "@foxworth/superimg/interactive";
+// @ts-expect-error framework-neutral player does not carry React InteractivePlayer
+import { InteractivePlayer as badPlayerReact } from "@foxworth/superimg/player";
+void badAuthoring; void badRuntime; void badPlayerReact;
 `,
   );
   const consumerCompilerOptions = {

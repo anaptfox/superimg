@@ -67,6 +67,7 @@ export type MediaInteractionMount<Context> = Readonly<{
 
 export type MediaInteractionExposure = Readonly<Partial<{
   discover: "direct";
+  checkBatch: "direct";
   describe: "direct";
   check: "direct";
   inspect: "direct";
@@ -232,6 +233,16 @@ export function createMediaInteractionMount<Context>(
             ...progressArgument,
           });
           break;
+        case MEDIA_INTERACTION_IDS.checkBatch: {
+          const handler = options.handlers.checkBatch;
+          if (!handler) throw new MediaInteractionError("CONTROL_UNAVAILABLE", interactionId, "This host has not configured batch check interactions");
+          output = await handler({
+            input: input as MediaInteractionInputById[typeof interactionId],
+            context,
+            ...progressArgument,
+          });
+          break;
+        }
         case MEDIA_INTERACTION_IDS.describe:
           output = await options.handlers.describe({
             input: input as MediaInteractionInputById[typeof interactionId],

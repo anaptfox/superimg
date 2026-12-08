@@ -1,4 +1,5 @@
-import { image, arrange } from "@foxworth/superimg";
+import { image } from "@foxworth/superimg";
+import { arrange } from "@foxworth/superimg/arrange";
 export default image({
   size: { width: 1920, height: 1080 },
   render(ctx) {

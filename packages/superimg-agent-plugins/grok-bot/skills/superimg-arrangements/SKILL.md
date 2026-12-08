@@ -7,7 +7,7 @@ description: >
   corresponding states, show overlapping intervals, or ask whether to
   visualize. Do not use for arbitrary SuperImg video authoring, motion craft,
   or destination export.
-version: 0.1.1-media-library.20261022.1
+version: 0.3.0
 ---
 
 # SuperImg arrangements
@@ -167,7 +167,8 @@ Look at what you made before you send it.
 Still available when a spec is computed from code:
 
 ```ts
-import { image, arrange } from "@foxworth/superimg";
+import { image } from "@foxworth/superimg";
+import { arrange } from "@foxworth/superimg/arrange";
 
 export default image({
   size: { width: 1080, height: 1080 },

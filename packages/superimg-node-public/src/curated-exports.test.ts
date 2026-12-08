@@ -5,12 +5,15 @@ import * as source from "./source.js";
 import * as project from "./project.js";
 import * as tools from "./project-tools.js";
 import * as narration from "./narration.js";
+import * as exporter from "./export.js";
+import * as takes from "./takes.js";
 
 it("keeps compatibility functions while presenting direct operations", () => {
   expect(review.captureValueReview).toBeTypeOf("function");
   expect(review.captureSourceReview).toBeTypeOf("function");
   expect(review.captureDeliveryReview).toBeTypeOf("function");
   expect(advanced.writeReviewPacket).toBeTypeOf("function");
+  expect(advanced.captureQaStrip).toBeTypeOf("function");
   expect(review).not.toHaveProperty("writeReviewPacket");
   expect(source.compileNodeMediaSource).toBeTypeOf("function");
   expect(source.loadNodeMediaValue).toBeTypeOf("function");
@@ -21,4 +24,12 @@ it("keeps compatibility functions while presenting direct operations", () => {
   expect(project.discoverMediaSources).toBe(tools.discoverMediaSources);
   expect(narration.createNodeNarrationService).toBeTypeOf("function");
   expect(narration.publishDirectory).toBeTypeOf("function");
+  expect(exporter.exportNodeMedia).toBeTypeOf("function");
+  expect(exporter.exportNodeBatch).toBeTypeOf("function");
+  expect(exporter.acquireChromiumSlot).toBeTypeOf("function");
+  expect(takes.captureTake).toBeTypeOf("function");
+  expect(takes.listTakes).toBeTypeOf("function");
+  expect(takes.readTake).toBeTypeOf("function");
+  expect(takes.recordTakeFeedback).toBeTypeOf("function");
+  expect(takes.centralTakesRoot).toBeTypeOf("function");
 });

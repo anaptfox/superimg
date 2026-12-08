@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { lowerInteractiveDefinition, type SceneSnapshot } from "@foxworth/superimg/interactive/define";
+import { lowerInteractiveDefinition, type SceneSnapshot } from "@foxworth/superimg/interactive";
 import { livingCanvasArtwork } from "./artwork";
 import { livingCanvasProfiles, livingCanvasRenderer } from "./renderer";
 import livingCanvas from "./living-canvas.media";

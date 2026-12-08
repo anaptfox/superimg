@@ -1,4 +1,7 @@
-import { video, Frame, Stack, Text, Fill, Html, layoutTimeline, type RenderContext } from "@foxworth/superimg";
+// Terminal — scriptable CLI demo with ANSI colors, shell syntax highlighting, and auto-resolved timing.
+
+import { video, Frame, Stack, googleFont, type RenderContext } from "@foxworth/superimg";
+import { Terminal, resolveTheme, terminal, type CodeTheme, type TerminalTimeline, type ThemeInput } from "@foxworth/superimg/code";
 
 export interface TerminalCommand {
   prompt: string;
@@ -14,180 +17,123 @@ export interface TerminalVideoData extends Record<string, unknown> {
   fontSize: "small" | "medium" | "large";
 }
 
-const THEMES: Record<string, { bg: string; text: string; prompt: string; headerBg: string; title: string }> = {
-  dark: { bg: "#1e1e1e", text: "#d4d4d4", prompt: "#6a9955", headerBg: "#2d2d2d", title: "#858585" },
-  light: { bg: "#ffffff", text: "#1e1e1e", prompt: "#0066cc", headerBg: "#f3f3f3", title: "#666666" },
-  matrix: { bg: "#0d0d0d", text: "#00ff00", prompt: "#00ff00", headerBg: "#1a1a1a", title: "#00ff00" },
-  ubuntu: { bg: "#300a24", text: "#eeeeee", prompt: "#8ae234", headerBg: "#2c001e", title: "#eeeeee" },
+const MATRIX_THEME: CodeTheme = {
+  ...resolveTheme("tokyo-night"),
+  name: "matrix",
+  background: "#050B06",
+  surface: "#0B160D",
+  border: "#18391E",
+  foreground: "#4ADE80",
+  muted: "#2E7D4A",
+  accent: "#22C55E",
+};
+
+const UBUNTU_THEME: CodeTheme = {
+  ...resolveTheme("tokyo-night"),
+  name: "ubuntu",
+  background: "#300A24",
+  surface: "#3E1130",
+  border: "#5B2148",
+  foreground: "#EEEEEC",
+  muted: "#B691A9",
+  accent: "#E95420",
+};
+
+const THEME_MAP: Record<string, ThemeInput> = {
+  dark: "tokyo-night",
+  light: "github-light",
+  matrix: MATRIX_THEME,
+  ubuntu: UBUNTU_THEME,
 };
 
 const FONT_SIZE_MAP: Record<string, number> = {
-  small: 26,
-  medium: 32,
-  large: 38,
+  small: 22,
+  medium: 28,
+  large: 34,
 };
 
-const HEADER_S = 0.3;
-const PROMPT_S = 0.3;
-const EXIT_S = 0.12;
-const RESPONSE_PAUSE_SECONDS = 0.42;
-const OUTPUT_BURST_SECONDS = 0.22;
-const CHARS_PER_SEC = 1 / 0.03;
+const sessionCache = new WeakMap<object, TerminalTimeline>();
 
-function commandPlan(cmd: TerminalCommand) {
-  const typing = Math.max(0.35, Array.from(cmd.command).length / CHARS_PER_SEC);
-  const outputLines = cmd.output ? cmd.output.split("\n").length : 0;
-  const delay = Number.isFinite(cmd.outputDelay) ? Math.max(0, cmd.outputDelay) : 0;
-  const responseStart = typing + delay + RESPONSE_PAUSE_SECONDS;
-  const burst = Math.max(OUTPUT_BURST_SECONDS, outputLines * 0.18);
-  return { typing, responseStart, burst, seconds: responseStart + (cmd.output ? burst : 0) + 0.8 };
-}
-
-function commandSeconds(cmd: TerminalCommand): number {
-  return commandPlan(cmd).seconds;
-}
-
-function estimateTerminalTimeline(data: TerminalVideoData) {
-  const commandsS = Math.max(
-    2.5,
-    data.commands.reduce((a, c) => a + commandSeconds(c), 0),
-  );
-  return layoutTimeline({
-    header: HEADER_S,
-    commands: commandsS,
-    prompt: PROMPT_S,
-    exit: EXIT_S,
+function buildSession(data: TerminalVideoData): TerminalTimeline {
+  const cached = sessionCache.get(data);
+  if (cached) return cached;
+  const theme = THEME_MAP[data.theme] ?? "tokyo-night";
+  const tape = terminal.tape({
+    theme,
+    title: data.title || "Terminal",
+    prompt: "$ ",
+    wpm: 165,
+    seed: "terminal-demo",
   });
+  tape.wait("0.25s");
+  for (const cmd of data.commands ?? []) {
+    const delay = Number.isFinite(cmd.outputDelay) ? Math.max(0, cmd.outputDelay) : 0.25;
+    tape.run(cmd.command, {
+      prompt: cmd.prompt ?? "$ ",
+      output: cmd.output || undefined,
+      outputDelay: delay,
+      lineDelay: "0.08s",
+    });
+    tape.wait("0.45s");
+  }
+  tape.hold("0.7s");
+  sessionCache.set(data, tape);
+  return tape;
 }
 
 export default video<TerminalVideoData>({
-  duration: "6s", // resolve() owns the data-driven duration
-  inlineCss: ["* { margin: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
+  fonts: [googleFont("JetBrains+Mono:wght@400;700")],
+  editions: {
+    square: { size: { width: 1080, height: 1080 } },
+    portrait: { size: { width: 1080, height: 1920 } },
+  },
   sample: {
     title: "Terminal",
     commands: [
       {
         prompt: "$ ",
         command: "npm install @acme/cli",
-        output: "added 42 packages in 2.3s",
-        outputDelay: 0.5,
+        output: "\x1b[32madded 42 packages\x1b[0m in \x1b[36m2.3s\x1b[0m",
+        outputDelay: 0.4,
       },
       {
         prompt: "$ ",
-        command: "acme init my-project",
-        output: "✓ Created my-project\n✓ Installed dependencies\n✓ Ready to go!",
-        outputDelay: 0.4,
+        command: "acme init my-project --ts",
+        output: "\x1b[32m✓\x1b[0m Created \x1b[1mmy-project\x1b[0m\n\x1b[32m✓\x1b[0m Installed dependencies\n\x1b[32m✓\x1b[0m Ready to go!",
+        outputDelay: 0.35,
       },
     ],
     theme: "dark",
     fontSize: "medium",
   },
   resolve({ data }) {
-    const { totalSeconds, phases } = estimateTerminalTimeline(data);
-    return { duration: `${totalSeconds}s`, phases };
+    return buildSession(data as TerminalVideoData).resolve();
   },
   render(ctx: RenderContext<TerminalVideoData>) {
-    const { std, width, height, timeline, data } = ctx;
-    const { commands, title, theme, fontSize } = data;
+    const { width, height, data, timeline } = ctx;
+    const session = buildSession(data);
+    const theme = THEME_MAP[data.theme] ?? "tokyo-night";
+    const fontSize = FONT_SIZE_MAP[data.fontSize] ?? 28;
+    const padX = Math.round(width * 0.06);
+    const winW = Math.min(1440, width - padX * 2);
+    const winH = Math.round(Math.min(height - 160, 660));
 
-    const themeStyle = (THEMES[theme] ?? THEMES.dark) as (typeof THEMES)["dark"];
-    const termFontSize = FONT_SIZE_MAP[fontSize] ?? 32;
-
-    const { phases } = estimateTerminalTimeline(data);
-
-    const t = ctx.director(phases);
-    const terminalAnim = t.motion({
-      id: "terminal-window",
-      during: "header",
-      y: 20,
-      exit: { y: -20 },
-      exitEasing: "easeInCubic",
-    });
-    const commandsProgress = t.in("commands");
-    const numCommands = commands.length;
-    const cmdSecs = commands.map(commandSeconds);
-    const stack = std.stack(commands, {
-      id: "terminal-commands",
-      itemIds: commands.map((_command, index) => `command-${index}`),
-      during: commandsProgress,
-      weights: cmdSecs,
-      lead: 0,
-      trail: 0,
-    });
-
-    let linesHtml = "";
-    const cursorOpacity = timeline.seconds % 1.0 < 0.5 ? 0.75 : 0;
-
-    for (let i = 0; i < numCommands; i++) {
-      const cmd = commands[i]!;
-      const state = stack.state(i);
-      if (state.state === "hidden") continue;
-      const plan = commandPlan(cmd);
-      const cmdLocalSec = state.slot * plan.seconds;
-      const typingProgress = std.clamp01(cmdLocalSec / plan.typing);
-      const chars = Array.from(cmd.command);
-      const displayCmd = chars.slice(0, Math.floor(typingProgress * chars.length)).join("");
-      const isActiveCursor = typingProgress < 1;
-
-      const currentCursorOp = isActiveCursor ? 0.75 : cursorOpacity;
-      const cursor = `<span class="cursor" style="opacity: ${currentCursorOp}">&nbsp;</span>`;
-
-      linesHtml += `<div class="line"><span class="prompt">${std.text.escapeHtml(cmd.prompt)}</span><span class="command">${std.text.escapeHtml(displayCmd)}${isActiveCursor ? cursor : ""}</span></div>`;
-
-      const responseStartSec = plan.responseStart;
-
-      if (typingProgress >= 1 && cmdLocalSec < responseStartSec && cmd.output) {
-        linesHtml += `<div class="line running"><span class="cursor" style="opacity: ${cursorOpacity}">&nbsp;</span></div>`;
-      }
-
-      if (cmdLocalSec >= responseStartSec && cmd.output) {
-        const outputLines = cmd.output.split("\n");
-        const outputBurstProgress = std.clamp01(
-          (cmdLocalSec - responseStartSec) / plan.burst,
-        );
-        const visibleOutputLines = Math.min(
-          outputLines.length,
-          Math.floor(outputBurstProgress * outputLines.length) + 1,
-        );
-
-        for (let j = 0; j < visibleOutputLines && j < outputLines.length; j++) {
-          linesHtml += `<div class="line output">${std.text.escapeHtml(outputLines[j]!)}</div>`;
-        }
-      }
-    }
-
-    if (t.in("prompt") > 0 && commands.length > 0) {
-      const firstPrompt = commands[0]!.prompt;
-      linesHtml += `<div class="line"><span class="prompt">${std.text.escapeHtml(firstPrompt)}</span><span class="cursor" style="opacity: ${cursorOpacity}">&nbsp;</span></div>`;
-    }
-
-    const windowW = Math.min(1440, width - 120);
-    const bodyH = Math.min(height - 300, Math.max(360, (commands.reduce((count, cmd) => count + 1 + (cmd.output ? cmd.output.split("\n").length : 0), 1)) * termFontSize * 1.4 + 80));
     return Frame(
-      { id: "stage", width, height, fill: "#111116" },
+      { id: "stage", width, height, fill: data.theme === "light" ? "#E2E8F0" : "#0F1117" },
       Stack(
-        { width: "fill", height: "fill", align: "center", justify: "center", pad: 60 },
-        Frame(
-          { id: "terminal-window", width: windowW, height: bodyH + 64, fill: themeStyle.bg, radius: 12, overflow: "hidden", motion: terminalAnim, style: { boxShadow: "0 24px 64px rgba(0,0,0,0.4)" } },
-          Stack(
-            { direction: "row", width: windowW, height: 64, pad: { x: 28 }, gap: 12, align: "center", fill: themeStyle.headerBg },
-            ...["#ff5f56", "#ffbd2e", "#27ca40"].map((color, i) => Fill({ id: `window-control-${i}`, width: 14, height: 14, radius: 7, color })),
-            Text({ id: "terminal-title", variant: "label", size: 22, color: themeStyle.title }, title),
-          ),
-          Frame(
-            { x: 0, y: 64, width: windowW, height: bodyH, pad: 40 },
-            Html({ id: "terminal-lines", width: windowW - 80, height: bodyH - 80, html: `
-              <style>
-                .terminal { font-family: ui-monospace, 'SFMono-Regular', Menlo, monospace; font-variant-ligatures: none; font-size: ${termFontSize}px; line-height: 1.4; }
-                .terminal .line { min-height: 1.4em; white-space: pre-wrap; overflow-wrap: anywhere; }
-                .terminal .prompt { color: ${themeStyle.prompt}; }
-                .terminal .command, .terminal .output { color: ${themeStyle.text}; }
-                .terminal .cursor { display: inline-block; width: 0.62em; height: 1.05em; margin-left: 2px; background: ${themeStyle.text}; vertical-align: -0.12em; }
-              </style>
-              <div class="terminal">${linesHtml}</div>
-            ` }),
-          ),
-        ),
+        { width: "fill", height: "fill", align: "center", justify: "center", pad: { x: padX, y: 60 } },
+        Terminal({
+          id: "terminal-window",
+          source: session,
+          at: timeline.seconds,
+          theme,
+          title: data.title || "Terminal",
+          width: winW,
+          height: winH,
+          fontSize,
+          chrome: "window",
+          measurer: ctx.measureText,
+        }),
       ),
     );
   },

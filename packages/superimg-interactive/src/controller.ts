@@ -1,5 +1,6 @@
 //! Framework-neutral controller for one interactive definition + live host data.
 
+import { delegateSceneActions } from "./delegated-actions.js";
 import { Player, type LoadOptions, type LoadResult } from "@superimg/player";
 import { SuperImgError } from "@superimg/types";
 import type {
@@ -148,6 +149,7 @@ export class InteractivePlayerController<TData = unknown> {
     const initial: InteractiveEvaluationInput<TData> = {
       hostData: { ...(definition.sample ?? {}), ...asRuntimeData(options.data) } as TData,
       scene: {},
+      guideOverrides: options.data,
       ...(sceneStyle !== undefined ? { sceneStyle } : {}),
     };
     const runtimeTemplate = lowerInteractiveControllerDefinition(definition, {
@@ -218,6 +220,7 @@ export class InteractivePlayerController<TData = unknown> {
         ? { ...asRuntimeData(previous.hostData), ...asRuntimeData(update.data) } as TData
         : previous.hostData,
       scene: this.attemptedScene,
+      guideOverrides: update.data !== undefined ? { ...previous.guideOverrides, ...asRuntimeData(update.data) } : previous.guideOverrides ?? {},
       ...(update.size ? { size: { ...update.size } } : previous.size ? { size: previous.size } : {}),
       sceneStyle: Object.prototype.hasOwnProperty.call(update, "sceneStyle") ? update.sceneStyle : previous.sceneStyle,
     };
@@ -306,31 +309,30 @@ export class InteractivePlayerController<TData = unknown> {
     this.actionDocument = documentRoot;
     this.actionIframe = iframe;
     this.actionGeneration = generation;
-    const handler = (event: Event) => {
+    const acceptedScene = (continuingScrub: boolean) => {
       const shown = this.player.getPresentation();
-      if (this.disposed || shown.disposed || !shown.isReady || shown.isPending !== false ||
-        shown.generation !== generation || shown.generation !== this.committedGeneration ||
-        iframe.contentDocument !== documentRoot || !shown.accepted) return;
-      const accepted = shown.accepted;
-      const scene = accepted.semantic?.root as SceneSnapshot | undefined;
-      if (!scene) return;
-      const target = event.target as Element | null;
-      const node = target?.closest?.("[data-si-node][data-si-actions]");
-      if (!node) return;
-      if (node.closest("[data-si-scene-id]")?.getAttribute("data-si-scene-id") !== scene.sceneId) return;
-      const nodeId = node.getAttribute("data-si-node");
-      const actions = (node.getAttribute("data-si-actions") ?? "").trim().split(/\s+/).filter(Boolean);
-      const explicit = target?.closest?.("[data-si-action]")?.getAttribute("data-si-action") ?? null;
-      const action = explicit && actions.includes(explicit) ? explicit : actions.length === 1 ? actions[0] : null;
-      const declared = scene.nodes.find((value) => value.id === nodeId);
-      if (!nodeId || !action || !declared?.actions.includes(action) || !visibleNode(scene, declared.id)) return;
-      this.emit("action", Object.freeze({
-        action, nodeId, frame: accepted.frame,
-        presentation: Object.freeze({ generation, revision: accepted.revision, frame: accepted.frame, sceneId: scene.sceneId }),
-      }));
+      if (this.disposed || shown.disposed || !shown.isReady ||
+          (!continuingScrub && shown.isPending !== false) ||
+          shown.generation !== generation || shown.generation !== this.committedGeneration ||
+          iframe.contentDocument !== documentRoot || !shown.accepted) return null;
+      const scene = shown.accepted.semantic?.root as SceneSnapshot | undefined;
+      return scene ? { scene, accepted: shown.accepted } : null;
     };
-    documentRoot.addEventListener("click", handler, true);
-    this.actionDisposer = () => documentRoot.removeEventListener("click", handler, true);
+    this.actionDisposer = delegateSceneActions(documentRoot, (continuingScrub) => {
+      const shown = acceptedScene(continuingScrub);
+      return shown ? { sceneId: shown.scene.sceneId, frame: shown.accepted.frame } : null;
+    }, (action) => {
+      const shown = acceptedScene(action.trigger === "scrub");
+      if (!shown || shown.accepted.frame !== action.frame) return;
+      const declared = shown.scene.nodes.find((node) => node.id === action.nodeId);
+      if (!declared?.actions.includes(action.action) || !visibleNode(shown.scene, declared.id)) return;
+      this.emit("action", Object.freeze({
+        ...action,
+        presentation: Object.freeze({
+          generation, revision: shown.accepted.revision, frame: action.frame, sceneId: shown.scene.sceneId,
+        }),
+      }));
+    });
   }
 
   private acceptedScene(): SceneSnapshot {

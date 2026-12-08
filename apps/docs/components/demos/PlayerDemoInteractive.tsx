@@ -1,6 +1,6 @@
 "use client";
 
-import { Player } from "@foxworth/superimg/react/player";
+import { Player } from "@foxworth/superimg/react";
 import { introTemplate } from "@/content/templates/intro-demo";
 import { getExampleById } from "@/lib/video/examples";
 import { usePlaygroundExample } from "@/lib/playground/example";

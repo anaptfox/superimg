@@ -3,6 +3,9 @@
  * Exported only from `@foxworth/superimg/interactive/define`.
  */
 
+import { resolveCamera } from "@superimg/stdlib/tree";
+import type { Camera } from "@superimg/types";
+
 /** Subset of SceneTransform used for deep-merge (mirrors types package). */
 export interface SceneTransformPatch {
   x?: number;
@@ -45,7 +48,7 @@ export interface CenteredCameraOpts {
   clearFollow?: boolean;
 }
 
-export interface CenteredCameraResult {
+export interface CenteredCameraResult extends Omit<Camera, "fit" | "follow"> {
   x: number;
   y: number;
   zoom: number;
@@ -75,9 +78,10 @@ export function centeredCamera(
   }
   const rotation = opts.rotation ?? 0;
   const clearFollow = opts.clearFollow !== false;
-  // Avoid signed zero when zoom === 1 (Object.is(-0, 0) is false).
-  const x = -(width * (zoom - 1)) / 2 || 0;
-  const y = -(height * (zoom - 1)) / 2 || 0;
+  const { x, y } = resolveCamera(
+    { focus: { target: { x: width / 2, y: height / 2, width: 0, height: 0 }, zoom } },
+    { width, height },
+  );
   return {
     x,
     y,

@@ -1,6 +1,6 @@
 {
   "name": "@foxworth/superimg-cli",
-  "version": "0.1.1-media-library.20261022.1",
+  "version": "0.3.0",
   "description": "CLI and interactions host for SuperImg",
   "type": "module",
   "engines": {
@@ -25,7 +25,7 @@
     "assemble:dev-ui": "node scripts/assemble-dev-ui.mjs",
     "dev": "tsdown --watch",
     "test": "vitest --run --passWithNoTests",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "node ../../scripts/typecheck-native.mjs -p tsconfig.json --noEmit",
     "smoke:oci": "node scripts/oci-docker-smoke.mjs",
     "check-externals": "node ../../tooling/build-config/dist/check-externals.mjs --profile cli",
     "verify": "pnpm run check-externals && node ../../scripts/verify-library-consumers.mjs",
@@ -43,6 +43,8 @@
   "dependencies": {
     "@clack/prompts": "^1.9.0",
     "@foxworth/boundary": "^0.2.0",
+    "@foxworth/harness": "^0.1.0",
+    "@foxworth/sigil": "^0.1.0",
     "@foxworth/superimg-interactions": "workspace:*",
     "@foxworth/superimg-node": "workspace:*",
     "@hono/node-server": "catalog:",
@@ -56,16 +58,14 @@
     "commander": "^15.1.0",
     "execa": "^10.2.1",
     "hono": "catalog:",
-    "ink": "^8.0.0",
     "mediabunny": "catalog:",
     "oxc-parser": "catalog:",
     "picocolors": "^1.1.1",
     "playwright": "catalog:",
-    "react": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
-    "three": "0.184.0",
-    "ws": "^8.22.2"
+    "three": "0.187.0",
+    "ws": "^8.23.0"
   },
   "optionalDependencies": {
     "@babel/code-frame": "^8.0.6"
@@ -74,7 +74,6 @@
     "@foxworth/superimg": "workspace:*"
   },
   "devDependencies": {
-    "@foxworth/superimg-script": "workspace:*",
     "@superimg/adapters": "workspace:*",
     "@superimg/blitz": "workspace:*",
     "@superimg/build-config": "workspace:*",
@@ -86,7 +85,6 @@
     "@superimg/playwright": "workspace:*",
     "@superimg/skill": "workspace:*",
     "@superimg/types": "workspace:*",
-    "@types/react": "catalog:",
     "@types/ws": "^8.18.2"
   }
 }

@@ -6,6 +6,20 @@
 // =============================================================================
 
 export {
+  PassivePlayer as Player,
+  type PassivePlayerProps as PlayerProps,
+  type PlayerRef,
+} from "./components/PassivePlayer.js";
+export { MediaFrame, type MediaFrameProps } from "./components/MediaFrame.js";
+export * from "@superimg/interactive/react";
+export { useExport, type UseExportReturn } from "./hooks/useExport.js";
+export {
+  usePlayerSession,
+  type UsePlayerSessionOptions,
+  type UsePlayerSessionReturn,
+} from "./hooks/usePlayerSession.js";
+
+export {
   usePlayerShortcuts,
   useTimeline,
   useCheckpoints,

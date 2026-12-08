@@ -18,7 +18,7 @@ export default defineConfig({
       "react/jsx-runtime",
       "@docusaurus/BrowserOnly",
       "@foxworth/superimg",
-      "@foxworth/superimg/react/player",
+      "@foxworth/superimg/react",
       "@superimg/adapters",
       "@superimg/types",
     ],

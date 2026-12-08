@@ -7,6 +7,7 @@ export default defineConfig({
     include: ['src/**/*.test.ts'],
     pool: 'forks',
     maxWorkers: 1,
+    isolate: false,
     // Resolve ESM modules properly
     resolve: {
       conditions: ['import', 'module', 'browser', 'default'],

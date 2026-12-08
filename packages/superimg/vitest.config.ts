@@ -5,8 +5,12 @@ export default defineConfig({
   resolve: {
     alias: [
       {
-        find: /^@foxworth\/superimg\/react\/interactive$/,
-        replacement: fileURLToPath(new URL("../superimg-interactive/src/InteractivePlayer.tsx", import.meta.url)),
+        find: /^@foxworth\/superimg\/react$/,
+        replacement: fileURLToPath(new URL("./src/react/index.ts", import.meta.url)),
+      },
+      {
+        find: /^@foxworth\/superimg\/interactive$/,
+        replacement: fileURLToPath(new URL("./src/index.interactive.ts", import.meta.url)),
       },
       {
         find: /^@foxworth\/superimg\/charts$/,
@@ -15,7 +19,7 @@ export default defineConfig({
       // Skill examples import from "@foxworth/superimg". Map to the authoring entry
       // (define helpers + layout tree), not the browser-shared graph.
       {
-        find: "@foxworth/superimg",
+        find: /^@foxworth\/superimg$/,
         replacement: fileURLToPath(new URL("./src/index.ts", import.meta.url)),
       },
       // Exact so `@superimg/browser-export/runtime` resolves through package

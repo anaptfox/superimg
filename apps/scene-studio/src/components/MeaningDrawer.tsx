@@ -1,4 +1,4 @@
-import type { SceneNodeSnapshot } from "@foxworth/superimg/interactive/define";
+import type { SceneNodeSnapshot } from "@foxworth/superimg/interactive";
 import type { ArtworkRoleFilter } from "../kit/artwork";
 import { SemanticTree } from "./SemanticTree";
 import { useMemo } from "react";

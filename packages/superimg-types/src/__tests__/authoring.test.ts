@@ -146,7 +146,15 @@ if (false) {
     },
     render: () => boxed(""),
   });
+
+  // @ts-expect-error video requires either duration or resolve
+  video({ render: () => boxed("") });
 }
+
+const resolvedVideo = video({
+  resolve: () => ({ duration: "4s" }),
+  render: (ctx) => boxed(`<span>${ctx.timeline.seconds}</span>`),
+});
 
 const custom = image({
   size: { width: 333, height: 777 },
@@ -182,6 +190,7 @@ describe("clean-break media authoring", () => {
     expect(og.config).toMatchObject({ width: 1200, height: 630 });
     expect(custom.config).toMatchObject({ width: 333, height: 777 });
     expect(custom.config?.assets).toEqual({ logo: remoteLogo, tone: embeddedTone });
+    expect(resolvedVideo).toMatchObject({ kind: "media", media: "video", animated: true, fallbackFormat: "mp4" });
   });
 
   it("preserves providers, static entries, and custom identity", () => {

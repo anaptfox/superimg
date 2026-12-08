@@ -12,6 +12,22 @@ import type {
 import { debandRaw } from "./still-deband.js";
 import { EncoderFileOutput } from "./encoder-file-output.js";
 import { validateFrameSize } from "./encoder-frame.js";
+import { encodeIndexedPngIfSmallPalette } from "./indexed-png.js";
+import { writeFileAtomic } from "./atomic-fs.js";
+
+export {
+  encodeIndexedPngIfSmallPalette,
+  encodeCompactPng,
+  optimizePngBuffer,
+  isIndexedPng,
+  type IndexedPngOptions,
+} from "./indexed-png.js";
+export {
+  writeFileAtomic,
+  writeFileAtomicSync,
+  copyFileAtomic,
+  siblingTempPath,
+} from "./atomic-fs.js";
 
 export type StillFormat = "png" | "webp" | "jpeg";
 
@@ -63,13 +79,14 @@ export class SharpStillEncoder implements VideoEncoder<Buffer> {
 
   async finalize(): Promise<Buffer> {
     if (this.fileOutput.path) throw new Error("File output requires finalizeToFile()");
-    return (await this.buildPipeline()).toBuffer();
+    return this.encodeBuffer();
   }
 
   async finalizeToFile(): Promise<EncodedFileResult> {
     if (!this.fileOutput.path) throw new Error("Encoder was not initialized with file output");
     try {
-      await (await this.buildPipeline()).toFile(this.fileOutput.path);
+      const bytes = await this.encodeBuffer();
+      await writeFileAtomic(this.fileOutput.path, bytes);
       return await this.fileOutput.result();
     } catch (error) {
       await this.fileOutput.dispose();
@@ -77,7 +94,7 @@ export class SharpStillEncoder implements VideoEncoder<Buffer> {
     }
   }
 
-  private async buildPipeline(): Promise<Sharp> {
+  private async encodeBuffer(): Promise<Buffer> {
     if (!this.frame) {
       throw new Error("SharpStillEncoder: no frame was captured");
     }
@@ -111,10 +128,55 @@ export class SharpStillEncoder implements VideoEncoder<Buffer> {
     if (this.format === "png" && bitDepth === 16) {
       return pipeline
         .toColourspace("rgb16")
-        .png({ compressionLevel, adaptiveFiltering: true });
+        .png({ compressionLevel, adaptiveFiltering: true })
+        .toBuffer();
     }
 
-    // Optional deband on 8-bit raw before final encode
+    // 8-bit PNG path: attempt exact lossless 8-bit indexed PLTE (+ tRNS) fast path
+    // whenever <= 256 unique RGBA colors are present and caller did not explicitly opt in to debanding.
+    if (this.format === "png") {
+      const explicitDeband =
+        this.still.deband !== undefined && this.still.deband !== "none";
+      const { data, info } = await pipeline
+        .ensureAlpha()
+        .raw()
+        .toBuffer({ resolveWithObject: true });
+
+      if (!explicitDeband) {
+        const indexed = encodeIndexedPngIfSmallPalette(
+          data,
+          info.width,
+          info.height,
+          { compressionLevel },
+        );
+        if (indexed !== null) {
+          return indexed;
+        }
+      }
+
+      const finalRaw =
+        mode !== "none" && strength > 0
+          ? debandRaw(data, info.width, info.height, 4, { mode, strength })
+          : data;
+      let truecolor: Sharp = sharp(finalRaw, {
+        raw: {
+          width: info.width,
+          height: info.height,
+          channels: 4,
+        },
+      });
+      if (!meta.hasAlpha) {
+        truecolor = truecolor.removeAlpha();
+      }
+      return truecolor
+        .png({
+          compressionLevel,
+          adaptiveFiltering: true,
+        })
+        .toBuffer();
+    }
+
+    // Optional deband on 8-bit raw before final encode (WebP / JPEG)
     if (mode !== "none" && strength > 0) {
       const { data, info } = await pipeline
         .ensureAlpha()
@@ -144,20 +206,16 @@ export class SharpStillEncoder implements VideoEncoder<Buffer> {
             lossless
               ? { lossless: true, effort: 6 }
               : { quality, effort: 6, smartSubsample: true },
-          );
+          )
+          .toBuffer();
       case "jpeg":
         return pipeline
           .jpeg({
             quality,
             chromaSubsampling: chroma,
             mozjpeg: true,
-          });
-      default:
-        return pipeline
-          .png({
-            compressionLevel,
-            adaptiveFiltering: true,
-          });
+          })
+          .toBuffer();
     }
   }
 

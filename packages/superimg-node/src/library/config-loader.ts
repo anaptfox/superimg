@@ -10,12 +10,44 @@ import { createSuperimgPlugin } from "@superimg/core/bundler-plugin";
 import type { ProjectConfig } from "@superimg/types";
 import { mergeBaseConfig } from "./merge-base-config.js";
 
+const LAYOUT_FILENAMES = ["_layout.ts", "_layout.mjs", "_layout.js"] as const;
+const CASCADING_CONFIG_FILENAMES = ["_collection.ts", "_config.ts"] as const;
+
+/**
+ * Walk up from `videoPath`'s directory to `projectRoot`, returning all ancestor
+ * `_layout.{ts,mjs,js}` paths ordered outermost -> innermost (root first, nearest last).
+ */
+export function discoverAncestorLayouts(
+  videoPath: string,
+  projectRoot: string,
+): string[] {
+  const layouts: string[] = [];
+  let dir = dirname(videoPath);
+  const root = join(projectRoot);
+
+  while (dir && (dir.length >= root.length || dir === root)) {
+    for (const filename of LAYOUT_FILENAMES) {
+      const candidate = join(dir, filename);
+      if (existsSync(candidate)) {
+        layouts.push(candidate);
+        break;
+      }
+    }
+    if (dir === root) break;
+    const parent = dirname(dir);
+    if (parent === dir) break;
+    dir = parent;
+  }
+
+  return layouts.reverse();
+}
+
 /**
  * Walks up from the video file's directory to the project root,
- * collecting and merging _config.ts files.
+ * collecting and merging `_collection.ts` and `_config.ts` files.
  *
  * Merge strategy:
- * - Scalar fields (width, height, fps, duration): nearest wins
+ * - Scalar fields (width, height, fps, duration, destinations, safeArea, audioTargets): nearest wins
  * - Arrays (fonts, inlineCss, stylesheets): concatenate root first, then more specific
  * - outputs: nearest wins (object merge could be complex, keep simple)
  */
@@ -28,10 +60,15 @@ export async function loadCascadingConfig(
   const root = join(projectRoot);
 
   while (dir && (dir.length >= root.length || dir === root)) {
-    const configPath = join(dir, "_config.ts");
-    if (existsSync(configPath)) {
-      configs.push(configPath);
+    // Collect `_config.ts` then `_collection.ts` so after reverse(), `_collection.ts`
+    // acts as base and `_config.ts` in the same folder overrides it.
+    for (let i = CASCADING_CONFIG_FILENAMES.length - 1; i >= 0; i--) {
+      const configPath = join(dir, CASCADING_CONFIG_FILENAMES[i]!);
+      if (existsSync(configPath)) {
+        configs.push(configPath);
+      }
     }
+    if (dir === root) break;
     const parent = dirname(dir);
     if (parent === dir) break;
     dir = parent;

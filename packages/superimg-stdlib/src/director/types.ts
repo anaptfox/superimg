@@ -77,6 +77,27 @@ export type ShorthandEasingName =
 /** Semantic easing aliases mapped to craft defaults. */
 export type SemanticEasing = "enter" | "exit" | "move" | "loop";
 
+export type MotionRole = "lead" | "support" | "decoration" | "static";
+
+export type EnterVerb =
+  | "fade"
+  | "rise"
+  | "slide"
+  | "scale"
+  | "pop"
+  | "materialize"
+  | "reveal";
+
+export type ExitPath = "return" | "continue" | "fade";
+
+export type CubicBezierTuple = readonly [number, number, number, number];
+
+export interface AppleSpringConfig {
+  duration: number;
+  bounce?: number;
+  mass?: number;
+}
+
 /**
  * Easing for motion and tween calls. Accepts:
  * - Named easing: `"easeOutCubic"`, `"easeInBack"`, etc.
@@ -84,7 +105,8 @@ export type SemanticEasing = "enter" | "exit" | "move" | "loop";
  * - Semantic: `"enter"` | `"exit"` | `"move"` | `"loop"`
  * - Spring name: `"gentle"` | `"playful"` | …
  * - Custom function: `(t: number) => number`
- * - Spring config: `{ stiffness: 180, damping: 18 }`
+ * - Spring config: `{ stiffness: 180, damping: 18 }` or `{ duration: 0.5, bounce: 0.2 }`
+ * - Cubic-bezier tuple: `[x1, y1, x2, y2]`
  */
 export type MotionEasing =
   | EasingName
@@ -92,7 +114,9 @@ export type MotionEasing =
   | SemanticEasing
   | SpringName
   | EasingFn
-  | SpringConfig;
+  | SpringConfig
+  | AppleSpringConfig
+  | CubicBezierTuple;
 
 /** Optional second arg to createDirector / ctx.director. */
 export interface DirectorOpts {
@@ -102,6 +126,8 @@ export interface DirectorOpts {
   acts?: FlatPhaseConfig;
   /** Optional cues map when configured via opts. */
   cues?: FlatPhaseConfig;
+  /** Drop spatial travel and stagger delays while preserving opacity fade. */
+  reducedMotion?: boolean;
 }
 
 export interface MotionOpts<P extends string = string> {
@@ -112,7 +138,19 @@ export interface MotionOpts<P extends string = string> {
   x?: number;
   y?: number;
   scale?: number;
+  scaleX?: number;
+  scaleY?: number;
   rotate?: number;
+  rotateX?: number;
+  rotateY?: number;
+  skewX?: number;
+  skewY?: number;
+  perspective?: number;
+  origin?: string;
+  clip?: {
+    from: "top" | "bottom" | "left" | "right" | "center" | "circle";
+    inset?: number;
+  };
   blur?: number;
   fromOpacity?: number;
 
@@ -123,7 +161,7 @@ export interface MotionOpts<P extends string = string> {
    * enter at ~375ms (or the full phase if shorter).
    */
   for?: string;
-  window?: [start: number, end: number]; // absolute scene [0,1] fractions
+  window?: readonly [start: number, end: number]; // absolute scene [0,1] fractions
 
   easing?: MotionEasing;
   /** Alias for `easing`. */
@@ -132,7 +170,8 @@ export interface MotionOpts<P extends string = string> {
   /** Alias for `exitEasing`. */
   exitEase?: MotionEasing;
 
-  exit?: boolean | Partial<MotionOpts<P>>;
+  exitPath?: ExitPath;
+  exit?: boolean | ExitPath | Partial<MotionOpts<P>>;
 }
 
 export interface MotionResult {
@@ -140,13 +179,30 @@ export interface MotionResult {
   x: number;
   y: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
   rotate: number;
+  rotateX?: number;
+  rotateY?: number;
+  skewX?: number;
+  skewY?: number;
+  perspective?: number;
   blur: number;
   opacity: number;
+  origin?: string;
+  clipPath?: string;
   enter: number;
   exit: number;
   visible: boolean;
   phase: "before" | "entering" | "steady" | "exiting" | "after";
+  timing: Readonly<{
+    enterStart: number;
+    enterEnd: number;
+    exitStart?: number;
+    exitEnd?: number;
+    enterStartSeconds: number;
+    enterEndSeconds: number;
+  }>;
 
   // Derived CSS — built from the structured values above
   transform: string;
@@ -154,9 +210,26 @@ export interface MotionResult {
   style: string;
 }
 
-/** Partial motion values for use with mergeMotion(). */
+/** Partial motion values for use with mergeMotion() / composeMotion(). */
 export type MotionValue = Partial<
-  Pick<MotionResult, "x" | "y" | "scale" | "rotate" | "blur" | "opacity">
+  Pick<
+    MotionResult,
+    | "x"
+    | "y"
+    | "scale"
+    | "scaleX"
+    | "scaleY"
+    | "rotate"
+    | "rotateX"
+    | "rotateY"
+    | "skewX"
+    | "skewY"
+    | "perspective"
+    | "blur"
+    | "opacity"
+    | "origin"
+    | "clipPath"
+  >
 >;
 
 export interface TweenOpts<P extends string = string> {
@@ -257,6 +330,31 @@ export interface Director<P extends string = string> {
   inSpan(from: string | PhaseSpanTarget<P>, to?: string): boolean;
 
   motion(opts?: MotionOpts<P>): MotionResult;
+  cast(
+    role: MotionRole,
+    opts?: MotionOpts<P> & {
+      enter?: EnterVerb;
+      follow?: MotionResult;
+      with?: MotionResult;
+      overlap?: string;
+    },
+  ): MotionResult;
+  enter(
+    verb: EnterVerb,
+    opts?: MotionOpts<P> & {
+      from?: "top" | "bottom" | "left" | "right";
+      distance?: number;
+    },
+  ): MotionResult;
+  after(
+    handle: MotionResult,
+    opts?: MotionOpts<P> & { overlap?: string; gap?: string },
+  ): MotionResult;
+  with(handle: MotionResult, opts?: MotionOpts<P>): MotionResult;
+  landWith(
+    handle: MotionResult,
+    opts?: MotionOpts<P> & { window?: readonly [number, number] },
+  ): MotionResult;
   tween(from: number, to: number, opts?: TweenOpts<P>): number;
   tween(opts: ValueTweenOpts<P>): number;
   value(opts: ValueTweenOpts<P>): number;
@@ -332,6 +430,7 @@ export interface DirectorInstrument {
 export interface DirectorContext {
   timeline: Timeline;
   fps?: number;
+  reducedMotion?: boolean;
   /** Internal IR sink — set by createRenderContext during resolveMediaIR. */
   instrument?: DirectorInstrument;
 }
@@ -352,7 +451,10 @@ export interface DirectorClip {
   readonly seconds: number;
   readonly durationSeconds: number;
   readonly totalFrames: number;
-  director<P extends PhaseConfig | undefined = undefined>(phases?: P): DirectorOf<P>;
+  director<P extends PhaseConfig | undefined = undefined>(
+    phases?: P,
+    opts?: DirectorOpts,
+  ): DirectorOf<P>;
   clip(opts: ClipOpts): DirectorClip;
 }
 

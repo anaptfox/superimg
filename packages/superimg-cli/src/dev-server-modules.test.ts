@@ -1,7 +1,6 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createServer } from "node:net";
 import { chromium } from "playwright";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
@@ -17,12 +16,7 @@ it("serves library preview companion modules to a browser", async () => {
   await writeFile(join(fixture.root, "package.json"), '{"type":"module"}');
   await writeFile(join(fixture.root, "helper.ts"), 'export const value = "library companion";');
   await writeFile(join(fixture.root, "reel.media.ts"), 'import { image, Text } from "@foxworth/superimg"; export async function load() { return (await import("./helper")).value; } export default image({ render: () => Text("ok") });');
-  const listener = createServer();
-  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
-  const address = listener.address();
-  if (!address || typeof address === "string") throw new Error("Missing test port");
-  await new Promise<void>(resolve => listener.close(() => resolve()));
-  server = await startDevServer(undefined, { port: address.port, projectRoot: fixture.root });
+  server = await startDevServer(undefined, { port: 0, projectRoot: fixture.root });
   const origin = new URL(server.url).origin;
   const response = await fetch(`${origin}/api/videos/reel/template-bundle`);
   expect(response.status).toBe(200);
@@ -42,12 +36,7 @@ it("serves prepared native surface files and their dynamic companion in preview"
   await writeFile(join(fixture.root, "color.ts"), 'export const color = "red";');
   await writeFile(join(fixture.root, "world.ts"), 'export default { async create() { const { color } = await import("./color"); return color; } };');
   await writeFile(join(fixture.root, "reel.media.ts"), 'import { image, NativeSurface } from "@foxworth/superimg"; import world from "./world.ts?superimg-surface"; export default image({ render: () => NativeSurface({ id: "world", module: world, width: 10, height: 10, seconds: 0, data: {} }) });');
-  const listener = createServer();
-  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
-  const address = listener.address();
-  if (!address || typeof address === "string") throw new Error("Missing test port");
-  await new Promise<void>(resolve => listener.close(() => resolve()));
-  server = await startDevServer(undefined, { port: address.port, projectRoot: fixture.root });
+  server = await startDevServer(undefined, { port: 0, projectRoot: fixture.root });
   const origin = new URL(server.url).origin;
   const response = await fetch(`${origin}/api/videos/reel/template-bundle`);
   expect(response.status).toBe(200);
@@ -83,12 +72,7 @@ it("renders and recovers a source-authored native surface in the development Pla
   await writeFile(world, source);
   const entry = join(fixture.root, "reel.media.ts");
   await writeFile(entry, `import { image, NativeSurface } from '@foxworth/superimg'; import world from './world.ts?superimg-surface'; export default image({ size: { width: 64, height: 64 }, nativeModuleSets: [world], render: () => NativeSurface({ id: 'world', module: world, width: 64, height: 64, seconds: 0, data: {} }) });`);
-  const listener = createServer();
-  await new Promise<void>(resolve => listener.listen(0, "127.0.0.1", resolve));
-  const address = listener.address();
-  if (!address || typeof address === "string") throw new Error("Missing test port");
-  await new Promise<void>(resolve => listener.close(() => resolve()));
-  server = await startDevServer(entry, { port: address.port, projectRoot: fixture.root });
+  server = await startDevServer(entry, { port: 0, projectRoot: fixture.root });
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage();

@@ -53,9 +53,9 @@
     "mediabunny": "catalog:",
     "node-av": "6.2.0",
     "playwright": "catalog:",
-    "playwright-core": "^1.65.0",
+    "playwright-core": "^1.65.1",
     "rolldown": "catalog:",
     "sharp": "catalog:",
-    "three": "0.184.0"
+    "three": "0.187.0"
   }
 }

@@ -6,6 +6,63 @@ export type OutputFormat = MediaOutputFormat | undefined;
 import { PRORES_MASTER_ENCODING, PRORES_MASTER_ALPHA_ENCODING } from "@superimg/types";
 export { PRORES_MASTER_ENCODING, PRORES_MASTER_ALPHA_ENCODING } from "@superimg/types";
 
+export const CODEC_OPTION_KEY_MAP: Readonly<Record<string, keyof RenderOptions>> = {
+  "video-codec": "videoCodec",
+  "video-bitrate": "videoBitrate",
+  "video-quantizer": "videoQuantizer",
+  "audio-codec": "audioCodec",
+  "audio-bitrate": "audioBitrate",
+  "keyframe-interval": "keyframeInterval",
+  "bitrate-mode": "bitrateMode",
+  "latency-mode": "latencyMode",
+  "hardware-accel": "hardwareAccel",
+  "audio-bitrate-mode": "audioBitrateMode",
+  "fast-start": "fastStart",
+  "cluster-duration": "clusterDuration",
+  "max-colors": "maxColors",
+  "gif-loop": "gifLoop",
+  "gif-dither": "gifDither",
+  capture: "capture",
+  "capture-cache": "captureCache",
+  "still-quality": "stillQuality",
+  lossless: "lossless",
+  "color-profile": "colorProfile",
+  deband: "deband",
+  "deband-strength": "debandStrength",
+  "still-bit-depth": "stillBitDepth",
+};
+
+/** Parse repeatable `--codec-option key=value` entries into RenderOptions fields. */
+export function applyCodecOptions<T extends RenderOptions>(
+  opts: T,
+  codecOptions?: readonly string[],
+): T & RenderOptions {
+  if (!codecOptions || codecOptions.length === 0) return opts as T & RenderOptions;
+  const merged: Record<string, unknown> = { ...(opts as Record<string, unknown>) };
+  for (const raw of codecOptions) {
+    const eq = raw.indexOf("=");
+    if (eq <= 0) {
+      throw new TypeError(`Invalid --codec-option "${raw}". Expected key=value (e.g. video-codec=vp9).`);
+    }
+    const key = raw.slice(0, eq).trim().toLowerCase();
+    const value = raw.slice(eq + 1).trim();
+    const field = CODEC_OPTION_KEY_MAP[key];
+    if (!field) {
+      throw new TypeError(
+        `Unknown --codec-option "${key}". Valid keys: ${Object.keys(CODEC_OPTION_KEY_MAP).join(", ")}.`,
+      );
+    }
+    if (field === "captureCache" || field === "lossless") {
+      if (value === "true" || value === "1") merged[field] = true;
+      else if (value === "false" || value === "0") merged[field] = false;
+      else throw new TypeError(`--codec-option ${key} requires true or false.`);
+    } else {
+      merged[field] = value;
+    }
+  }
+  return merged as T & RenderOptions;
+}
+
 export function buildEncodingOptions(opts: RenderOptions): EncodingOptions | undefined {
   const hasEncoding =
     opts.quality ||

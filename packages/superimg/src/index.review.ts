@@ -1,3 +1,4 @@
-//! Native review helpers; portable results carry evidence, not execution authority.
+//! Native review & take helpers (`@foxworth/superimg/review`).
 export * from "@superimg/core/review";
+export * from "@superimg/core/takes";
 export type { ReviewPlan, ReviewBeat, ReviewCheck, ReviewObservationContext } from "@superimg/types";

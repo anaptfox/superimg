@@ -131,17 +131,6 @@ Render reconciliation follows a conservative rule:
 
 A started or uncertain attempt is never retried before reconciliation.
 
-### Script Program
-
-| Interaction | Exposure | Result |
-|-----------|----------|--------|
-| `media.script.sources` | Direct only | Media sources that import a project-relative `*.script.md` file |
-| `media.script.cues` | Direct only | Resolved cue timing and unplaced blocks for one media source |
-| `media.script.still` | Direct only | PNG bytes and source identity for the frame assigned to a script block |
-
-The Script Program is read-only. Its Node mount requires a runtime for stills.
-See the [script guide](scripts.md).
-
 ## Dispatch-only mounts
 
 The four mounts are SuperImg-native dispatchers. The frozen mount is

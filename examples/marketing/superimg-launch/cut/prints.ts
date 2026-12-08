@@ -5,7 +5,8 @@
 // a typed Vector (stock, lamp pool, floor glow, rules, type) with the one Peg
 // visual standing on its floor. Copy is sample creative copy.
 
-import { Frame, Instance, Scene, Vector, vector, type MediaChild } from "@foxworth/superimg";
+import { Frame, Vector, vector, type MediaChild } from "@foxworth/superimg";
+import { Instance, Scene } from "@foxworth/superimg/scene";
 import { fanSvg, PEG_BOX, svgUri } from "../peg/art";
 import { peg } from "../peg/visual";
 import type { Place } from "../peg/clay";

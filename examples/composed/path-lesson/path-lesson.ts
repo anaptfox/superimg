@@ -1,4 +1,4 @@
-import { choose, sequence } from "@foxworth/superimg";
+import { choose, sequence } from "@foxworth/superimg/compose";
 import advanced from "./parts/advanced.media.js";
 import beginner from "./parts/beginner.media.js";
 import closing from "./parts/closing.media.js";

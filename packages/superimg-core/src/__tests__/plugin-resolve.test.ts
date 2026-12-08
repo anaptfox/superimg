@@ -29,7 +29,7 @@ describe("server bundler plugin — real module resolve", () => {
   it("bundles the official easing subpath into executable authoring code", async () => {
     const bundled = await bundleTemplateCode(`
       import { define, Html } from "@foxworth/superimg";
-      import { easeOutCubic } from "@foxworth/superimg/stdlib/easing";
+      import { easeOutCubic } from "@foxworth/superimg/stdlib";
       export default define({
         sample: { eased: easeOutCubic(0.5) },
         render() { return Html({ width: 100, height: 100, html: "<div/>" }); }

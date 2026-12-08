@@ -189,7 +189,10 @@ async function renderSvgPackage(input: Readonly<{
     height: input.height,
     fontBuffers,
   });
-  if (input.format !== "webp" && input.format !== "jpeg") return png;
+  if (input.format !== "webp" && input.format !== "jpeg") {
+    const { optimizePngBuffer } = await import("@superimg/node/internal");
+    return optimizePngBuffer(png);
+  }
   const { SharpStillEncoder } = await import("@superimg/node/internal");
   const encoder = new SharpStillEncoder(input.format);
   try {

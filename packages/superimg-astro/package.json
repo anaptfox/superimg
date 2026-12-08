@@ -2,7 +2,7 @@
   "name": "@superimg/astro",
   "version": "0.1.0",
   "private": true,
-  "description": "Astro integration for SuperImg \u2014 shell poster + island props. Builds on @superimg/adapters core.",
+  "description": "Astro integration for SuperImg — shell poster + island props. Builds on @superimg/adapters core.",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -47,7 +47,7 @@
   "devDependencies": {
     "@superimg/build-config": "workspace:*",
     "@foxworth/superimg": "workspace:*",
-    "astro": "7.4.8",
+    "astro": "7.4.13",
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "vite": "catalog:",

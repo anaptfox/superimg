@@ -21,6 +21,7 @@ import {
   type JsonObject,
   type MediaRuntimeCapabilities,
   type OutputFormat,
+  type ReportFact,
   type RuntimeFinding,
 } from "@superimg/types";
 import { deterministicDefinition, mediaForRendition, prepareExportPlan, withoutSource, type PreparedExportPlan } from "./plan.js";
@@ -104,6 +105,7 @@ export function createEdgeRuntimeAdapterBase(options: EdgeRuntimeAdapterOptions 
           width,
           height,
           ...(request.options.at !== undefined ? { at: request.options.at } : {}),
+          ...(request.options.onReport !== undefined ? { onReport: request.options.onReport } : {}),
           resources: prepared.resources,
           ...(options.svgRasterizer !== undefined
             ? { svgRasterizer: options.svgRasterizer }
@@ -228,10 +230,11 @@ async function renderExact(input: {
   readonly width: number;
   readonly height: number;
   readonly at?: number | `${number}s` | `${number}ms` | `${number}f`;
+  readonly onReport?: ReportFact;
   readonly resources: PreparedRuntimeResources;
   readonly svgRasterizer?: EdgeSvgRasterizer;
 }): Promise<Uint8Array> {
-  const frame = renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources);
+  const frame = renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources, input.onReport);
   assertNoNativeSurfaceMarkup(frame.html);
   if (input.format === "html") return new TextEncoder().encode(htmlDocument(frame.compositeHtml, input.definition, input.resources));
   if (input.format === "svg") {
@@ -261,12 +264,13 @@ function renderedFrame(
   height: number,
   at: number | `${number}s` | `${number}ms` | `${number}f` | undefined,
   resources: PreparedRuntimeResources,
+  onReport?: ReportFact,
 ) {
   const fps = definition.config?.fps ?? 30;
   const durationSeconds = definition.animated ? parseDuration(definition.config?.duration, "duration", fps) : 1 / fps;
   const authoredAt = at ?? definition.poster;
   const seconds = authoredAt === undefined ? 0 : parseRuntimeAt(authoredAt, fps);
-  const totalFrames = definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(durationSeconds * fps));
+  const totalFrames = definition.composition?.schedule.totalFrames ?? Math.max(1, Math.ceil(Math.round(durationSeconds * fps * 1e6) / 1e6));
   const frame = Math.max(0, Math.min(totalFrames - 1, Math.round(seconds * fps)));
   return renderTemplateFrame({
     template: definition as never,
@@ -280,6 +284,7 @@ function renderedFrame(
     assets: resources.assetMetadata,
     assetResolver: (name) => resources.assetUrls[name] ?? name,
     composite: definition.medium === "html",
+    ...(onReport !== undefined ? { onReport } : {}),
     fonts: metricFonts(resources),
   });
 }

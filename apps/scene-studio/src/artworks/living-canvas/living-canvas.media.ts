@@ -1,4 +1,4 @@
-import { captionStates, centeredCamera, defineInteractive, focusOn, type SceneGuide } from "@foxworth/superimg/interactive/define";
+import { captionStates, centeredCamera, defineInteractive, focusOn, type SceneGuide } from "@foxworth/superimg/interactive";
 import { Html } from "@foxworth/superimg";
 import {
   environmentMotion,
@@ -372,7 +372,7 @@ export default defineInteractive({
       `<div class="art-coordinate"><span class="art-coordinate-mark"></span> semantic scene / live</div>`,
       { role: "status", space: "screen" },
     );
-    return Html({ width: "fill", height: "fill", html: `<style>${livingCanvasCss}</style><div class="scene-root ${portrait ? "is-portrait" : "is-landscape"}${debugClass}" style="${std.css({ width, height })}">
+    return Html({ width: "fill", height: "fill", html: `<style>${livingCanvasCss}</style><div class="scene-root ${portrait ? "is-portrait" : "is-landscape"}${debugClass}" style="width:${width}px;height:${height}px;">
       ${environmentLayer}
       ${storyLayer}
       ${captionLayer}

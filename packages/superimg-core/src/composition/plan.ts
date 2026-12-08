@@ -321,6 +321,7 @@ function resolveLeafTransition(
   const frames = Math.max(1, Math.min(leafFrames, Math.round(seconds * fps)));
   return Object.freeze({
     type: transition.type,
+    duration: frames / fps,
     durationSeconds: frames / fps,
     durationFrames: frames,
     ...(transition.easing !== undefined ? { easing: transition.easing } : {}),

@@ -615,19 +615,48 @@ describe("Fill / Image / Video / Html", () => {
     expect(html).toContain(`linear-gradient(${angle}deg, #f00, #00f)`);
   });
 
-  it("lowers Image without kenBurns as an img", () => {
+  it("lowers Image without kenBurns as an img with default decorative alt", () => {
     const html = lower(Image({ src: "/still.jpg", fit: "contain" }), { width: 100, height: 80 });
     expect(html).toContain("<img");
     expect(html).toContain("/still.jpg");
+    expect(html).toContain('alt=""');
     expect(html).toContain("contain");
+
+    const described = lower(Image({ src: "/still.jpg", alt: 'Hero "A"' }), { width: 100, height: 80 });
+    expect(described).toContain('alt="Hero &quot;A&quot;"');
   });
 
   it("builds Code and Safe", () => {
     const code = Code({ code: "const x = 1;", lang: "ts" });
     expect(code.type).toBe("Code");
-    expect(typeof code.props.html).toBe("string");
+    expect("html" in code.props).toBe(false);
+    expect(code.props.background).toBe("#1e1e1e");
+    expect(code.props.lines).toHaveLength(1);
     const safe = Safe({ preset: "broadcast" }, Text("y"));
     expect(safe.type).toBe("Safe");
+  });
+
+  it("honors StructuredCodeProps metrics, content dimensions, gutter, and pad in layoutTree", () => {
+    const node = h("Code", {
+      fontFamily: "JetBrains Mono",
+      fontSize: 20,
+      lineHeight: 1.5,
+      cellWidth: 12,
+      background: "#0f172a",
+      foreground: "#f8fafc",
+      pad: 20,
+      gutter: { width: 48, color: "#64748b", cells: [{ line: 1, y: 0, text: "1" }] },
+      lines: [
+        { id: "1", y: 0, runs: [{ text: "const a = 1;" }] },
+        { id: "2", y: 30, runs: [{ text: "const b = 2;" }] },
+      ],
+    });
+    const laid = layoutTree(Frame({ width: 800, height: 600 }, node));
+    const laidCode = laid.children.find(isMediaElement)!;
+    // width = gutter(48) + 12 chars * 12px(144) + pad(40) = 232
+    expect(laidCode.layout?.width).toBeCloseTo(232, 2);
+    // height = 2 lines * (20 * 1.5 = 30) + pad(40) = 100
+    expect(laidCode.layout?.height).toBeCloseTo(100, 2);
   });
 });
 

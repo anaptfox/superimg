@@ -35,6 +35,7 @@ describe("superimg package boundary", () => {
     const htmlRuntime = pkg.exports?.["./runtime/html"] as Record<string, unknown>;
     expect(htmlRuntime).toEqual({
       types: "./dist/runtime/html.d.ts",
+      "react-server": "./dist/runtime/html.js",
       "edge-light": "./dist/runtime/html.js",
       workerd: "./dist/runtime/html.js",
       deno: "./dist/runtime/html.js",

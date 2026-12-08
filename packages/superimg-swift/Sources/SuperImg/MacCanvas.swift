@@ -19,9 +19,11 @@ public final class SuperImgMacCanvas: NSView {
 
     /// Called in the same Core Animation transaction as the accepted layer changes.
     public var onFrameApplied: ((SuperImgAppliedFrame) -> Void)?
+    public var onEntityTap: ((DisplayHitMatch) -> Void)?
     public var onError: ((Error) -> Void)?
     public var onMetrics: ((SuperImgFrameMetrics) -> Void)?
     public private(set) var benchmark = SuperImgBenchmark()
+    public private(set) var lastAppliedFrame: SuperImgAppliedFrame?
 
     public var seconds: Double {
         switch playback {
@@ -347,14 +349,17 @@ public final class SuperImgMacCanvas: NSView {
             art.contentsScale = CGFloat(request.viewport.scale)
             art.contents = cgImage
 
-            onFrameApplied?(SuperImgAppliedFrame(
+            let applied = SuperImgAppliedFrame(
                 seconds: request.seconds,
                 revision: request.revision,
                 viewport: request.bounds,
                 displayAnchors: frame.anchors,
+                displayFrame: frame,
                 transform: transform,
                 artworkBounds: art.bounds
-            ))
+            )
+            lastAppliedFrame = applied
+            onFrameApplied?(applied)
             CATransaction.commit()
             lastError = nil
         } catch {
@@ -363,6 +368,28 @@ public final class SuperImgMacCanvas: NSView {
                 lastError = message
                 onError?(error)
             }
+        }
+    }
+
+    public func hitTestEntity(at point: CGPoint, entityOnly: Bool = false) -> DisplayHitMatch? {
+        lastAppliedFrame?.hitTest(point, entityOnly: entityOnly)
+    }
+
+    public override func mouseDown(with event: NSEvent) {
+        super.mouseDown(with: event)
+        let pt = convert(event.locationInWindow, from: nil)
+        let match = hitTestEntity(at: pt, entityOnly: true) ?? hitTestEntity(at: pt, entityOnly: false)
+        if let match { onEntityTap?(match) }
+        if let player = timelinePlayer {
+            let local = match?.localPoint ?? pt
+            let pointer = SuperImgPointerEvent(
+                kind: .tap,
+                x: Double(local.x),
+                y: Double(local.y),
+                entity: match?.entity,
+                atSeconds: seconds
+            )
+            Task { _ = try? await player.dispatchPointer(pointer) }
         }
     }
 

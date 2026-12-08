@@ -34,19 +34,30 @@ export function buildTailwindScript(tailwind: boolean | TailwindConfig | undefin
   return `${script}<style type="text/tailwindcss">${customCss}</style>`;
 }
 
+export function fontStylesheetUrls(fonts: readonly (string | FontInput)[]): string[] {
+  const seen = new Set<string>();
+  const urls: string[] = [];
+  for (const font of fonts) {
+    const spec =
+      typeof font === "string"
+        ? font.trim()
+        : isGoogleFontDeclaration(font)
+          ? font.spec.trim()
+          : "";
+    if (!spec) continue;
+    const url = `https://fonts.googleapis.com/css2?family=${encodeURIComponent(spec)}&display=swap`;
+    if (seen.has(url)) continue;
+    seen.add(url);
+    urls.push(url);
+  }
+  return urls;
+}
+
 export function buildFontLinks(fonts: readonly (string | FontInput)[]): string {
-  const specs = fonts.flatMap((font) => {
-    if (typeof font === "string") return font.trim().length > 0 ? [font.trim()] : [];
-    if (isGoogleFontDeclaration(font)) return font.spec.trim().length > 0 ? [font.spec.trim()] : [];
-    return [];
-  });
-  if (specs.length === 0) return "";
-  return specs
-    .map((spec) => {
-      const family = encodeURIComponent(spec);
-      const url = `https://fonts.googleapis.com/css2?family=${family}&display=swap`;
-      return `<link rel="stylesheet" href="${escapeHtmlAttr(url)}">`;
-    })
+  const urls = fontStylesheetUrls(fonts);
+  if (urls.length === 0) return "";
+  return urls
+    .map((url) => `<link rel="stylesheet" href="${escapeHtmlAttr(url)}">`)
     .join("");
 }
 

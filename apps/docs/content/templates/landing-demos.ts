@@ -1,5 +1,21 @@
-import { define, type RenderContext } from "@foxworth/superimg";
-import { Html } from "@foxworth/superimg";
+import { define, Html, type RenderContext } from "@foxworth/superimg";
+
+const UNITLESS_CSS = new Set(["opacity", "fontWeight", "lineHeight", "zIndex", "flex", "flexGrow", "flexShrink", "order"]);
+function inlineCss(...parts: (Record<string, string | number | undefined> | string | undefined)[]): string {
+  const out: string[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (typeof part === "string") { out.push(part); continue; }
+    for (const [k, v] of Object.entries(part)) {
+      if (v === undefined) continue;
+      const prop = k.replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`);
+      const val = typeof v === "number" && v !== 0 && !UNITLESS_CSS.has(k) ? `${v}px` : String(v);
+      out.push(`${prop}:${val}`);
+    }
+  }
+  return out.join(";");
+}
+const flexCenter = { display: "flex", alignItems: "center", justifyContent: "center" };
 
 /**
  * Homepage LiveExample — one media program, play + export in ~5s.
@@ -34,7 +50,7 @@ export const landingDualPathTemplate = define({
     const liveOp = Math.min(1, t.in("live") * 1.25);
     const exportOp = Math.min(1, t.in("export") * 1.25);
 
-    const root = std.css({
+    const root = inlineCss({
       width,
       height,
       boxSizing: "border-box",
@@ -50,7 +66,7 @@ export const landingDualPathTemplate = define({
       gap,
     });
 
-    const cardStyle = std.css(
+    const cardStyle = inlineCss(
       {
         opacity: t.in("intro"),
         padding: `${padY}px ${padX}px`,
@@ -66,7 +82,7 @@ export const landingDualPathTemplate = define({
       card.style,
     );
 
-    const titleStyle = std.css({
+    const titleStyle = inlineCss({
       margin: 0,
       fontSize: titleSize,
       fontWeight: 700,
@@ -74,7 +90,7 @@ export const landingDualPathTemplate = define({
       lineHeight: 1.15,
     });
 
-    const chipStyle = std.css({
+    const chipStyle = inlineCss({
       marginTop: Math.round(14 * Math.max(scale, 0.55)),
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
       fontSize: bodySize,
@@ -82,7 +98,7 @@ export const landingDualPathTemplate = define({
       letterSpacing: "0.02em",
     });
 
-    const pillsRow = std.css({
+    const pillsRow = inlineCss({
       display: "flex",
       flexDirection: portrait ? "column" : "row",
       gap: Math.round(12 * Math.max(scale, 0.55)),
@@ -93,7 +109,7 @@ export const landingDualPathTemplate = define({
     });
 
     const pill = (opacity: number, filled: boolean) =>
-      std.css({
+      inlineCss({
         opacity,
         padding: `${Math.round(10 * Math.max(scale, 0.55))}px ${Math.round(18 * Math.max(scale, 0.55))}px`,
         borderRadius: 999,
@@ -144,18 +160,18 @@ export const howItWorksBeforeTemplate = define({
   render(ctx: RenderContext) {
     const { timeline, fps, width, height, std } = ctx;
     const count = Math.max(1, 5 - Math.floor(timeline.frame / fps));
-    const bgStyle = std.css(
+    const bgStyle = inlineCss(
       {
         width,
         height,
         background: "linear-gradient(135deg, #1e1e2e, #2d2d44)",
         fontFamily: "system-ui, sans-serif",
       },
-      std.css.center(),
+      flexCenter,
     );
     return Html({ width: "fill", height: "fill", html: `
       <div style="${bgStyle}">
-        <div style="${std.css({ fontSize: 180, fontWeight: 800, color: "white", textShadow: "0 4px 20px rgba(0,0,0,0.5)" })}">
+        <div style="${inlineCss({ fontSize: 180, fontWeight: 800, color: "white", textShadow: "0 4px 20px rgba(0,0,0,0.5)" })}">
           ${count}
         </div>
       </div>
@@ -178,16 +194,16 @@ export const howItWorksAfterTemplate = define({
     const fraction = (timeline.frame % fps) / fps;
     const pulse = std.interpolate(fraction, [0, 1], [1.2, 1], "easeOutCubic");
     const glow = std.interpolate(fraction, [0, 1], [0.8, 0.2], "easeOutCubic");
-    const bgStyle = std.css(
+    const bgStyle = inlineCss(
       {
         width,
         height,
         background: "linear-gradient(135deg, #1e1e2e, #2d2d44)",
         fontFamily: "system-ui, sans-serif",
       },
-      std.css.center(),
+      flexCenter,
     );
-    const numStyle = std.css({
+    const numStyle = inlineCss({
       fontSize: 180,
       fontWeight: 800,
       color: "white",

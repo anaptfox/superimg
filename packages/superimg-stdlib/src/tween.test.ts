@@ -106,7 +106,10 @@ describe("tween", () => {
 
   describe("EASING_NAMES sync", () => {
     const easingFnNames = Object.keys(easing).filter(
-      (k) => typeof (easing as Record<string, unknown>)[k] === "function" && k !== "clamp01"
+      (k) =>
+        typeof (easing as Record<string, unknown>)[k] === "function" &&
+        k !== "clamp01" &&
+        k !== "cubicBezier"
     );
 
     it("EASING_NAMES matches exported easing functions (except clamp01)", () => {
