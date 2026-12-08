@@ -79,6 +79,10 @@
       "import": "./dist/validation.js",
       "types": "./dist/validation.d.ts"
     },
+    "./capabilities": {
+      "import": "./dist/capabilities.js",
+      "types": "./dist/capabilities.d.ts"
+    },
     "./critique": {
       "import": "./dist/critique.js",
       "types": "./dist/critique.d.ts"

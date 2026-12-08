@@ -7,7 +7,7 @@ export {
   SUPPORTED_BLEND_MODES,
   SUPERIMG_CAPABILITIES_VERSION,
   SUPERIMG_INSPECTION_VERSION,
-} from "@superimg/core/runtime";
+} from "@superimg/core/capabilities";
 
 export const SUPERIMG_PROTOCOL_VERSION = 1 as const;
 

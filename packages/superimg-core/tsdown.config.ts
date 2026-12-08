@@ -26,6 +26,7 @@ export default defineConfig({
     "errors-node": "src/errors-node.ts",
     testing: "src/testing/index.ts",
     runtime: "src/runtime/index.ts",
+    capabilities: "src/runtime/capabilities.ts",
     review: "src/review.ts",
     "takes/index": "src/takes/index.ts",
     arrange: "src/arrange/index.ts",
