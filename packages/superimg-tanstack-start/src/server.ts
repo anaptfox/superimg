@@ -1,4 +1,3 @@
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   payloadFromMediaIR,
   renderPosterMarkup,
@@ -12,21 +11,8 @@ export {
   renderPosterMarkup,
 };
 
-export type LoaderPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  includeMedia?: boolean;
-};
-
-/** Serializable loader / server-function return value. */
-export function loaderPayload(
-  ir: MediaIR,
-  options?: LoaderPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type LoaderPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as loaderPayload };
 
 export function posterHtml(payload: SerializableMediaPayload): string {
   return renderPosterMarkup(payload.poster);

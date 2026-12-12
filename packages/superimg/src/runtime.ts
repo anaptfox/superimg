@@ -40,6 +40,11 @@ export declare function renderResponse<D>(
   options: import("@superimg/types").MediaRenderOptions<D> & { readonly headers?: HeadersInit },
 ): Promise<Response>;
 
+export declare function exportMedia(
+  plan: import("@superimg/core/runtime").OutputPlan,
+  options?: Pick<import("@superimg/types").ExportOptions, "runtime" | "signal" | "onProgress">,
+): Promise<import("@superimg/types").ExportBundle>;
+
 export declare function exportMedia<D>(
   media: import("@superimg/types").ExportableMedia<D>,
   options: import("@superimg/types").ExportOptions<D>,

@@ -3,7 +3,7 @@
 import { createServer as createHttpServer, type IncomingMessage, type ServerResponse, type Server } from "node:http";
 import { join, dirname, basename, isAbsolute, resolve, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, readdirSync } from "node:fs";
 import chokidar from "chokidar";
 import { WebSocketServer, WebSocket } from "ws";
 import {
@@ -59,6 +59,38 @@ function inspectionFrame(reqUrl: string): number {
 }
 
 type PreviewSelection = Readonly<{ variantId: string; editionId: string }>;
+type GalleryBundle = Awaited<ReturnType<typeof bundleMediaProgramPair>>;
+type GalleryCompilation = {
+  pair: GalleryBundle;
+  files: Map<string, string | null>;
+  directories: Map<string, string | null>;
+};
+type GalleryBundleCacheEntry = {
+  cache: ReturnType<typeof createDevSourceCache<GalleryCompilation>>;
+  retainedBytes?: number;
+};
+
+function fileRevision(path: string) {
+  return existsSync(path) ? hashBytes(readFileSync(path)) : null;
+}
+
+function directoryRevision(path: string) {
+  return existsSync(path) ? JSON.stringify(readdirSync(path).sort()) : null;
+}
+
+function galleryInputsCurrent({ files, directories }: GalleryCompilation) {
+  for (const [path, expected] of files) if (fileRevision(path) !== expected) return false;
+  for (const [path, expected] of directories) if (directoryRevision(path) !== expected) return false;
+  return true;
+}
+
+function galleryBundleBytes(pair: GalleryBundle): number {
+  const bundleBytes = (bundle: TemplateBundle) => Buffer.byteLength(bundle.code) + Buffer.byteLength(JSON.stringify(bundle.sourceMap) ?? "") +
+    (bundle.outputs ?? []).reduce((sum, output) => sum + (output.type === "chunk"
+      ? Buffer.byteLength(output.code) + Buffer.byteLength(JSON.stringify(output.sourceMap) ?? "")
+      : typeof output.source === "string" ? Buffer.byteLength(output.source) : output.source.byteLength), 0);
+  return bundleBytes(pair.iife) + bundleBytes(pair.esm);
+}
 
 function requestSelection(
   reqUrl: string,
@@ -251,6 +283,7 @@ async function serveVideosApi(
   assetRegistry: AssetRegistry,
   collectionStates?: Map<string, HomeCollectionState>,
   moduleSets?: ModuleSets,
+  compilationCaches?: Map<string, GalleryBundleCacheEntry>,
 ): Promise<boolean> {
   if (pathname === "/api/videos") {
     res.setHeader("Content-Type", "application/json");
@@ -283,7 +316,6 @@ async function serveVideosApi(
     return true;
   }
   let isCollection = false;
-  let defaultCollectionPair: Awaited<ReturnType<typeof bundleMediaProgramPair>> | undefined;
   try {
     isCollection = analyzeMediaSource(readFileSync(video.entrypoint, "utf8"), video.entrypoint).kind === "collection";
   } catch (error) {
@@ -309,7 +341,6 @@ async function serveVideosApi(
       collectionStates!.delete(sourceId);
       collectionStates!.set(sourceId, state);
     }
-    defaultCollectionPair = await bundleMediaProgramPair(video.entrypoint, { ...projectBundleOpts, selection: { variantId: "default", editionId: "default" } });
     const currentDigest = await homeCollectionProjectionDigest(projectRoot, video.name);
     if (state?.projectionDigest !== undefined && state.projectionDigest !== currentDigest) {
         delete state.snapshot;
@@ -339,9 +370,58 @@ async function serveVideosApi(
     }
   }
   const bundleSelection = { ...selection, ...(selectedEntryData === undefined ? {} : { entryData: selectedEntryData as JsonObject }) };
-  const getPair = () => defaultCollectionPair && selectedEntryData === undefined && selection.variantId === "default" && selection.editionId === "default"
-    ? Promise.resolve(defaultCollectionPair)
-    : bundleMediaProgramPair(video.entrypoint, { ...projectBundleOpts, selection: bundleSelection });
+  const getPair = async (retry = 0): Promise<GalleryBundle> => {
+    const options = { ...projectBundleOpts, selection: bundleSelection };
+    // Config files can import plugin code outside the template dependency graph.
+    if (!compilationCaches || loadedProjectConfig.configPath) {
+      return bundleMediaProgramPair(video.entrypoint, options);
+    }
+    const key = JSON.stringify([video.entrypoint, TEMPLATE_COMPILER_BEHAVIOR, bundleSelection, collectionInfo?.snapshotId ?? null]);
+    let entry = compilationCaches.get(key);
+    if (!entry) {
+      entry = {
+        cache: createDevSourceCache(async () => {
+          // Both output formats publish cumulative dependency lists many times.
+          // Capture each input once, preferring the bytes the compiler consumed.
+          const files = new Map<string, string | null>();
+          const directories = new Map<string, string | null>();
+          const pair = await bundleMediaProgramPair(video.entrypoint, {
+            ...options,
+            onDependencies(inputs) {
+              for (const file of inputs.files) if (!files.has(file)) files.set(file, fileRevision(file));
+              for (const dir of inputs.directories) if (!directories.has(dir)) directories.set(dir, directoryRevision(dir));
+            },
+            onSourceRead(file, source) { files.set(file, hashBytes(source)); },
+          });
+          return { pair, files, directories };
+        }),
+      };
+      compilationCaches.set(key, entry);
+      if (compilationCaches.size > 64) compilationCaches.delete(compilationCaches.keys().next().value!);
+    }
+    if (retry === 0 && new URL(reqUrl, "http://localhost").searchParams.get("reload") === "1") {
+      entry.cache.invalidate();
+      delete entry.retainedBytes;
+    }
+    const { value, generation } = await entry.cache.get();
+    if (generation !== entry.cache.generation || !galleryInputsCurrent(value)) {
+      if (generation === entry.cache.generation) entry.cache.invalidate();
+      delete entry.retainedBytes;
+      if (retry >= 2) throw Object.assign(new Error("Source changed repeatedly during gallery compilation; retry the request."), { code: "stale_generation" });
+      return getPair(retry + 1);
+    }
+    if (entry.retainedBytes === undefined) {
+      entry.retainedBytes = galleryBundleBytes(value.pair);
+      let retained = [...compilationCaches.values()].reduce((sum, item) => sum + (item.retainedBytes ?? 0), 0);
+      while (retained > 32 * 1024 * 1024 && compilationCaches.size > 1) {
+        const oldestKey = compilationCaches.keys().next().value!;
+        retained -= compilationCaches.get(oldestKey)?.retainedBytes ?? 0;
+        compilationCaches.delete(oldestKey);
+      }
+      if (retained > 32 * 1024 * 1024) compilationCaches.delete(key);
+    }
+    return value.pair;
+  };
   if (type === "template") {
     try {
       const pair = await getPair();
@@ -454,13 +534,11 @@ async function serveVideosApi(
     }
   } else {
     try {
-      const [
-        iife,
-        { compileTemplate, resolveMediaIR, hashBytes, normalizeSourceId },
-      ] = await Promise.all([
-        getPair().then((bundle) => bundle.iife),
+      const [bundle, { compileTemplate, resolveMediaIR, hashBytes, normalizeSourceId }] = await Promise.all([
+        getPair(),
         import("@superimg/core"),
       ]);
+      const iife = bundle.iife;
       const compiled = compileTemplate(iife);
       if (compiled.error || (!compiled.media && !compiled.interactive)) {
         throw compiled.error ?? new Error("Template compilation failed");
@@ -500,6 +578,7 @@ async function startHomeMode(port: number, devRoot: string, selectedProjectRoot?
   const projectRoot = normalizeProjectRoot(selectedProjectRoot === undefined ? findProjectRoot() : findProjectRoot(selectedProjectRoot));
   const videos = discoverVideos(projectRoot);
   const collectionStates = new Map<string, HomeCollectionState>();
+  const compilationCaches = new Map<string, GalleryBundleCacheEntry>();
   const interactionSession = createCliMediaInteractionSession(projectRoot);
   const mediaApi = createDevMediaApi({
     get origin() { return url; },
@@ -602,7 +681,7 @@ async function startHomeMode(port: number, devRoot: string, selectedProjectRoot?
     const pathname = (req.url || "/").split("?")[0] ?? "/";
     if (serveModuleSet(pathname, res, moduleSets)) return;
     if (await mediaApi.handle(req, res, pathname)) return;
-    if (await serveVideosApi(pathname, res, videos, projectRoot, inspectionRuntime, req.url || "/", assetRegistry, collectionStates, moduleSets)) return;
+    if (await serveVideosApi(pathname, res, videos, projectRoot, inspectionRuntime, req.url || "/", assetRegistry, collectionStates, moduleSets, compilationCaches)) return;
     if (pathname.startsWith("/api/assets/")) {
       serveRegisteredAsset(req, res, assetRegistry, pathname.slice("/api/assets/".length));
       return;
@@ -741,7 +820,7 @@ async function startSingleVideoMode(
   const dependencyWatcher = chokidar.watch([], {
     ignoreInitial: true,
     depth: 0,
-    awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 20 },
+    awaitWriteFinish: { stabilityThreshold: 16, pollInterval: 8 },
   });
   const dependencyDirectories = new Set<string>();
   function watchDependencies(inputs: { files: readonly string[]; directories: readonly string[] }) {
@@ -836,7 +915,7 @@ async function startSingleVideoMode(
   }
 
   async function getMediaIR(selection?: PreviewSelection, selectedEntryId?: string): Promise<DevIR> {
-    const { value: { iife, source, previewSource, media, inputIdentity, projectionIdentity }, generation: gen } = await getBundle(selection, selectedEntryId);
+    const { value: { source, previewSource, media, inputIdentity, projectionIdentity }, generation: gen } = await getBundle(selection, selectedEntryId);
     if (!media) throw unsupportedInteractiveInspection();
     const { resolveMediaIR } = await import("@superimg/core");
     if (gen !== bundleCache.generation) return getMediaIR(selection, selectedEntryId);
@@ -845,7 +924,7 @@ async function startSingleVideoMode(
     const assetKey = inspected.additionalAssets
       .map((asset) => `${asset.id}:${asset.contentHash ?? asset.src}`)
       .join("|");
-    const key = hashBytes(`${iife}\n${assetKey}\n${JSON.stringify([selection ?? { variantId: requestedVariant ?? "default", editionId: requestedEdition ?? "default" }, selectedEntryId])}`);
+    const key = hashBytes(`${source.revision}\n${assetKey}\n${JSON.stringify([selection ?? { variantId: requestedVariant ?? "default", editionId: requestedEdition ?? "default" }, selectedEntryId])}`);
     if (gen !== bundleCache.generation) return getMediaIR(selection, selectedEntryId);
     if (irCache && irCache.key === key && irCache.generation === gen) return irCache.value;
     if (irCompileInFlight && irCompileInFlight.key === key && irCompileInFlight.generation === gen) {
@@ -951,7 +1030,7 @@ async function startSingleVideoMode(
     [templatePath, join(dirname(templatePath), "assets"), ...configsToWatch],
     {
     ignoreInitial: true,
-    awaitWriteFinish: { stabilityThreshold: 50, pollInterval: 20 },
+    awaitWriteFinish: { stabilityThreshold: 16, pollInterval: 8 },
     },
   );
   /** Last published IR for hot-reload classification (hashes + clock). */

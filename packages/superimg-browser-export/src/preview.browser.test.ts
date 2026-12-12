@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { BrowserRenderer } from "./preview.js";
+import { captureFrame } from "./capture-frame.js";
 
 let renderer: BrowserRenderer | undefined;
 afterEach(async () => { await renderer?.dispose(); renderer = undefined; vi.restoreAllMocks(); });
@@ -24,6 +25,36 @@ function pixel(image: ImageData, x: number, y: number) {
   const offset = (y * image.width + x) * 4;
   return Array.from(image.data.slice(offset, offset + 4));
 }
+
+describe("captureFrame", () => {
+  const html = '<div class="lamp"></div>';
+  const frame = {
+    frame: 3, revision: 2, inputRevision: 0, seconds: 0.375, timelineSeconds: 3 / 7,
+    fps: 8, width: 64, height: 48, facts: {}, html, compositeHtml: html, stylesheets: [],
+    inlineCss: [".lamp{width:12px;height:6px;background:#f8b76b}"],
+  };
+
+  it("repaints accepted styles and scales pixel art without interpolating edges", async () => {
+    const blob = await captureFrame(frame, { scale: 2, smoothing: false });
+    expect(blob.type).toBe("image/png");
+    const bitmap = await createImageBitmap(blob);
+    expect([bitmap.width, bitmap.height]).toEqual([128, 96]);
+    const ctx = document.createElement("canvas").getContext("2d")!;
+    ctx.drawImage(bitmap, 0, 0);
+    bitmap.close();
+    const result = ctx.getImageData(0, 0, 128, 96);
+    expect(pixel(result, 23, 11)).toEqual([248, 183, 107, 255]);
+    expect(pixel(result, 24, 11)).not.toEqual([248, 183, 107, 255]);
+    expect(rendererFrame()).toBeNull();
+  });
+
+  it("rejects invalid size, embedded video and cancelled captures before mounting", async () => {
+    await expect(captureFrame(frame, { scale: 0 })).rejects.toThrow(RangeError);
+    await expect(captureFrame({ ...frame, compositeHtml: "<video></video>" })).rejects.toThrow("static media");
+    await expect(captureFrame(frame, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: "AbortError" });
+    expect(rendererFrame()).toBeNull();
+  });
+});
 
 describe("BrowserRenderer capture contract in Chromium", () => {
   it.each([

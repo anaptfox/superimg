@@ -39,11 +39,26 @@ export interface PreparedRuntimeResources {
   readonly nativeModuleSets: readonly PreparedNativeModuleSet[];
 }
 
+// A request owns one snapshot per URL, including in-flight loads. No bytes
+// escape across jobs. Inline byte declarations still get independent copies.
+type AssetSnapshots = Map<string, Promise<{ owned: ReturnType<typeof verifyAndOwnBytes>; mimeType: string }>>;
+
+export function createResourcePreparer(
+  fetcher: RuntimeFetch,
+  signal?: AbortSignal,
+  defaultFonts?: import("@superimg/types").InitOptions["defaultFonts"],
+) {
+  const snapshots: AssetSnapshots = new Map();
+  return (media: Parameters<typeof prepareRuntimeResources>[0]) =>
+    prepareRuntimeResources(media, fetcher, signal, defaultFonts, snapshots);
+}
+
 export async function prepareRuntimeResources(
   media: DeterministicMediaDefinition<import("@superimg/types").JsonObject>,
   fetcher: RuntimeFetch,
   signal?: AbortSignal,
   defaultFonts?: import("@superimg/types").InitOptions["defaultFonts"],
+  snapshots: AssetSnapshots = new Map(),
 ): Promise<PreparedRuntimeResources> {
   const findings: RuntimeFinding[] = [];
   let frozenAssetRecords: Awaited<ReturnType<typeof freezeAsset>>[] = [];
@@ -66,7 +81,7 @@ export async function prepareRuntimeResources(
   for (const [name, declaration] of Object.entries(media.config?.assets ?? {})) {
     if (signal?.aborted) throw cancellationError();
     try {
-      const frozen = await freezeAsset(name, declaration, fetcher, signal);
+      const frozen = await freezeAsset(name, declaration, fetcher, signal, snapshots);
       frozenAssets.push(frozen.metadata);
       frozenAssetRecords.push(frozen);
     } catch (error) {
@@ -133,7 +148,7 @@ export async function prepareRuntimeResources(
         const declaration = isAbsolute(clip.src)
           ? { bytes: new Uint8Array(await raceSignal(readFile(clip.src), signal)), mimeType: guessMimeType(clip.src), type: "audio" as const }
           : { url: clip.src, type: "audio" as const };
-        const frozen = await freezeAsset(`@audio/${index}`, declaration, fetcher, signal);
+        const frozen = await freezeAsset(`@audio/${index}`, declaration, fetcher, signal, snapshots);
         frozenAssets.push(frozen.metadata);
         audioClips.push({ clip: { ...clip }, frozen });
       } catch (error) {
@@ -193,8 +208,29 @@ async function freezeAsset(
   name: string,
   declaration: AssetDeclaration,
   fetcher: RuntimeFetch,
-  signal?: AbortSignal,
+  signal: AbortSignal | undefined,
+  snapshots: AssetSnapshots,
 ): Promise<{ readonly bytes: Uint8Array; readonly metadata: FrozenAssetMetadata }> {
+  const key = "bytes" in declaration ? undefined : String(declaration.url);
+  let pending = key === undefined ? undefined : snapshots.get(key);
+  if (!pending) {
+    pending = loadAsset(declaration, fetcher, signal);
+    if (key !== undefined) snapshots.set(key, pending);
+  }
+  const { owned, mimeType } = await pending;
+  return Object.freeze({
+    bytes: owned.bytes,
+    metadata: Object.freeze({
+      name,
+      kind: declaration.type ?? kindFromMimeType(mimeType),
+      mimeType,
+      byteLength: owned.byteLength,
+      sha256: owned.sha256,
+    }),
+  });
+}
+
+async function loadAsset(declaration: AssetDeclaration, fetcher: RuntimeFetch, signal?: AbortSignal) {
   let bytes: Uint8Array;
   let mimeType: string;
   if ("bytes" in declaration) {
@@ -216,17 +252,7 @@ async function freezeAsset(
       );
     }
   }
-  const owned = verifyAndOwnBytes(bytes);
-  return Object.freeze({
-    bytes: owned.bytes,
-    metadata: Object.freeze({
-      name,
-      kind: declaration.type ?? kindFromMimeType(mimeType),
-      mimeType,
-      byteLength: owned.byteLength,
-      sha256: owned.sha256,
-    }),
-  });
+  return { owned: verifyAndOwnBytes(bytes), mimeType };
 }
 
 function freezeFont(

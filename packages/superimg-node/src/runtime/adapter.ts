@@ -49,7 +49,7 @@ import { accessSync, constants as fsConstants, existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join, resolve } from "node:path";
 import { deterministicDefinition, mediaForRendition, prepareExportPlan, withoutSource, type PreparedExportPlan } from "./plan.js";
-import { metricFonts, prepareRuntimeResources, type PreparedRuntimeResources, type RuntimeFetch } from "./resources.js";
+import { metricFonts, createResourcePreparer, type PreparedRuntimeResources, type RuntimeFetch } from "./resources.js";
 import { convertNativeMedia, inspectNativeMedia } from "./media.js";
 import { CompositionFrameCache, type CompositionFrameCacheOptions } from "./composition-frame-cache.js";
 import { aliasSvgFont, UnsupportedSvgFontAliasError } from "@superimg/core/edge";
@@ -163,11 +163,8 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
       const definitions = request.selections?.map((selection) => selection.media) ?? [
         deterministicDefinition(request.media as never),
       ];
-      const resources = await Promise.all(
-        definitions.map((definition) =>
-          prepareRuntimeResources(definition, fetcher, request.options.signal, options.defaultFonts)
-        ),
-      );
+      const prepare = createResourcePreparer(fetcher, request.options.signal, options.defaultFonts);
+      const resources = await Promise.all(definitions.map(prepare));
       const findings = resources.flatMap((resource) => resource.findings);
       const renderedLayout: JsonObject[] = [];
       if (request.options.renderedLayout === true) {
@@ -334,7 +331,8 @@ async function preflightNode(
       definition = prepared.media;
     }
   }
-  const resources = await prepareRuntimeResources(definition, fetcher, request.options.signal, defaultFonts);
+  const prepare = createResourcePreparer(fetcher, request.options.signal, defaultFonts);
+  const resources = await prepare(definition);
   const findings: RuntimeFinding[] = [...resources.findings];
   let exportPlan: PreparedExportPlan | undefined;
 
@@ -371,7 +369,7 @@ async function preflightNode(
           },
         );
         const resolvedDefinition = prepared?.media ?? renditionDefinition;
-        const renditionResources = await prepareRuntimeResources(resolvedDefinition, fetcher, request.options.signal, defaultFonts);
+        const renditionResources = await prepare(resolvedDefinition);
         findings.push(...renditionResources.findings);
         preparedRenditions.set(renditionKey(rendition.coordinates), {
           definition: resolvedDefinition,

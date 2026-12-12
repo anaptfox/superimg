@@ -62,8 +62,25 @@ const LEGACY_UA = "Mozilla/4.0";
 
 /** Explicitly seeded native buffers are shared across hosts and formats. */
 const seededBytes = new Map<string, Promise<Uint8Array>>();
-/** Network caches belong to the fetch capability and negotiated format. */
-let caches = new WeakMap<typeof globalThis.fetch, Map<string, ResolveContext>>();
+/**
+ * Network caches belong to the fetch capability and negotiated format. Keep
+ * the registry on globalThis so separately bundled copies of core share work.
+ * Signal-bearing requests bypass it because cancellation belongs to a caller.
+ */
+const cacheKey = Symbol.for("@superimg/core/font-resolution-cache/v1");
+type NetworkCache = Pick<ResolveContext, "bytes" | "specs">;
+type SharedFontCaches = WeakMap<typeof globalThis.fetch, Map<string, NetworkCache>>;
+// A host's explicit seeds must not populate another bundle's network cache.
+let seededCaches: SharedFontCaches = new WeakMap();
+function sharedCaches(): SharedFontCaches {
+  const root = globalThis as typeof globalThis & { [key: symbol]: unknown };
+  let shared = root[cacheKey] as SharedFontCaches | undefined;
+  if (!shared) {
+    shared = new WeakMap();
+    root[cacheKey] = shared;
+  }
+  return shared;
+}
 
 function context(options: FontResolveOptions): ResolveContext {
   options.signal?.throwIfAborted();
@@ -71,6 +88,7 @@ function context(options: FontResolveOptions): ResolveContext {
   // without also inheriting another request's fetch capability or signal.
   if (options.signal) return { options, bytes: new Map(seededBytes), specs: new Map() };
   const fetcher = options.fetch ?? globalThis.fetch;
+  const caches = seededBytes.size ? seededCaches : sharedCaches();
   let formats = caches.get(fetcher);
   if (!formats) {
     formats = new Map();
@@ -79,10 +97,11 @@ function context(options: FontResolveOptions): ResolveContext {
   const key = options.format ?? "native";
   let cached = formats.get(key);
   if (!cached) {
-    cached = { options: { ...options, fetch: fetcher }, bytes: new Map(), specs: new Map() };
+    cached = { bytes: new Map(), specs: new Map() };
     formats.set(key, cached);
   }
-  return cached;
+  // The working directory and font defaults belong to this caller.
+  return { ...cached, options: { ...options, fetch: fetcher } };
 }
 
 /** Unpack WOFF containers before native SFNT checks. Web format keeps WOFF bytes. */
@@ -237,7 +256,9 @@ export const fonts: FontRegistry = {
   },
   clear() {
     seededBytes.clear();
-    caches = new WeakMap();
+    const root = globalThis as typeof globalThis & { [key: symbol]: unknown };
+    root[cacheKey] = new WeakMap();
+    seededCaches = new WeakMap();
   },
 };
 

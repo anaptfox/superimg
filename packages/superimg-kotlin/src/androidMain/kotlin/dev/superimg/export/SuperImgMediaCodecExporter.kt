@@ -91,7 +91,9 @@ public class SuperImgMediaCodecExporter {
         var trackIndex = -1
         var encodedFrameIndex = 0
         val bufferInfo = MediaCodec.BufferInfo()
-        val pathCache = HashMap<String, android.graphics.Path>()
+        val pathCache = dev.superimg.BoundedReuseCache<String, android.graphics.Path>(
+            DisplayListAndroidRenderer.PATH_CACHE_CAPACITY,
+        )
         val viewport = SuperImgViewport(width = width.toDouble(), height = height.toDouble(), scale = 1.0)
 
         try {

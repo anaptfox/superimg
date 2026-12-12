@@ -91,3 +91,17 @@ export const timing = {
   msToFraction,
   snapToBeat,
 } as const;
+
+/** Project a local shot clock onto a bounded interval without retiming the parent. */
+export function sourceTime(localSeconds: number, interval: {
+  offset: number; duration: number; sourceDuration: number;
+}): { seconds: number; progress: number; durationSeconds: number } {
+  const { offset, duration, sourceDuration } = interval;
+  if (![localSeconds, offset, duration, sourceDuration].every(Number.isFinite) ||
+      offset < 0 || offset >= sourceDuration || duration <= 0 ||
+      duration > sourceDuration - offset + 1e-6 || localSeconds < 0 || localSeconds > duration + 1e-6) {
+    throw new RangeError("Shot exceeds its source interval");
+  }
+  const seconds = Math.min(offset + localSeconds, sourceDuration);
+  return { seconds, progress: seconds / sourceDuration, durationSeconds: sourceDuration };
+}

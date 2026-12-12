@@ -33,6 +33,7 @@ export interface DomPresenter {
 }
 
 export interface IframePresenterOptions {
+  fit?: "contain" | "cover";
   /** Product boundary: "render-only" (prod) | "dev" (playground / islands). */
   playerMode?: PlayerMode;
   /**
@@ -105,6 +106,7 @@ export class IframePresenter implements DomPresenter {
   private warn: boolean;
   private sourceId: string | undefined;
   /** Underlayer behind template; transparent by default (host/template own color). */
+  private readonly fit: "contain" | "cover";
   private stageBackground: string;
   private wallClockWarned = false;
   /** One strip warning per presenter lifetime (avoid per-frame spam). */
@@ -123,6 +125,7 @@ export class IframePresenter implements DomPresenter {
     this.scriptsEnabled = policy.allowScripts;
     this.warn = opts.warn ?? policy.warnDefault;
     this.sourceId = opts.sourceId;
+    this.fit = opts.fit ?? "cover";
     this.stageBackground = opts.stageBackground ?? "transparent";
 
     this.iframe = document.createElement("iframe");
@@ -526,9 +529,9 @@ export class IframePresenter implements DomPresenter {
     // ResizeObserver wakes a hidden/zero-size host when it becomes visible.
     // Do not create an animation-frame retry loop while hidden or detached.
     if (width <= 0 || height <= 0) return;
-    // Cover-fill the host so no letterbox bars (top/bottom/side) can show.
+    // Contain preserves the whole frame. Cover fills the host.
     // Origin top-left + translate keeps alignment stable (no flex-center drift).
-    const scale = Math.max(
+    const scale = (this.fit === "contain" ? Math.min : Math.max)(
       width / this.logicalWidth,
       height / this.logicalHeight,
     );

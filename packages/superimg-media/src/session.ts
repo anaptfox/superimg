@@ -37,6 +37,7 @@ import type {
 export type MediaSessionPlayback = "native" | "deterministic";
 
 export interface MediaSessionOptions {
+  fit?: "contain" | "cover";
   data?: Record<string, unknown>;
   size?: CanvasSize;
   width?: number;
@@ -76,6 +77,21 @@ export interface MediaSessionUpdate {
 export interface MediaSessionState extends RuntimeState {
   graph: MediaGraph;
   surface: MediaSurface | null;
+}
+
+/** Fixed at acceptance, independent of the requested clock and subsequent updates. */
+export interface AcceptedMediaFrame extends Readonly<RuntimeAcceptedPresentation> {
+  readonly inputRevision: number;
+  readonly width: number;
+  readonly height: number;
+  readonly fps: number;
+  /** Encoded time (frame / fps). */
+  readonly seconds: number;
+  /** Scene-local authoring clock, including the normalized endpoint. */
+  readonly timelineSeconds: number;
+  readonly facts: EvaluatedFrame["facts"];
+  readonly inlineCss: readonly string[];
+  readonly stylesheets: readonly string[];
 }
 
 export interface MediaFrameResult extends RuntimeAcceptedPresentation {
@@ -125,6 +141,9 @@ export class MediaSession {
   private inputRevision = 0;
   private pendingUpdateToken: number | null = null;
   private renderChain: Promise<void> = Promise.resolve();
+  private snapshot: AcceptedMediaFrame | null = null;
+  private suspended = false;
+  private resumeRequested = false;
   private lastResult: MediaFrameResult | null = null;
   private requestedFrame: number | null = null;
   private acceptedRevision = 0;
@@ -152,7 +171,7 @@ export class MediaSession {
     this.performance = options.performance ? new RuntimePerformanceProbe(options.performance) : null;
     this.evaluator = new FrameEvaluator(template, toEvaluatorOptions(this.options), preparedStdlib);
     const playerMode = options.playerMode ?? "render-only";
-    this.presenter = options.presenter ?? new IframePresenter({ playerMode });
+    this.presenter = options.presenter ?? new IframePresenter({ playerMode, fit: options.fit ?? "cover" });
     this.applyPresenterPolicy(playerMode, !!this.evaluator.info.tailwind);
 
     this.readyPromise = new Promise<void>((resolve, reject) => {
@@ -246,19 +265,40 @@ export class MediaSession {
     return this.readyPromise;
   }
 
+  /** Playback intent survives suspension and preserve-time source replacement. */
+  get playbackRequested(): boolean {
+    return this.state.isPlaying || this.resumeRequested;
+  }
+
+  /** Suspending pauses the clock but leaves updates and seeks available. */
+  setSuspended(value: boolean): void {
+    this.assertActive("setSuspended");
+    if (value === this.suspended) return;
+    this.suspended = value;
+    if (value) {
+      this.resumeRequested = this.state.isPlaying;
+      this.clock.pause();
+    } else if (this.resumeRequested) {
+      this.resumeRequested = false;
+      this.play();
+    }
+  }
+
   play(): void {
     this.assertActive("play");
     if (!this.state.animated) return;
+    if (this.suspended) { this.resumeRequested = true; return; }
     this.clock.play();
   }
 
   pause(): void {
     this.assertActive("pause");
+    this.resumeRequested = false;
     this.clock.pause();
   }
 
   togglePlayPause(): void {
-    this.state.isPlaying ? this.pause() : this.play();
+    this.playbackRequested ? this.pause() : this.play();
   }
 
   async seekFrame(frame: number): Promise<MediaFrameResult> {
@@ -277,7 +317,7 @@ export class MediaSession {
 
   beginScrub(): void {
     this.assertActive("beginScrub");
-    if (this.state.isPlaying) this.pause();
+    if (this.playbackRequested) this.pause();
     if (this.state.isScrubbing) return;
     // Taking scrub/inspection ownership invalidates a pending live candidate,
     // including when the clock was already paused. Restore accepted input at
@@ -505,6 +545,10 @@ export class MediaSession {
     return this.state;
   }
 
+  get acceptedFrame(): AcceptedMediaFrame | null {
+    return this.disposed ? null : this.snapshot;
+  }
+
   getPresentation(): RuntimePresentation {
     const result = this.lastResult;
     return Object.freeze({
@@ -618,6 +662,14 @@ export class MediaSession {
       graph,
       ...(frame.semantic !== undefined ? { semantic: frame.semantic } : {}),
     };
+    this.snapshot = Object.freeze({
+      frame: frame.frame, seconds: frame.frame / evaluator.info.fps, timelineSeconds: frame.seconds, facts: frame.facts,
+      revision: result.revision, inputRevision: this.inputRevision,
+      width: evaluator.info.width, height: evaluator.info.height, fps: evaluator.info.fps,
+      html: frame.html, compositeHtml: frame.compositeHtml,
+      ...(frame.semantic !== undefined ? { semantic: frame.semantic } : {}),
+      ...this.captureStyles,
+    });
     this.lastGraphHtml = frame.html;
     this.lastResult = result;
     this.acceptedRenderToken = token;
@@ -690,6 +742,10 @@ export class MediaSession {
     });
   }
 
+  private captureStyles: Pick<AcceptedMediaFrame, "inlineCss" | "stylesheets"> = {
+    inlineCss: [], stylesheets: [],
+  };
+
   private configurePresenter(evaluator: FrameEvaluator, options: MediaSessionOptions): void {
     const preResolved = options.fonts;
     const fontUrls = preResolved
@@ -704,6 +760,7 @@ export class MediaSession {
       ...evaluator.info.inlineCss,
     ];
     this.presenter.injectStyles(inlineCss, stylesheets, evaluator.info.tailwind);
+    this.captureStyles = { inlineCss: Object.freeze([...inlineCss]), stylesheets: Object.freeze([...stylesheets]) };
   }
 
   private applyPresenterPolicy(playerMode: PlayerMode, hasTailwind: boolean): void {

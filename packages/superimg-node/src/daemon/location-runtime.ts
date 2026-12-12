@@ -10,7 +10,7 @@ import type { JsonValue } from "@foxworth/boundary/program";
 import type { ObservationBus } from "@foxworth/harness";
 import { createFieldDeltaTracker } from "@foxworth/harness";
 import { compileTemplate, extractOutlineParts } from "@superimg/core";
-import { bundleTemplate, type MediaAuthoringFacadeModules } from "@superimg/core/bundler";
+import { bundleTemplateWithMap, type MediaAuthoringFacadeModules } from "@superimg/core/bundler";
 import type { AnyTemplateModule, OutlinePart } from "@superimg/types";
 import { prepareProjectExtensions } from "../config/index.js";
 
@@ -22,6 +22,9 @@ export interface CachedMediaCompilation {
   readonly module: AnyTemplateModule;
   readonly outline: readonly OutlinePart[];
   readonly revision: number;
+  readonly dependencies: readonly string[];
+  readonly dependencyDirectories: readonly string[];
+  readonly dependencyHashes: ReadonlyMap<string, string>;
 }
 
 export interface ProjectLocationRuntime {
@@ -46,6 +49,18 @@ function canonicalDir(dir: string): string {
   } catch {
     return abs;
   }
+}
+
+function dependenciesAreFresh(hashes: ReadonlyMap<string, string>): boolean {
+  for (const [file, expected] of hashes) {
+    try {
+      const actual = createHash("sha256").update(readFileSync(file)).digest("hex");
+      if (actual !== expected) return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
 }
 
 function resolveFallbackAuthoringFacades(projectRoot: string): MediaAuthoringFacadeModules | undefined {
@@ -84,18 +99,22 @@ export function createLocationManager(options: {
     const watchedFiles = new Set<string>();
     const statusDelta = createFieldDeltaTracker();
     let revision = 0;
+    let fullInvalidationRevision = 0;
+    const pendingInvalidations = new Set<Set<string>>();
     let watcher: ChokidarWatcherLike | null = null;
 
     const invalidate = (filePath?: string) => {
       if (!filePath) {
+        fullInvalidationRevision += 1;
         compiled.clear();
         return;
       }
       const abs = resolve(projectRoot, filePath);
-      compiled.delete(abs);
-      // Also clear cached entries that might import the changed sibling file.
-      if (abs.endsWith(".ts") || abs.endsWith(".js") || abs.endsWith(".json") || abs.endsWith(".css")) {
-        compiled.clear();
+      for (const changes of pendingInvalidations) changes.add(abs);
+      for (const [entry, cached] of compiled) {
+        if (entry === abs || cached.dependencies.includes(abs)) {
+          compiled.delete(entry);
+        }
       }
     };
 
@@ -138,50 +157,78 @@ export function createLocationManager(options: {
 
     async function compileEntry(rawEntry: string): Promise<CachedMediaCompilation> {
       const entryPath = resolve(projectRoot, rawEntry);
-      if (!existsSync(entryPath)) {
-        throw new Error(`Media entry not found: ${entryPath}`);
-      }
-      const rawBytes = readFileSync(entryPath);
-      const sourceHash = createHash("sha256").update(rawBytes).digest("hex");
-      const existing = compiled.get(entryPath);
-      if (existing && existing.sourceHash === sourceHash) {
-        return existing;
-      }
+      for (let attempt = 0; attempt < 3; attempt += 1) {
+        if (!existsSync(entryPath)) throw new Error(`Media entry not found: ${entryPath}`);
+        const existing = compiled.get(entryPath);
+        if (existing && dependenciesAreFresh(existing.dependencyHashes)) return existing;
+        if (existing) compiled.delete(entryPath);
 
-      const authoringFacades = resolveFallbackAuthoringFacades(projectRoot);
-      const code = await bundleTemplate(entryPath, {
-        projectRoot,
-        ...(authoringFacades ? { authoringFacades } : {}),
-        ...(extensions.rolldownPlugins.length > 0 ? { plugins: extensions.rolldownPlugins as never } : {}),
-      });
-      const evaluated = compileTemplate(code);
-      if (evaluated.error || !evaluated.media) {
-        throw evaluated.error ?? new Error(`Media entry "${rawEntry}" did not export a default SuperImg media definition.`);
+        const compileEpoch = fullInvalidationRevision;
+        const sourceSnapshots = new Map<string, string>();
+        const dependencyDirectories = new Set<string>();
+        const authoringFacades = resolveFallbackAuthoringFacades(projectRoot);
+        const changes = new Set<string>();
+        pendingInvalidations.add(changes);
+        const bundled = await bundleTemplateWithMap(entryPath, {
+          projectRoot,
+          ...(authoringFacades ? { authoringFacades } : {}),
+          ...(extensions.rolldownPlugins.length > 0 ? { plugins: extensions.rolldownPlugins as never } : {}),
+          onSourceRead(file, source) {
+            sourceSnapshots.set(resolve(file), createHash("sha256").update(source).digest("hex"));
+          },
+          onDependencies(inputs) {
+            for (const directory of inputs.directories) dependencyDirectories.add(resolve(directory));
+          },
+        }).finally(() => pendingInvalidations.delete(changes));
+        const dependencies = [...new Set([entryPath, ...(bundled.dependencies ?? []).map((file) => resolve(file))])];
+        const affectedDuringCompile = [...changes].some((changed) => {
+          return dependencies.includes(changed) || [...dependencyDirectories].some((directory) => {
+            const rel = relative(directory, changed);
+            return rel === "" || (rel !== ".." && !rel.startsWith(`..${sep}`));
+          });
+        });
+        const dependencyHashes = new Map<string, string>();
+        let inputsCurrent = compileEpoch === fullInvalidationRevision && !affectedDuringCompile;
+        for (const file of dependencies) {
+          try {
+            const consumedHash = sourceSnapshots.get(file);
+            const currentHash = createHash("sha256").update(readFileSync(file)).digest("hex");
+            if (consumedHash !== undefined && consumedHash !== currentHash) inputsCurrent = false;
+            dependencyHashes.set(file, currentHash);
+          } catch {
+            inputsCurrent = false;
+          }
+        }
+        if (!inputsCurrent) continue;
+
+        // A concurrent newer compile may already have published the current
+        // dependency snapshot while this one was bundling.
+        const concurrent = compiled.get(entryPath);
+        if (concurrent && dependenciesAreFresh(concurrent.dependencyHashes)) return concurrent;
+
+        const sourceHash = dependencyHashes.get(entryPath)!;
+        const evaluated = compileTemplate(bundled.code);
+        if (evaluated.error || !evaluated.media) {
+          throw evaluated.error ?? new Error(`Media entry "${rawEntry}" did not export a default SuperImg media definition.`);
+        }
+        const mod = evaluated.media;
+        const outline = extractOutlineParts(mod);
+        revision += 1;
+        const result: CachedMediaCompilation = {
+          entryPath, sourceHash, compiledAt: new Date().toISOString(), code: bundled.code,
+          module: mod, outline, revision, dependencies: Object.freeze(dependencies),
+          dependencyDirectories: Object.freeze([...dependencyDirectories]),
+          dependencyHashes,
+        };
+        compiled.set(entryPath, result);
+        options.observations.publish(
+          "media.compile.updated",
+          { entry: relative(projectRoot, entryPath).split(sep).join("/"), sourceHash, revision, partCount: outline.length },
+          { location: projectRoot },
+        );
+        return result;
       }
-      const mod = evaluated.media;
-      const outline = extractOutlineParts(mod);
-      revision += 1;
-      const result: CachedMediaCompilation = {
-        entryPath,
-        sourceHash,
-        compiledAt: new Date().toISOString(),
-        code,
-        module: mod,
-        outline,
-        revision,
-      };
-      compiled.set(entryPath, result);
-      options.observations.publish(
-        "media.compile.updated",
-        {
-          entry: relative(projectRoot, entryPath).split(sep).join("/"),
-          sourceHash,
-          revision,
-          partCount: outline.length,
-        },
-        { location: projectRoot },
-      );
-      return result;
+      throw new Error(`Media inputs changed repeatedly while compiling "${rawEntry}"; retry the request.`);
     }
 
     return {

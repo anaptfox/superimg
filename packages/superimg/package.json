@@ -1,6 +1,6 @@
 {
   "name": "@foxworth/superimg",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Responsive images and video from deterministic media programs",
   "type": "module",
   "main": "./dist/index.js",
@@ -233,21 +233,21 @@
       "default": "./dist/inspection/boundary.js"
     },
     "./browser-export": {
-      "types": "./dist/browser-export.d.ts",
       "react-server": {
         "types": "./dist/browser-export.react-server.d.ts",
         "default": "./dist/browser-export.react-server.js"
       },
+      "types": "./dist/browser-export.d.ts",
       "browser": "./dist/browser-export.js",
       "import": "./dist/browser-export.js",
       "default": "./dist/browser-export.js"
     },
     "./react": {
-      "types": "./dist/react/index.d.ts",
       "react-server": {
         "types": "./dist/react/react-server.d.ts",
         "default": "./dist/react/react-server.js"
       },
+      "types": "./dist/react/index.d.ts",
       "browser": "./dist/react/index.js",
       "import": "./dist/react/index.js",
       "default": "./dist/react/index.js"
@@ -266,11 +266,11 @@
       "default": "./dist/vite.js"
     },
     "./next": {
-      "types": "./dist/frameworks/next.d.ts",
       "react-server": {
         "types": "./dist/frameworks/next.react-server.d.ts",
         "default": "./dist/frameworks/next.react-server.js"
       },
+      "types": "./dist/frameworks/next.d.ts",
       "browser": "./dist/frameworks/next.js",
       "import": "./dist/frameworks/next.js",
       "default": "./dist/frameworks/next.js"
@@ -312,7 +312,31 @@
       "node": "./dist/internal/runtime-kernel.js",
       "default": "./dist/internal/runtime-kernel.js"
     },
-    "./package.json": "./package.json"
+    "./package.json": "./package.json",
+    "./testing": {
+      "types": "./dist/testing.d.ts",
+      "react-server": "./dist/testing.js",
+      "edge-light": "./dist/testing.js",
+      "workerd": "./dist/testing.js",
+      "deno": "./dist/testing.js",
+      "worker": "./dist/testing.js",
+      "browser": "./dist/testing.js",
+      "node": "./dist/testing.js",
+      "import": "./dist/testing.js",
+      "default": "./dist/testing.js"
+    },
+    "./display-list": {
+      "types": "./dist/display-list.d.ts",
+      "react-server": "./dist/display-list.js",
+      "edge-light": "./dist/display-list.js",
+      "workerd": "./dist/display-list.js",
+      "deno": "./dist/display-list.js",
+      "worker": "./dist/display-list.js",
+      "browser": "./dist/display-list.js",
+      "node": "./dist/display-list.js",
+      "import": "./dist/display-list.js",
+      "default": "./dist/display-list.js"
+    }
   },
   "scripts": {
     "build:node": "tsdown --config tsdown.node.ts",

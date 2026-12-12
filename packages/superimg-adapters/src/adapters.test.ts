@@ -49,6 +49,18 @@ describe("poster + serializable payload", () => {
     expect(() => assertSerializablePayload(payload)).not.toThrow();
   });
 
+  it("can build the same poster without resolving or walking the timeline", () => {
+    const ir = sampleIR();
+    const source = { sourceId: "hello", width: 1280, height: 720, durationSeconds: 2 };
+    const compact = payloadFromMediaIR(source);
+    expect(compact).toEqual(payloadFromMediaIR(ir));
+    expect(compact).not.toHaveProperty("media");
+    expect(payloadFromMediaIR(ir, { includeMedia: true }).media).toBe(ir);
+    expect(() => payloadFromMediaIR(source, { includeMedia: true })).toThrow(/resolved MediaIR/);
+    expect(() => payloadFromMediaIR({ ...source, width: 0 })).toThrow(/dimensions/);
+    expect(() => payloadFromMediaIR({ ...source, durationSeconds: Infinity })).toThrow(/duration/);
+  });
+
   it("payload poster markup is SSR-safe strings", () => {
     const payload = payloadFromMediaIR(sampleIR(), {
       includeMedia: true,

@@ -1,6 +1,5 @@
 //! RSC-safe payload builders — wrap adapters core; no Player / Playwright.
 
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   payloadFromMediaIR,
   renderPosterMarkup,
@@ -16,25 +15,8 @@ export {
   assertSerializablePayload,
 } from "@superimg/adapters";
 
-export type CreateServerPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  /** Include full Media IR on the payload (default true). */
-  includeMedia?: boolean;
-};
-
-/**
- * Build an RSC-safe payload for a Server Component / layout.
- * Do not pass template modules or render functions across this boundary.
- */
-export function createServerPayload(
-  ir: MediaIR,
-  options?: CreateServerPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type CreateServerPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as createServerPayload };
 
 /** SSR poster HTML string for Server Components without a client boundary. */
 export function posterHtml(payload: SerializableMediaPayload): string {

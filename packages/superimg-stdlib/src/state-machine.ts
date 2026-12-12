@@ -73,6 +73,11 @@ export interface StateMachineEvent<
   readonly inputs?: Partial<TInputs>;
 }
 
+// Interpolated numbers and colors may be values absent from any declared
+// pose. Preserve the field names without promising the endpoint literals.
+type BlendedValue<T> = T extends number ? number : T extends string ? string : T;
+type BlendedPose<T extends StateValueMap> = { readonly [K in keyof T]: BlendedValue<T[K]> };
+
 export interface StateMachineEvaluation<
   TStateId extends string = string,
   TValues extends StateValueMap = StateValueMap,
@@ -82,7 +87,7 @@ export interface StateMachineEvaluation<
   readonly transitioning: boolean;
   readonly progress: number;
   readonly weights: Readonly<Record<string, number>>;
-  readonly values: TValues;
+  readonly values: BlendedPose<TValues>;
   readonly inputs: Readonly<Record<string, unknown>>;
 }
 
@@ -245,7 +250,7 @@ export function evaluateStateMachine<
     transitioning: final.transitioning,
     progress: Number(final.progress.toFixed(4)),
     weights: Object.freeze(weights),
-    values: Object.freeze(final.values),
+    values: Object.freeze(final.values) as BlendedPose<Values>,
     inputs: Object.freeze({ ...currentInputs }),
   };
 }
@@ -345,7 +350,7 @@ export function defineStateMachine<
     states: Object.freeze({ ...spec.states }),
     transitions: Object.freeze([...spec.transitions]),
     ...(spec.defaultInputs !== undefined ? { defaultInputs: Object.freeze({ ...spec.defaultInputs }) } : {}),
-    evaluate(events, atSeconds, initialInputs) {
+    evaluate(events: readonly StateMachineEvent<TInputs>[], atSeconds: number, initialInputs?: Partial<TInputs>) {
       return evaluateStateMachine(machine, events, atSeconds, initialInputs);
     },
   });

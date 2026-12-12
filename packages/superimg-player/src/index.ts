@@ -1,5 +1,6 @@
 //! SuperImg Player - high-level browser playback/controller layer
 
+export type { AcceptedFrame, PlayerFrameOptions } from "./player-types.js";
 export { Player } from "./player.js";
 export type {
   PlayerOptions,

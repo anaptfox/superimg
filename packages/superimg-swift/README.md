@@ -2,7 +2,11 @@
 
 Native Apple player and on-device exporter for **iOS 18+**, **iPadOS 18+**, and **macOS 13+** powered by system `JavaScriptCore`, `CoreGraphics`, `CoreText`, `CoreAnimation`, and `AVFoundation` — zero WebView, zero Chromium, zero Bare.
 
-## Two ways to run SuperImg natively
+## Swift Package Manager
+
+For a local checkout, add `.package(path: "../superimg-public/packages/superimg-swift")` to your package dependencies. Adjust the relative path for your checkout. Link `.product(name: "SuperImg", package: "superimg-swift")` in your target dependencies.
+
+## Running SuperImg natively
 
 ### 1. Load a compiled `.superimg/` artifact (cross-OS `video()` / `image()` / `svg()`)
 
@@ -13,33 +17,27 @@ superimg check examples/basics/hello-world/hello-world.media.ts --target native
 superimg compile examples/basics/hello-world/hello-world.media.ts --target native -o HelloWorld.superimg
 ```
 
-Add `HelloWorld.superimg` as a folder reference in your app bundle, then load and play or scrub it:
+Keep `HelloWorld.superimg` as a directory. Use a folder reference in your app bundle or declare `.copy("HelloWorld.superimg")` in SwiftPM target resources and pass `in: .module` to `load`. Run the following code on the main actor.
 
 ```swift
 import SuperImg
 
-let artifact = try await SuperImgArtifact.load(directory: artifactURL)
-let player = await MainActor.run { SuperImgTimelinePlayer(artifact: artifact) }
-
-// Live data patch & scrub — runs inside bundled JavaScriptCore
-await MainActor.run {
-    player.setDataPatch(#"{"title":"Cross-OS SuperImg"}"#)
-    player.seek(toSeconds: 2.5)
-}
+struct Patch: Encodable { let title: String }
+let artifact = try await SuperImgArtifact.load(named: "HelloWorld")
+let player = try SuperImgTimelinePlayer(artifact: artifact, patch: Patch(title: "First edition"))
+try player.setDataPatch(encodable: Patch(title: "Second edition"))
+player.seek(toSeconds: 2.5)
 ```
 
-Mount `player` in:
-- **macOS:** `SuperImgMacCanvas` (`NSView`) or `SuperImgMacSurface` (`SwiftUI`)
-- **iOS / iPadOS:** `SuperImgCanvas` (`UIView`) or `SuperImgSurface` (`SwiftUI`)
+Mount the player in `SuperImgMacCanvas` or `SuperImgMacSurface` on macOS, or `SuperImgCanvas` or `SuperImgSurface` on iOS and iPadOS. For Metal, `frame.hitTest(point, in: view.bounds.size, entityOnly: true)` uses the same centered aspect fit as the canvas and ignores the letterbox margins.
 
-### 2. Export MP4 directly on device (`AVAssetWriter`, zero FFmpeg)
+### 2. Export from the player
+
+Each request captures the selected edition and data patch when it starts. The PNG defaults to the current playhead. The MP4 covers the full timeline.
 
 ```swift
-let mp4URL = try await SuperImgExporter.exportMP4(
-    artifact: artifact,
-    to: destinationURL,
-    dataPatchJSON: #"{"title":"Rendered on Apple Silicon"}"#
-)
+let png = try await player.renderPNG()
+let mp4URL = try await player.exportMP4(to: destinationURL)
 ```
 
 ### 3. Live app-driven `Scene` with atomic anchors (e.g. Sunday Meadow)

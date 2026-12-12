@@ -27,6 +27,7 @@ export {
   span,
   env,
   seededRandom,
+  type EnvelopeOptions,
   type WindowEasing,
 } from "@superimg/stdlib/math";
 
@@ -85,7 +86,7 @@ export {
 } from "@superimg/stdlib/stagger";
 export { oscillate, loop, pingpong, wiggle, type OscillateOpts, type LoopOpts, type WiggleOpts } from "@superimg/stdlib/oscillate";
 export { interpolate } from "@superimg/stdlib/interpolate-number";
-export { mergeMotion, composeMotion, layoutPhases } from "@superimg/stdlib/director";
+export { mergeMotion, composeMotion, layoutPhases, type DirectorClip } from "@superimg/stdlib/director";
 export * from "@superimg/stdlib/motion-vocabulary";
 
 // Timing, safe areas & responsive helpers

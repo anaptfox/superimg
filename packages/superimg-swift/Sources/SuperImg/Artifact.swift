@@ -155,6 +155,16 @@ public actor SuperImgArtifact {
         return SuperImgVideoFrameProvider(videos: videoAssets)
     }
 
+    /// Resolve a bundled Name.superimg directory using the same integrity
+    /// checks as load(directory:). Pass just the resource name, without extension.
+    public static func load(named name: String, in bundle: Bundle = .main) async throws -> SuperImgArtifact {
+        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"),
+              let directory = bundle.url(forResource: name, withExtension: "superimg") else {
+            throw SuperImgError.missingProgram("\(name).superimg")
+        }
+        return try await load(directory: directory)
+    }
+
     public static func load(
         directory: URL,
         runtimeScriptURL: URL? = nil,
@@ -679,6 +689,42 @@ public final class SuperImgTimelinePlayer {
         self.artifact = artifact
         self.edition = edition
         self.dataPatchJSON = dataPatchJSON
+    }
+
+    /// Encode an object once. Preserve nil as "no override".
+    public convenience init<Patch: Encodable>(
+        artifact: SuperImgArtifact, edition: String? = nil, patch: Patch?
+    ) throws {
+        try self.init(artifact: artifact, edition: edition, dataPatchJSON: patch.map(Self.encodePatch))
+    }
+
+    private static func encodePatch<Patch: Encodable>(_ patch: Patch) throws -> String {
+        let data = try JSONEncoder().encode(patch)
+        guard try JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) is [String: Any] else {
+            throw SuperImgError.invalidFrame("A data patch must encode a JSON object")
+        }
+        return String(decoding: data, as: UTF8.self)
+    }
+
+    /// An encoding failure leaves the current revision untouched.
+    public func setDataPatch<Patch: Encodable>(encodable patch: Patch) throws {
+        setDataPatch(try Self.encodePatch(patch))
+    }
+
+    /// Capture the current edition and patch before leaving the main actor.
+    public func renderPNG(at seconds: Double? = nil, scale: CGFloat = 1) async throws -> Data {
+        let request = SuperImgSampleRequest(seconds: seconds ?? currentSeconds, edition: edition)
+        let patch = dataPatchJSON
+        return try await artifact.renderPNG(request, dataPatchJSON: patch, scale: scale)
+    }
+
+    /// Export the full timeline, independent of playback and subsequent patch changes.
+    public func exportMP4(to url: URL, scale: CGFloat = 1) async throws -> URL {
+        let selectedEdition = edition
+        let patch = dataPatchJSON
+        return try await SuperImgExporter.exportMP4(
+            artifact: artifact, to: url, dataPatchJSON: patch, edition: selectedEdition, scale: scale
+        )
     }
 
     internal func addObserver(_ observer: SuperImgTimelineObserver) {

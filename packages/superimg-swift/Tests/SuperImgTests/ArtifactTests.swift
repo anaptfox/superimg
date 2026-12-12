@@ -1,3 +1,4 @@
+import AVFoundation
 import CoreGraphics
 import CryptoKit
 import Foundation
@@ -320,6 +321,35 @@ final class ArtifactTests: XCTestCase {
         XCTAssertEqual(sampled.ops.last?.lines?.first?.text, "Timeline")
         XCTAssertEqual(sampled.anchors.first?.x, 18)
 
+        await artifact.dispose()
+    }
+
+    @MainActor
+    func testTypedPatchAndEditionExport() async throws {
+        struct Patch: Encodable { let title: String }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("typed-\(UUID().uuidString).superimg")
+        try writeArtifactFixture(to: dir)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let artifact = try await SuperImgArtifact.load(directory: dir, runtimeSource: Self.mockRuntimeJS)
+        let player = try SuperImgTimelinePlayer(artifact: artifact, edition: "square", patch: Patch(title: "Maple"))
+        let viewport = SuperImgViewport(width: 80, height: 80, scale: 1)
+        let sampled = try await player.sampleCurrentFrame(viewport: viewport)
+        XCTAssertEqual(sampled.ops.last?.lines?.first?.text, "Maple")
+        try player.setDataPatch(encodable: Patch(title: "Nell"))
+        XCTAssertThrowsError(try player.setDataPatch(encodable: 123))
+        XCTAssertEqual(player.revision, 1)
+        let next = try await player.sampleCurrentFrame(viewport: viewport)
+        XCTAssertEqual(next.ops.last?.lines?.first?.text, "Nell")
+        player.seek(toSeconds: 1)
+        let png = try await player.renderPNG()
+        let expected = try await artifact.renderPNG(.init(seconds: 1, edition: "square"), dataPatchJSON: #"{"title":"Nell"}"#)
+        XCTAssertEqual(png, expected)
+        let url = try await player.exportMP4(to: dir.appendingPathComponent("movie.mp4"), scale: 2)
+        let movie = AVURLAsset(url: url)
+        let tracks = try await movie.loadTracks(withMediaType: .video)
+        let size = try await XCTUnwrap(tracks.first).load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 160, height: 160))
+        XCTAssertEqual(player.currentSeconds, 1)
         await artifact.dispose()
     }
 

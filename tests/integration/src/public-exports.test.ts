@@ -28,6 +28,10 @@ describe("assembled public package", () => {
     expect(runtime.check).toBeTypeOf("function");
     expect(runtime.inspect).toBeTypeOf("function");
     expect(runtime.render).toBeTypeOf("function");
+    expect(runtime.planOutputs).toBeTypeOf("function");
+    expect((await import("@foxworth/superimg/testing")).expectMedia).toBeTypeOf("function");
+    expect((await import("@foxworth/superimg/display-list")).displayListToSvg).toBeTypeOf("function");
+    expect(player.createDomPlayer).toBeTypeOf("function");
     expect(runtime.exportMedia).toBeTypeOf("function");
     expect(htmlRuntime.renderToHtml).toBeTypeOf("function");
     expect(interactions.createMediaInteractionMount).toBeTypeOf("function");

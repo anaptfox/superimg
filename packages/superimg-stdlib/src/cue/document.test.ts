@@ -109,3 +109,11 @@ it("does not group across an untimed span or an overlapping caption", () => {
   expect(result.cues.map(c => c.text)).toEqual(["one", "two", "overlap"]);
   expect(result.unmappedIds).toEqual(["missing"]);
 });
+
+it("returns one projection with source timing, cuts and unmapped evidence", () => {
+  const map = createKeptRangeMap(source, [{ startSeconds: 2, endSeconds: 3 }]);
+  const cut = projectMappedCaptions(transcript, { ...map, durationSeconds: 999 });
+  expect(cut).toMatchObject({ map, durationSeconds: 1, removedIds: ["b"], unmappedIds: ["c"] });
+  expect(cut.spans[0]).toMatchObject({ sourceId: "a", clipped: true, granularity: "word" });
+  expect(cut.cues[0]).toMatchObject(cut.spans[0]!.outputRange);
+});

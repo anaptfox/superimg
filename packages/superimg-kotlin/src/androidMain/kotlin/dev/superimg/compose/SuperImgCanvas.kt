@@ -38,6 +38,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
+import dev.superimg.BoundedReuseCache
 import dev.superimg.CoalescedFrameScheduler
 import dev.superimg.DisplayAnchor
 import dev.superimg.DisplayBlendMode
@@ -51,6 +52,7 @@ import dev.superimg.DisplayOp
 import dev.superimg.DisplayPaint
 import dev.superimg.DisplayStroke
 import dev.superimg.LoadedSuperImgArtifact
+import dev.superimg.PlaybackClock
 import dev.superimg.SuperImgArtifactSession
 import dev.superimg.SuperImgBenchmark
 import dev.superimg.SuperImgViewport
@@ -198,7 +200,7 @@ public fun SuperImgCanvas(
     revision: Long = 0L,
     onFrameApplied: ((SuperImgAppliedFrame) -> Unit)? = null,
 ) {
-    val pathCache = remember { HashMap<String, Path>() }
+    val pathCache = remember { BoundedReuseCache<String, Path>(DisplayListAndroidRenderer.PATH_CACHE_CAPACITY) }
     val latestOnFrameApplied by rememberUpdatedState(onFrameApplied)
 
     Canvas(modifier = modifier.fillMaxSize()) {
@@ -305,18 +307,9 @@ public fun SuperImgCanvas(
             )
         }
 
-        LaunchedEffect(viewport) {
+        LaunchedEffect(scheduler, viewport, playback, requestedSeconds, data, edition, revision) {
             scheduler.invalidateGeneration()
-        }
-
-        LaunchedEffect(revision, data, edition) {
             scheduler.bumpRevision()
-            if (playback is SuperImgPlayback.OnDemand && widthPx > 0.0 && heightPx > 0.0) {
-                scheduler.enqueue(requestedSeconds, viewport, data, edition)
-            }
-        }
-
-        LaunchedEffect(playback, viewport, requestedSeconds, data, edition) {
             if (widthPx <= 0.0 || heightPx <= 0.0) return@LaunchedEffect
             when (playback) {
                 is SuperImgPlayback.OnDemand -> {
@@ -325,21 +318,19 @@ public fun SuperImgCanvas(
                 is SuperImgPlayback.Automatic -> {
                     val fps = playback.framesPerSecond.coerceAtLeast(1)
                     val duration = session.artifact.media.clock.durationSeconds
+                    val clock = PlaybackClock(duration, playback.loop)
                     val minIntervalNs = 1_000_000_000L / fps
                     var originNs = -1L
                     var lastTickNs = -1L
-                    while (true) {
+                    var completed = false
+                    while (!completed) {
                         withFrameNanos { frameNs ->
                             if (originNs < 0L) originNs = frameNs
                             if (lastTickNs < 0L || frameNs - lastTickNs >= minIntervalNs) {
                                 lastTickNs = frameNs
                                 val rawSec = (frameNs - originNs) / 1_000_000_000.0
-                                val sec = if (playback.loop && duration > 0.0) {
-                                    rawSec % duration
-                                } else {
-                                    rawSec
-                                }
-                                scheduler.enqueue(sec, viewport, data, edition)
+                                scheduler.enqueue(clock.sampleSeconds(rawSec), viewport, data, edition)
+                                if (clock.isComplete(rawSec)) completed = true
                             }
                         }
                     }
@@ -366,6 +357,9 @@ public fun SuperImgCanvas(
  * [SuperImgCanvas] and [dev.superimg.export.SuperImgMediaCodecExporter].
  */
 public object DisplayListAndroidRenderer {
+    /** Maximum distinct path strings retained per playback or export cache. */
+    public const val PATH_CACHE_CAPACITY: Int = 256
+
     public fun drawFrame(
         canvas: Canvas,
         viewportWidthPx: Float,
@@ -373,7 +367,7 @@ public object DisplayListAndroidRenderer {
         frame: DisplayListFrame,
         sprites: Map<String, SuperImgSprite> = emptyMap(),
         typefaces: SuperImgTypefaceRegistry = SuperImgTypefaceRegistry.Empty,
-        pathCache: MutableMap<String, Path>? = null,
+        pathCache: BoundedReuseCache<String, Path>? = null,
     ) {
         if (viewportWidthPx <= 0f || viewportHeightPx <= 0f || frame.width <= 0.0 || frame.height <= 0.0) {
             return
@@ -511,16 +505,15 @@ public object DisplayListAndroidRenderer {
         canvas: Canvas,
         op: DisplayOp.Path,
         paint: Paint,
-        pathCache: MutableMap<String, Path>?,
+        pathCache: BoundedReuseCache<String, Path>?,
     ) {
         val fillType = when (op.fillRule) {
             DisplayFillRule.EVENODD -> Path.FillType.EVEN_ODD
             DisplayFillRule.NONZERO, null -> Path.FillType.WINDING
         }
         val cacheKey = "${fillType.name}:${op.d}"
-        val androidPath = pathCache?.get(cacheKey) ?: buildAndroidPath(op.d, fillType).also {
-            pathCache?.put(cacheKey, it)
-        }
+        val androidPath = pathCache?.getOrBuild(cacheKey) { buildAndroidPath(op.d, fillType) }
+            ?: buildAndroidPath(op.d, fillType)
 
         val boundsRect = RectF(
             op.bounds.x.toFloat(),

@@ -613,8 +613,8 @@ function markCompileErrorStale(message: string): void {
   setStatus(`Stale preview · ${message}`);
 }
 
-export async function reloadTemplate(): Promise<void> {
-  await applyPreviewUpdate("manual");
+export async function reloadTemplate(options: { automatic?: boolean } = {}): Promise<void> {
+  await applyPreviewUpdate(options.automatic ? "automatic" : "manual");
 }
 
 /**
@@ -625,7 +625,7 @@ export async function applyMarkupUpdate(): Promise<void> {
   await applyPreviewUpdate("markup");
 }
 
-type PreviewUpdateKind = "manual" | "markup" | "intent" | "clock";
+type PreviewUpdateKind = "manual" | "automatic" | "markup" | "intent" | "clock";
 
 /** Every reload path shares one epoch from network preparation to UI acceptance. */
 async function applyPreviewUpdate(kind: PreviewUpdateKind, playheadFrame?: number, retryIntentFailure = true): Promise<boolean | null> {
@@ -703,6 +703,7 @@ async function applyPreviewUpdate(kind: PreviewUpdateKind, playheadFrame?: numbe
     request.checkpoint();
     const messages = {
       manual: ["Template reloaded", "Template reloaded"],
+      automatic: ["Preview updated", "Preview updated"],
       markup: ["Preview updated", "Markup update (playhead preserved)"],
       intent: ["Intent updated (selection preserved)", "Intent-compatible reload"],
       clock: ["Timing changed (playhead clamped)", `Clock change · frame ${clamped}`],
@@ -990,14 +991,14 @@ async function initPlayer() {
     setStatus("Ready - Click Play to start preview");
     initShortcuts(() => previewInspector?.mode === "inspection" ? null : player, reloadTemplate, openExportPanel);
     connectWebSocket({
-      reloadTemplate: () => { invalidateCollectionSnapshotForHmr(); return reloadTemplate(); },
-      refreshMediaIR: () => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate() : refreshMediaIR(); },
-      applyMarkupUpdate: () => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate() : applyMarkupUpdate(); },
-      applyIntentCompatibleUpdate: (frame) => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate() : applyIntentCompatibleUpdate(frame); },
-      applyClockChangeUpdate: (frame) => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate() : applyClockChangeUpdate(frame); },
+      reloadTemplate: () => { invalidateCollectionSnapshotForHmr(); return reloadTemplate({ automatic: true }); },
+      refreshMediaIR: () => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate({ automatic: true }) : refreshMediaIR(); },
+      applyMarkupUpdate: () => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate({ automatic: true }) : applyMarkupUpdate(); },
+      applyIntentCompatibleUpdate: (frame) => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate({ automatic: true }) : applyIntentCompatibleUpdate(frame); },
+      applyClockChangeUpdate: (frame) => { invalidateCollectionSnapshotForHmr(); return shouldReloadSelectedProjection() ? reloadTemplate({ automatic: true }) : applyClockChangeUpdate(frame); },
       applyCompileErrorStale: (message) => {
         invalidateCollectionSnapshotForHmr();
-        if (shouldReloadSelectedProjection()) void reloadTemplate();
+        if (shouldReloadSelectedProjection()) void reloadTemplate({ automatic: true });
         else applyCompileErrorStale(message);
       },
     });

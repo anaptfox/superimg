@@ -101,6 +101,7 @@ import { createMemoryTakeStore } from "@foxworth/superimg/takes";
 import {
   extractOutlineParts,
   inspectMotion,
+  planOutputs,
   inspectTrajectories,
   diffTrajectories,
   renderContactSheet,
@@ -110,6 +111,8 @@ import {
   encodeDisplayListBinary,
   decodeDisplayListBinary,
 } from "@foxworth/superimg/runtime";
+import { expectMedia } from "@foxworth/superimg/testing";
+import { displayListToSvg, validateDisplayListFrame } from "@foxworth/superimg/display-list";
 import { superimgHostVite } from "@foxworth/superimg/vite";
 import { defineInteractive, recordPath } from "@foxworth/superimg/interactive";
 
@@ -223,8 +226,13 @@ if (!Array.isArray(vitePlugins) || vitePlugins.length < 4) {
 // 5. Phase 1.5 checks: trajectories, causal diff, unified verify(), 2D spatial layout, Boundary-aligned protocol envelope & SpatialPin
 const traj = inspectTrajectories(storyFilm, { times: [0, 1.1] });
 const trajDiff = diffTrajectories(traj, traj);
-if (!trajDiff.equal) {
+if (trajDiff.status !== "equal") {
   throw new Error("Identical trajectories should diff equal");
+}
+expectMedia(trajDiff).toHavePreservedPosition("hero-title");
+const plan = planOutputs(storyFilm, { format: "png", at: "1s" });
+if (!renderToHtml({target: plan.targets[0]}).includes("Canary") || verify(plan).results.length !== 1) {
+  throw new Error("Output plan failed");
 }
 const verified = verify(storyFilm, { times: [0, 1.1], contactSheet: { columns: 2, tileSize: 200 } });
 if (!verified.contactSheet || verified.temporal.sampleCount !== 2) {
@@ -277,6 +285,13 @@ const rigInputs = defineInputs({
   glow: input.number(3, { min: 0, max: 12 }),
   puff: input.trigger({ label: "Puff" }),
 });
+const typed = image({ inputs: rigInputs, render: ctx => Text({}, ctx.data.mood) });
+if (false) {
+  // @ts-expect-error the enum is inferred from rigInputs
+  verify(typed, { data: { mood: "unknown" } });
+  // @ts-expect-error a still patch must also honor the controls
+  renderStillHtml(typed, { data: { glow: "wrong" } });
+}
 const swiftBindings = generateInputBindings(rigInputs, { lang: "swift", name: "RigInputs" });
 const kotlinBindings = generateInputBindings(rigInputs, { lang: "kotlin", name: "RigInputs" });
 if (!swiftBindings.includes("struct RigInputs") || !kotlinBindings.includes("data class RigInputs")) {
@@ -348,6 +363,9 @@ const encodedDl = encodeDisplayListBinary({
   issues: [],
 });
 const decodedDl = decodeDisplayListBinary(encodedDl);
+if (validateDisplayListFrame(decodedDl).length || !displayListToSvg(decodedDl).includes("<path")) {
+  throw new Error("DisplayList projection failed");
+}
 if (decodedDl.ops.length !== 1 || decodedDl.ops[0]?.feather !== 2.5) {
   throw new Error("Unexpected binary DisplayList round-trip");
 }
@@ -368,7 +386,6 @@ console.log("✓ Downstream canary passed (strict .d.ts compile + Phase 0, 1, 1.
       "NodeNext",
       "--moduleResolution",
       "NodeNext",
-      "--skipLibCheck",
       "--outDir",
       join(workDir, "out"),
       consumerTs,
@@ -381,6 +398,58 @@ console.log("✓ Downstream canary passed (strict .d.ts compile + Phase 0, 1, 1.
     cwd: workDir,
     stdio: "inherit",
   });
+  // Exercise the actual package conditions from a client with React installed.
+  function linkPeer(name, from = superimgNodeModules) {
+    const dest = join(workDir, "node_modules", name);
+    if (existsSync(dest)) return;
+    mkdirSync(dirname(dest), { recursive: true });
+    symlinkSync(join(from, name), dest);
+  }
+  for (const peer of ["@types/react", "react", "react-dom"]) linkPeer(peer);
+  const serverTs = join(workDir, "server.ts");
+  writeFileSync(serverTs, `import { captureHtmlArtifact } from "@foxworth/superimg/browser-export";
+import { Player } from "@foxworth/superimg/react";
+import { MediaPlayerIsland } from "@foxworth/superimg/next";
+if (false) {
+  // @ts-expect-error no client capture in Server Components
+  captureHtmlArtifact("<p/>", { width: 100, height: 100 });
+  // @ts-expect-error client Player cannot receive props here
+  Player({} as never);
+  // @ts-expect-error the Next client island cannot receive props here
+  MediaPlayerIsland({} as never);
+}
+for (const stub of [captureHtmlArtifact, Player, MediaPlayerIsland]) {
+  let threw = false;
+  try { stub(); } catch (err) { threw = /client/i.test(String(err)); }
+  if (!threw) throw new Error("Expected client-only server stub");
+}`);
+  const opts = { cwd: workDir, stdio: "inherit" };
+  execFileSync(tscBin, ["--strict", "--target", "ES2022", "--module", "NodeNext",
+    "--customConditions", "react-server", "--outDir", "out", serverTs], opts);
+  execFileSync(process.execPath, ["--conditions=react-server", "out/server.js"], opts);
+
+  const nodeDir = join(repoRoot, "packages", "superimg-node-public", "node_modules");
+  const nodeTarget = join(workDir, "node_modules", "@foxworth", "superimg-node");
+  mkdirSync(nodeTarget, { recursive: true });
+  execFileSync("tar", ["-xzf", join(distReleaseDir, "foxworth-superimg-node-" + packedPkg.version + ".tgz"),
+    "-C", nodeTarget, "--strip-components=1"]);
+  const nodePkg = JSON.parse(readFileSync(join(nodeTarget, "package.json"), "utf8"));
+  for (const name of [...Object.keys(nodePkg.dependencies), "@foxworth/boundary", "@foxworth/sigil"]) linkPeer(name, nodeDir);
+  linkPeer("@types/node", join(repoRoot, "node_modules"));
+  const hostTs = join(workDir, "host.ts");
+  writeFileSync(hostTs, `import { defineMediaLib } from "@foxworth/superimg-node/plugins";
+import { prepareSource, type PreparedPreview } from "@foxworth/superimg-node/source";
+const lib = defineMediaLib({ id: "demo", version: "1", extensions: ["demo"] });
+if (lib.extensions[0] !== ".demo") throw Error("Media library registration failed");
+if (false) {
+  const source: PreparedPreview = await prepareSource(".", "scene", { kind: "singular", preview: true });
+  await source.dependencies.verify();
+  source.resources.forBrowser();
+}`);
+  execFileSync(tscBin, ["--strict", "--target", "ES2022", "--module", "NodeNext",
+    "--outDir", "out", hostTs], opts);
+  execFileSync(process.execPath, ["out/host.js"], opts);
+  console.log("✓ Packed React Server Components and Node plugin host passed");
 } finally {
   rmSync(workDir, { recursive: true, force: true });
 }

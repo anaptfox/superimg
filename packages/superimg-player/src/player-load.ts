@@ -18,7 +18,8 @@ export async function prepareSessionLoad(
 ) {
   assertPassivePlayerInput(input);
   const load = await import("./player-load-core.js");
-  return load.prepareSessionLoad(input, options, size);
+  const prepared = await load.prepareSessionLoad(input, options, size);
+  return { ...prepared, controls: load.preparePlayerInputs(prepared.sessionInput, options.data) };
 }
 
 function assertPassivePlayerInput(input: PlayerInput): void {

@@ -21,6 +21,8 @@ npm install -D @foxworth/superimg-cli
 
 ---
 
+[Upgrade to 0.4](docs/sdk-04.md) · [Review one edit across four covers](examples/sdk-review/README.md) · [Export and play a campaign](examples/sdk-delivery/README.md)
+
 ## Why Baked Pixels Trap Your Work
 
 Generating one-off HTML or raw pixels is cheap now. **Making media deterministic, verifiable, cross-platform, and editable by teams is not.** When you need a vertical reel, a square card, localized campaign kits, a live native/web preview, and causal visual CI—opaque `.mp4`/`.png` files force you to rebuild and re-check everything by hand.

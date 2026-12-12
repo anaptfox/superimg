@@ -205,6 +205,34 @@ public struct DisplayListFrame:Decodable,Equatable,Sendable {
      self.ops = ops; self.anchors = anchors; self.issues = issues
  }
 
+ /// Centered aspect-fit transform shared with the Metal renderer.
+ public func viewportTransform(in size: CGSize) -> CGAffineTransform? {
+     Self.aspectFit(CGSize(width: width, height: height), in: size)
+ }
+
+ internal static func aspectFit(_ canvas: CGSize, in size: CGSize) -> CGAffineTransform? {
+     guard canvas.width.isFinite, canvas.height.isFinite, canvas.width > 0, canvas.height > 0,
+           size.width.isFinite, size.height.isFinite, size.width > 0, size.height > 0 else { return nil }
+     let scale = min(size.width / canvas.width, size.height / canvas.height)
+     guard scale.isFinite, scale > 0 else { return nil }
+     return CGAffineTransform(
+         a: scale, b: 0, c: 0, d: scale,
+         tx: (size.width - canvas.width * scale) / 2,
+         ty: (size.height - canvas.height * scale) / 2
+     )
+ }
+
+ /// Point and viewport size are in the same units. Letterbox margins never hit.
+ public func hitTest(_ point: CGPoint, in size: CGSize, entityOnly: Bool = false) -> DisplayHitMatch? {
+     hitTestAll(point, in: size, entityOnly: entityOnly).first
+ }
+
+ public func hitTestAll(_ point: CGPoint, in size: CGSize, entityOnly: Bool = false) -> [DisplayHitMatch] {
+     guard let viewport = viewportTransform(in: size),
+           CGRect(x: 0, y: 0, width: width, height: height).applying(viewport).contains(point) else { return [] }
+     return hitTestAll(point, viewportTransform: viewport, entityOnly: entityOnly)
+ }
+
  /// Hit-test a point in viewport coordinates (or authored coordinates when `viewportTransform == .identity`),
  /// walking draw operations in reverse paint order (topmost visual element first) and honoring clips,
  /// 2D affine transforms, corner radii, ellipses, and SVG path fill/stroke geometry.

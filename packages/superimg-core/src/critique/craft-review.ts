@@ -11,10 +11,12 @@ import type {
   OutlinePart,
   Program,
 } from "@superimg/types";
+import { validateInputValues } from "@superimg/types";
 import { readTimeSeconds, wordCount } from "@superimg/stdlib/timing";
 import { lintStateMachine, type StateMachineDefinition } from "@superimg/stdlib/state-machine";
 import { walkMediaTree, type TreeNodeSemantics } from "@superimg/stdlib/tree/walk";
-import { time } from "../composition/time.js";
+import { time, leafReviewKey, type LeafReview } from "../composition/time.js";
+import { compareObservations } from "./trajectory-comparison.js";
 import {
   buildContactSheetHtml,
   type ContactSheetOptions,
@@ -87,6 +89,13 @@ export interface AudioCraftMetrics {
 }
 
 export interface EntityFrameSample {
+  /** Qualified program leaf and explicit node identity for disambiguating repeated entities. */
+  readonly occurrence?: string;
+  readonly id?: string;
+  readonly path?: string;
+  readonly group?: string;
+  readonly sourceRef?: string;
+  readonly origin?: MediaOriginRef;
   readonly frame: number;
   readonly seconds: number;
   readonly partId?: string;
@@ -111,8 +120,10 @@ export interface EntityTrajectory {
   readonly maxOpacity: number;
 }
 
-export interface TrajectoryInspectionOptions {
-  readonly data?: Record<string, unknown>;
+export interface TrajectoryInspectionOptions<D = Record<string, unknown>> {
+  readonly revision?: string;
+  readonly edition?: string;
+  readonly data?: Partial<D>;
   readonly fps?: number;
   readonly size?: CanvasSize;
   readonly width?: number;
@@ -123,6 +134,16 @@ export interface TrajectoryInspectionOptions {
 }
 
 export interface TrajectoryInspectionReport {
+  readonly revision?: string;
+  readonly edition?: string;
+  readonly requestedTimes: readonly number[];
+  /** Includes successfully observed empty frames. Missing entries are never evidence of absence. */
+  readonly observations: readonly {
+    readonly seconds: number;
+    readonly frame: number;
+    readonly encodedSeconds: number;
+    readonly inTransition?: boolean;
+  }[];
   readonly width: number;
   readonly height: number;
   readonly fps: number;
@@ -136,12 +157,19 @@ export type TrajectoryDiffChangeKind =
   | "added"
   | "removed"
   | "moved"
+  | "resized"
   | "text-changed"
   | "visibility-changed"
   | "new-overlap"
   | "new-clip";
 
 export interface TrajectoryDiffChange {
+  readonly beforeSeconds: number;
+  readonly afterSeconds: number;
+  readonly beforeSample?: EntityFrameSample;
+  readonly afterSample?: EntityFrameSample;
+  readonly otherBeforeSample?: EntityFrameSample;
+  readonly otherAfterSample?: EntityFrameSample;
   readonly kind: TrajectoryDiffChangeKind;
   readonly entity: string;
   readonly sourceRef?: string;
@@ -158,7 +186,13 @@ export interface TrajectoryDiffChange {
   readonly overlapArea?: number;
 }
 
-export interface TrajectoryDiffOptions extends TrajectoryInspectionOptions {
+export interface TrajectoryDiffOptions<B = Record<string, unknown>, A = B> extends TrajectoryInspectionOptions<B & A> {
+  readonly before?: TrajectoryInspectionOptions<B>;
+  readonly after?: TrajectoryInspectionOptions<A>;
+  /** Explicit corresponding source times for retimed material. Replaces the default shared schedule. */
+  readonly timePairs?: readonly { readonly before: number; readonly after: number }[];
+  /** Map after bounds into before pixels when the canvases differ. */
+  readonly normalizeCanvas?: boolean;
   /** Minimum Euclidean movement in px to report a `moved` change (default 2). */
   readonly moveThresholdPx?: number;
   /** Minimum opacity delta to report a `visibility-changed` change (default 0.1). */
@@ -167,14 +201,26 @@ export interface TrajectoryDiffOptions extends TrajectoryInspectionOptions {
   readonly overlapAreaThreshold?: number;
 }
 
-export interface TrajectoryDiffReport {
-  readonly equal: boolean;
+export type TrajectoryDiffReport = (
+  | { readonly status: "equal" }
+  | { readonly status: "changed" }
+  | { readonly status: "incomplete" }
+) & {
+  readonly matched: readonly { readonly before: number; readonly after: number }[];
+  readonly missing: readonly {
+    readonly reason: "unobserved" | "ambiguous" | "canvas" | "clock" | "transition" | "schedule";
+    readonly side?: "before" | "after";
+    readonly seconds?: number;
+    readonly entity?: string;
+    readonly occurrence?: string;
+  }[];
   readonly changes: readonly TrajectoryDiffChange[];
   readonly before: TrajectoryInspectionReport;
   readonly after: TrajectoryInspectionReport;
 }
 
 export interface SampledFrameSnapshot {
+  readonly inTransition?: boolean;
   readonly seconds: number;
   readonly frame: number;
   readonly nodes: readonly TreeNodeSemantics[];
@@ -279,11 +325,13 @@ export interface CraftReport {
   readonly audio?: AudioCraftMetrics;
 }
 
-export interface VerifyOptions extends CheckCraftOptions {
+export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCraftOptions, "data"> {
+  /** Merge a typed patch with the definition's sample for every verification pass. */
+  readonly data?: Partial<D>;
   /** Include loop-seam verification (defaults to true when `config.temporal === "loop"`). */
-  readonly loop?: boolean | CheckMediaLoopSeamOptions;
+  readonly loop?: boolean | (Omit<CheckMediaLoopSeamOptions, "data"> & { data?: Partial<D> });
   /** Include deterministic HTML contact sheet (`true` for defaults or explicit options). */
-  readonly contactSheet?: boolean | RenderContactSheetOptions;
+  readonly contactSheet?: boolean | (Omit<RenderContactSheetOptions, "data"> & { data?: Partial<D> });
 }
 
 export interface VerifyReport extends CraftReport {
@@ -532,6 +580,8 @@ function buildStructuralSignature(nodes: readonly TreeNodeSemantics[], width: nu
   return parts.join("|");
 }
 
+type ReviewNode = TreeNodeSemantics & { occurrence?: string };
+
 function sampleFrame(
   mod: AnyTemplateModule,
   seconds: number,
@@ -559,8 +609,28 @@ function sampleFrame(
     undefined,
     mod.config?.temporal === "loop",
   );
+  const leaves: ReviewNode[] = [];
+  let inTransition = false;
+  const observe: LeafReview = (occurrence, output, canvas, matrix, transition) => {
+    inTransition ||= transition;
+    for (const node of walkMediaTree(output, canvas)) {
+      const box = effectiveBounds(node);
+      // The composition layout uses only axis-aligned scales and translations.
+      leaves.push({
+        ...node, occurrence,
+        ...(node.path ? { path: occurrence + "/" + node.path } : {}),
+        ...(node.parentPath ? { parentPath: occurrence + "/" + node.parentPath } : {}),
+        ...(box ? { bounds: {
+          x: matrix.a * box.x + matrix.e, y: matrix.d * box.y + matrix.f,
+          width: matrix.a * box.width, height: matrix.d * box.height,
+        } } : {}),
+        ...(node.motion ? { motion: { ...node.motion, x: 0, y: 0 } } : {}),
+      });
+    }
+  };
+  Object.defineProperty(ctx, leafReviewKey, { value: observe });
   const tree = mod.render(ctx) as MediaNode;
-  const nodes = walkMediaTree(tree, { width, height });
+  const nodes = leaves.length ? leaves : walkMediaTree(tree, { width, height });
   const nodesByPath = new Map<string, TreeNodeSemantics>();
   for (const node of nodes) {
     if (node.path) nodesByPath.set(node.path, node);
@@ -602,6 +672,7 @@ function sampleFrame(
     seconds,
     frame,
     nodes,
+    ...(inTransition ? { inTransition } : {}),
     visibleText,
     wordCount: visibleText ? wordCount(visibleText) : 0,
     focalCentroid,
@@ -688,12 +759,30 @@ function buildEntityTrajectories(
   for (const snap of snapshots) {
     const partId = partAtSeconds(outline, snap.seconds);
     const seenInFrame = new Set<string>();
+    const groups = new Map<string, string>();
+    // A named frame often owns an unnamed Text child. Attribute each run
+    // to the closest named ancestor so a title edit isn't counted per wrapper.
+    const textOwners = new Map<string, string>();
+    const textByPath = new Map<string, string[]>();
     for (const node of snap.nodes) {
-      if (isBackgroundNode(node, width, height)) continue;
+      if (!node.path) continue;
+      const owner = resolveEntityKey(node) ? node.path : node.parentPath && textOwners.get(node.parentPath);
+      if (!owner) continue;
+      textOwners.set(node.path, owner);
+      if (!node.directText) continue;
+      const runs = textByPath.get(owner) ?? [];
+      runs.push(node.directText);
+      textByPath.set(owner, runs);
+    }
+    for (const node of snap.nodes as readonly ReviewNode[]) {
+      const group = node.entity ?? (node.parentPath && groups.get(node.parentPath));
+      if (group && node.path) groups.set(node.path, group);
+      if (isBackgroundNode(node, width, height) && !(node.path && textByPath.has(node.path))) continue;
       const key = resolveEntityKey(node);
       if (!key) continue;
       // Avoid collapsing multiple instances of a non-unique entity within one frame onto one sample.
-      const dedupeKey = seenInFrame.has(key) ? `${key}#${node.path ?? seenInFrame.size}` : key;
+      const identity = JSON.stringify([node.occurrence, key, node.id]);
+      const dedupeKey = seenInFrame.has(identity) ? identity + "#" + node.path : identity;
       seenInFrame.add(dedupeKey);
       const box = effectiveBounds(node);
       if (!box) continue;
@@ -713,15 +802,22 @@ function buildEntityTrajectories(
         if (!entry.sourceRef && node.sourceRef) entry.sourceRef = node.sourceRef;
         if (!entry.origin && node.origin) entry.origin = node.origin;
       }
+      const text = node.path ? textByPath.get(node.path)?.join(" ") : node.directText;
       entry.samples.push({
+        ...(node.id ? { id: node.id } : {}),
+        ...(node.path ? { path: node.path } : {}),
+        ...(node.occurrence ? { occurrence: node.occurrence } : {}),
+        ...(node.sourceRef ? { sourceRef: node.sourceRef } : {}),
+        ...(node.origin ? { origin: node.origin } : {}),
+        ...(group ? { group } : {}),
         frame: snap.frame,
         seconds: snap.seconds,
-        ...(partId ? { partId } : {}),
+        ...(node.occurrence ? { partId: node.occurrence } : partId ? { partId } : {}),
         bounds: box,
         opacity,
         scale: node.motion?.scale ?? 1,
         rotate: node.motion?.rotate ?? 0,
-        ...(node.directText ? { text: node.directText } : {}),
+        ...(text ? { text } : {}),
         clipped,
         tag: node.tag,
       });
@@ -790,11 +886,22 @@ function resolveSampleTimes(
  * Sample a media value or Program and extract per-entity motion/visibility/bounds
  * trajectories with `entity`, `sourceRef`, and `origin` provenance.
  */
-export function inspectTrajectories(
-  input: AnyTemplateModule | DeterministicMediaValue | Program,
-  options: TrajectoryInspectionOptions = {},
+export function inspectTrajectories<M extends Reviewable>(
+  input: M,
+  options: TrajectoryInspectionOptions<NoInfer<ReviewData<M>>> = {},
 ): TrajectoryInspectionReport {
-  const mod = asMediaModule(input, options);
+  validateReviewData(input, options.data);
+  let mod = asMediaModule(input, options);
+  if (options.edition !== undefined) {
+    const editions = "editions" in input ? input.editions : undefined;
+    const chosen = editions && Object.hasOwn(editions, options.edition) ? editions[options.edition] : undefined;
+    if (!chosen) throw new RangeError("Unknown edition: " + options.edition);
+    mod = {
+      ...mod,
+      config: { ...mod.config, ...chosen.size },
+      render: chosen.render ?? mod.render,
+    };
+  }
   const fps = options.fps ?? mod.config?.fps ?? 30;
   const width = options.size?.width ?? options.width ?? mod.config?.width ?? 1920;
   const height = options.size?.height ?? options.height ?? mod.config?.height ?? 1080;
@@ -803,16 +910,17 @@ export function inspectTrajectories(
   const totalFrames = isAnimated ? computeTotalFrames(durationSeconds, fps) : 1;
   const data = { ...(mod.sample ?? {}), ...(options.data ?? {}) };
 
-  const outline = extractOutlineParts(input, {
+  const outline = extractOutlineParts(options.edition !== undefined ? mod : input, {
     fps,
     width,
     height,
     data,
     ...(options.routes ? { routes: options.routes } : {}),
   });
-  const sampleTimes = resolveSampleTimes(isAnimated, totalFrames, fps, outline.length, options);
+  const sampleTimes = [...new Set(resolveSampleTimes(isAnimated, totalFrames, fps, outline.length, options))];
   const snapshots: SampledFrameSnapshot[] = [];
   for (const t of sampleTimes) {
+    if (!Number.isFinite(t) || t < 0 || t > durationSeconds) continue;
     try {
       snapshots.push(sampleFrame(mod, t, fps, totalFrames, width, height, data));
     } catch {
@@ -825,6 +933,12 @@ export function inspectTrajectories(
     height,
     fps,
     durationSeconds,
+    ...(options.revision !== undefined ? { revision: options.revision } : {}),
+    ...(options.edition !== undefined ? { edition: options.edition } : {}),
+    requestedTimes: sampleTimes,
+    observations: snapshots.map(({ seconds, frame, inTransition }) => ({
+      seconds, frame, encodedSeconds: frame / fps, ...(inTransition ? { inTransition } : {}),
+    })),
     sampleCount: snapshots.length,
     outline,
     trajectories,
@@ -847,168 +961,32 @@ function isTrajectoryReport(value: unknown): value is TrajectoryInspectionReport
  * text-changed/visibility-changed/newly-overlapping/newly-clipped entities with
  * `origin` and `partId` attribution.
  */
-export function diffTrajectories(
-  beforeInput:
-    | AnyTemplateModule
-    | DeterministicMediaValue
-    | Program
-    | TrajectoryInspectionReport,
-  afterInput:
-    | AnyTemplateModule
-    | DeterministicMediaValue
-    | Program
-    | TrajectoryInspectionReport,
-  options: TrajectoryDiffOptions = {},
+export function diffTrajectories<B extends ReviewInput, A extends ReviewInput>(
+  beforeInput: B,
+  afterInput: A,
+  options: TrajectoryDiffOptions<NoInfer<ReviewData<B>>, NoInfer<ReviewData<A>>> = {},
 ): TrajectoryDiffReport {
-  const before = isTrajectoryReport(beforeInput)
-    ? beforeInput
-    : inspectTrajectories(beforeInput, options);
-  const after = isTrajectoryReport(afterInput)
-    ? afterInput
-    : inspectTrajectories(afterInput, options);
-
-  const moveThresholdPx = options.moveThresholdPx ?? 2;
-  const opacityThreshold = options.opacityThreshold ?? 0.1;
-  const overlapAreaThreshold = options.overlapAreaThreshold ?? 36;
-
-  const beforeMap = new Map(before.trajectories.map((t) => [t.entity, t]));
-  const afterMap = new Map(after.trajectories.map((t) => [t.entity, t]));
-  const changes: TrajectoryDiffChange[] = [];
-
-  for (const [entity, aft] of afterMap) {
-    const bef = beforeMap.get(entity);
-    const firstSample = aft.samples[0];
-    if (!bef) {
-      changes.push({
-        kind: "added",
-        entity,
-        ...(aft.sourceRef ? { sourceRef: aft.sourceRef } : {}),
-        ...(aft.origin ? { origin: aft.origin } : {}),
-        ...(firstSample?.partId ? { partId: firstSample.partId } : {}),
-        atSeconds: firstSample?.seconds ?? 0,
-        summary: `Entity "${entity}" appeared in the new revision.`,
-      });
-      continue;
-    }
-
-    const pairCount = Math.min(bef.samples.length, aft.samples.length);
-    for (let i = 0; i < pairCount; i++) {
-      const bs = bef.samples[i]!;
-      const as = aft.samples[i]!;
-      const dx = Number((as.bounds.x - bs.bounds.x).toFixed(2));
-      const dy = Number((as.bounds.y - bs.bounds.y).toFixed(2));
-      const distancePx = Number(Math.hypot(dx, dy).toFixed(2));
-      if (distancePx >= moveThresholdPx && (bs.opacity > 0.05 || as.opacity > 0.05)) {
-        changes.push({
-          kind: "moved",
-          entity,
-          ...(aft.sourceRef ? { sourceRef: aft.sourceRef } : {}),
-          ...(aft.origin ? { origin: aft.origin } : {}),
-          ...(as.partId ? { partId: as.partId } : {}),
-          atSeconds: as.seconds,
-          dx,
-          dy,
-          distancePx,
-          summary: `Entity "${entity}" moved (${dx >= 0 ? "+" : ""}${dx}px, ${dy >= 0 ? "+" : ""}${dy}px) at ${as.seconds.toFixed(2)}s.`,
-        });
-      }
-      if ((bs.text ?? "") !== (as.text ?? "")) {
-        changes.push({
-          kind: "text-changed",
-          entity,
-          ...(aft.sourceRef ? { sourceRef: aft.sourceRef } : {}),
-          ...(aft.origin ? { origin: aft.origin } : {}),
-          ...(as.partId ? { partId: as.partId } : {}),
-          atSeconds: as.seconds,
-          beforeText: bs.text ?? "",
-          afterText: as.text ?? "",
-          summary: `Entity "${entity}" text changed at ${as.seconds.toFixed(2)}s: "${bs.text ?? ""}" -> "${as.text ?? ""}".`,
-        });
-      }
-      if (Math.abs(as.opacity - bs.opacity) >= opacityThreshold) {
-        changes.push({
-          kind: "visibility-changed",
-          entity,
-          ...(aft.sourceRef ? { sourceRef: aft.sourceRef } : {}),
-          ...(aft.origin ? { origin: aft.origin } : {}),
-          ...(as.partId ? { partId: as.partId } : {}),
-          atSeconds: as.seconds,
-          summary: `Entity "${entity}" opacity changed ${bs.opacity.toFixed(2)} -> ${as.opacity.toFixed(2)} at ${as.seconds.toFixed(2)}s.`,
-        });
-      }
-      if (!bs.clipped && as.clipped) {
-        changes.push({
-          kind: "new-clip",
-          entity,
-          ...(aft.sourceRef ? { sourceRef: aft.sourceRef } : {}),
-          ...(aft.origin ? { origin: aft.origin } : {}),
-          ...(as.partId ? { partId: as.partId } : {}),
-          atSeconds: as.seconds,
-          summary: `Entity "${entity}" became clipped at stage edge at ${as.seconds.toFixed(2)}s.`,
-        });
-      }
-    }
-  }
-
-  for (const [entity, bef] of beforeMap) {
-    if (!afterMap.has(entity)) {
-      const firstSample = bef.samples[0];
-      changes.push({
-        kind: "removed",
-        entity,
-        ...(bef.sourceRef ? { sourceRef: bef.sourceRef } : {}),
-        ...(bef.origin ? { origin: bef.origin } : {}),
-        ...(firstSample?.partId ? { partId: firstSample.partId } : {}),
-        atSeconds: firstSample?.seconds ?? 0,
-        summary: `Entity "${entity}" was removed in the new revision.`,
-      });
-    }
-  }
-
-  // Detect newly introduced pairwise overlaps between distinct entities at matching sample indices.
-  const afterList = [...after.trajectories];
-  for (let aIdx = 0; aIdx < afterList.length; aIdx++) {
-    for (let bIdx = aIdx + 1; bIdx < afterList.length; bIdx++) {
-      const ta = afterList[aIdx]!;
-      const tb = afterList[bIdx]!;
-      if (ta.entity === tb.entity) continue;
-      const ba = beforeMap.get(ta.entity);
-      const bb = beforeMap.get(tb.entity);
-      const frames = Math.min(ta.samples.length, tb.samples.length);
-      for (let f = 0; f < frames; f++) {
-        const sa = ta.samples[f]!;
-        const sb = tb.samples[f]!;
-        if (sa.opacity <= 0.05 || sb.opacity <= 0.05) continue;
-        const areaAfter = overlapArea(sa.bounds, sb.bounds);
-        if (areaAfter < overlapAreaThreshold) continue;
-        const areaBefore =
-          ba?.samples[f] && bb?.samples[f] && ba.samples[f]!.opacity > 0.05 && bb.samples[f]!.opacity > 0.05
-            ? overlapArea(ba.samples[f]!.bounds, bb.samples[f]!.bounds)
-            : 0;
-        if (areaBefore < overlapAreaThreshold) {
-          changes.push({
-            kind: "new-overlap",
-            entity: ta.entity,
-            otherEntity: tb.entity,
-            overlapArea: Number(areaAfter.toFixed(1)),
-            ...(ta.sourceRef ? { sourceRef: ta.sourceRef } : {}),
-            ...(ta.origin ? { origin: ta.origin } : {}),
-            ...(sa.partId ? { partId: sa.partId } : {}),
-            atSeconds: sa.seconds,
-            summary: `Entity "${ta.entity}" now overlaps "${tb.entity}" (${Math.round(areaAfter)}px²) at ${sa.seconds.toFixed(2)}s.`,
-          });
-          break;
-        }
-      }
-    }
-  }
-
-  return {
-    equal: changes.length === 0,
-    changes,
-    before,
-    after,
+  const read = (input: ReviewInput, side: "before" | "after") => {
+    if (isTrajectoryReport(input)) return input;
+    const overrides = options[side];
+    return inspectTrajectories(input, {
+      ...options,
+      ...overrides,
+      data: { ...options.data, ...overrides?.data },
+      ...(options.timePairs ? { times: options.timePairs.map(pair => pair[side]) } : {}),
+    });
   };
+  return compareObservations(read(beforeInput, "before"), read(afterInput, "after"), options);
+}
+
+export type Reviewable = AnyTemplateModule | DeterministicMediaValue | Program;
+type ReviewInput = Reviewable | TrajectoryInspectionReport;
+export type ReviewData<M> = M extends { sample?: infer D } ? D : Record<string, unknown>;
+
+function validateReviewData(input: Reviewable, patch?: Record<string, unknown>) {
+  if (!("inputs" in input) || !input.inputs) return;
+  const result = validateInputValues(input.inputs, { ...input.sample, ...patch });
+  if (!result.ok) throw new TypeError(result.issues.map(issue => issue.message).join(" "));
 }
 
 /**
@@ -1590,44 +1568,38 @@ export function checkCraft(
  * per-entity trajectories, optional loop-seam verification, optional
  * contact sheet assembly, and pluggable domain critics.
  */
-export function verify(
-  input: AnyTemplateModule | DeterministicMediaValue | Program,
-  options: VerifyOptions = {},
+export function verify<M extends Reviewable>(
+  input: M,
+  options: VerifyOptions<NoInfer<ReviewData<M>>> = {},
 ): VerifyReport {
+  validateReviewData(input, options.data);
+  const loopOpts = typeof options.loop === "object" ? options.loop : undefined;
+  const sheetOpts = typeof options.contactSheet === "object" ? options.contactSheet : undefined;
+  if (loopOpts?.data) validateReviewData(input, { ...options.data, ...loopOpts.data });
+  if (sheetOpts?.data) validateReviewData(input, { ...options.data, ...sheetOpts.data });
   const mod = asMediaModule(input, options);
   const craft = checkCraft(input, options);
 
   const shouldCheckLoop =
     options.loop !== false &&
     (options.loop !== undefined || mod.config?.temporal === "loop");
-  const loopOpts: CheckMediaLoopSeamOptions | undefined =
-    typeof options.loop === "object" ? options.loop : undefined;
   const loop = shouldCheckLoop
     ? checkMediaLoopSeam(mod, {
-        ...(options.data ? { data: options.data } : {}),
-        ...(loopOpts ?? {}),
+        ...loopOpts,
+        data: { ...options.data, ...loopOpts?.data },
       })
     : undefined;
 
   const contactSheet = options.contactSheet
-    ? renderContactSheet(
-        input,
-        typeof options.contactSheet === "object"
-          ? {
-              ...(options.size ? { size: options.size } : {}),
-              ...(options.fps ? { fps: options.fps } : {}),
-              ...(options.routes ? { routes: options.routes } : {}),
-              ...options.contactSheet,
-            }
-          : {
-              ...(options.data ? { data: options.data } : {}),
-              ...(options.size ? { size: options.size } : {}),
-              ...(options.width ? { width: options.width } : {}),
-              ...(options.height ? { height: options.height } : {}),
-              ...(options.fps ? { fps: options.fps } : {}),
-              ...(options.routes ? { routes: options.routes } : {}),
-            },
-      )
+    ? renderContactSheet(input, {
+        ...(options.size ? { size: options.size } : {}),
+        ...(options.width ? { width: options.width } : {}),
+        ...(options.height ? { height: options.height } : {}),
+        ...(options.fps ? { fps: options.fps } : {}),
+        ...(options.routes ? { routes: options.routes } : {}),
+        ...sheetOpts,
+        data: { ...options.data, ...sheetOpts?.data },
+      })
     : undefined;
 
   const loopOk = loop ? loop.ok : true;

@@ -86,13 +86,7 @@ const fromStored = define(storedInput);
 const storedAnimated: boolean = fromStored.animated;
 
 // ImageStdlib should be a subset of full Stdlib
-const imageStdlibTest: ImageStdlib = {
-  math: {} as ImageStdlib["math"],
-  color: {} as ImageStdlib["color"],
-  text: {} as ImageStdlib["text"],
-  css: {} as ImageStdlib["css"],
-} as ImageStdlib;
-
+const imageStdlibTest = {} as ImageStdlib;
 const svgStdlibTest: SvgStdlib = imageStdlibTest;
 
 export const typesVerified = true;

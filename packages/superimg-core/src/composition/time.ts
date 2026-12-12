@@ -58,6 +58,10 @@ const interactiveRuntimesKey = Symbol.for(
 );
 const inspectionKey = Symbol.for("superimg.composition-inspection");
 
+/** Internal, per-render hook. Collect leaf trees before HTML lowering loses their identity. */
+export const leafReviewKey = Symbol.for("superimg.composition-leaf-review");
+export type LeafReview = (path: string, output: RenderOutput, canvas: {width: number; height: number}, placement: SceneMatrix, inTransition: boolean) => void;
+
 // Live child renderers resolve their local scene before composition sees it.
 // Qualify only portable occurrence identities; DOM actions still route through
 // the child's local identities and the enclosing occurrence binding.
@@ -505,6 +509,14 @@ export function time<
         if (exitFrames > 0 && globalFrame >= leaf.endFrame - exitFrames) return true;
         return false;
       });
+      const observe = (ctx as { [leafReviewKey]?: LeafReview })[leafReviewKey];
+      if (observe) {
+        const group = (program.op === "together" && program.size) || options.size;
+        for (const { leaf, output } of rendered) {
+          observe(leaf.path, output, childCanvas(leaf, options.size),
+            packetPlacement(leaf, options.size, group, destination), hasActiveTransition);
+        }
+      }
       if (
         atAuthoredSize &&
         !hasActiveTransition &&

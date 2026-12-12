@@ -11,7 +11,7 @@ import {
   type EdgeStdlibCapability,
   type PreparedStdlib,
 } from "@superimg/core/edge-html";
-import type { AnyTemplateModule, CanvasSize, ReportFact } from "@superimg/types";
+import type { AnyTemplateModule, CanvasSize, ReportFact, JsonObject } from "@superimg/types";
 
 export {
   prepareEdgeStdlib,
@@ -20,9 +20,14 @@ export {
   type PreparedStdlib,
 };
 
-export interface NativeRenderOptions {
+// Renderer callbacks are invariant in their data. Erase only inside the adapter,
+// while public calls infer the data from the supplied media.
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type ErasedData = any;
+
+export interface NativeRenderOptions<D = JsonObject> {
   /** A realized media module (image/video/svg/gif). */
-  media: AnyTemplateModule;
+  media: AnyTemplateModule<D>;
   /** Canvas dimensions override (alternative to separate `width` / `height`). */
   size?: CanvasSize;
   /** Width of the output (default: from template config or 1920). */
@@ -30,7 +35,7 @@ export interface NativeRenderOptions {
   /** Height of the output (default: from template config or 1080). */
   height?: number;
   /** Template data merged on top of sample. */
-  data?: Record<string, unknown>;
+  data?: Partial<NoInfer<D>>;
   /** Frame index for video/gif templates (default: 0). */
   frame?: number;
   /** Time offset in seconds for video/gif templates (alternative to `frame` / `progress`). */
@@ -64,7 +69,21 @@ export interface NativeRenderOptions {
  * source belongs to a compiler-enabled host, while request-time hosts can keep
  * this renderer synchronous and capability-free.
  */
-export function renderToHtml(options: NativeRenderOptions): string {
+type PlannedFrameOptions = Pick<NativeRenderOptions, "frame" | "seconds" | "progress" | "snapToFrame" | "assetResolver" | "onReport" | "composite" | "stdlib"> & {
+  target: import("@superimg/core/runtime").PlannedOutput;
+};
+
+export function renderToHtml(options: PlannedFrameOptions): string;
+export function renderToHtml<D>(options: NativeRenderOptions<D>): string;
+export function renderToHtml(options: NativeRenderOptions<ErasedData> | PlannedFrameOptions): string {
+  if ("target" in options) {
+    const { target, ...frame } = options;
+    const usePlannedTime = frame.frame === undefined && frame.progress === undefined && target.seconds !== undefined;
+    return renderToHtml({
+      ...(usePlannedTime ? { seconds: target.seconds } : {}),
+      ...frame, media: target.media, size: target.size, data: target.data,
+    });
+  }
   if (
     typeof options.media !== "object" ||
     options.media === null ||
@@ -135,9 +154,9 @@ export function renderToHtml(options: NativeRenderOptions): string {
  * Media-first stateless still HTML renderer for instant contact sheets and
  * browser/SSR previews without mounting a live DOM `Player`.
  */
-export function renderStillHtml(
-  media: AnyTemplateModule,
-  options: Omit<NativeRenderOptions, "media"> = {},
+export function renderStillHtml<M extends AnyTemplateModule<ErasedData>>(
+  media: M,
+  options: Omit<NativeRenderOptions<NonNullable<M["sample"]>>, "media"> = {},
 ): string {
   return renderToHtml({ ...options, media });
 }

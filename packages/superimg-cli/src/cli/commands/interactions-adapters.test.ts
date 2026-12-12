@@ -144,23 +144,14 @@ describe("CLI interaction adapters", () => {
     });
   });
 
-  it("keeps shallow list on the discovery interaction only", async () => {
-    mocks.dispatch.mockResolvedValue({
-      sources: [{
-        sourceId: "card",
-        relativePath: "card.media.ts",
-        sourceKind: "media-module",
-      }],
-    });
+  it("discovers shallow list paths without an interaction session", async () => {
+    writeFileSync(join(projectRoot, "card.media.ts"), "export default {};");
 
     await listCommand({ shallow: true, json: true });
 
-    expect(mocks.dispatch).toHaveBeenCalledTimes(1);
-    expect(mocks.dispatch).toHaveBeenCalledWith({
-      interactionId: "media.project.discover",
-      input: {},
-    }, {});
-    expect(mocks.dispose).toHaveBeenCalledOnce();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+    expect(mocks.createCliMediaInteractionSession).not.toHaveBeenCalled();
+    expect(mocks.dispose).not.toHaveBeenCalled();
     expect(JSON.parse(String(vi.mocked(console.log).mock.calls[0]?.[0]))).toEqual([
       "card.media.ts",
     ]);

@@ -2,6 +2,7 @@
 
 import type { NormalizedCue } from "@superimg/core/player-core";
 import type {
+  AcceptedMediaFrame,
   MediaFrameResult,
   PreResolvedFonts,
   RuntimeRenderedPayload,
@@ -15,6 +16,7 @@ import {
   type CanvasSize,
   type Checkpoint,
   type DriveSource,
+  type DataOf,
   type HoverBehavior,
   type Marker,
   type MediaDefinition,
@@ -27,7 +29,21 @@ import {
   type TemplateConfig,
 } from "@superimg/types";
 
-export interface PlayerOptions {
+export interface AcceptedFrame extends AcceptedMediaFrame {
+  /** Identity of the committed load. Revisions are local to a generation. */
+  readonly generation: number;
+}
+
+export interface PlayerFrameOptions {
+  /** Cover fills the host. Contain keeps the entire frame visible. */
+  fit?: "cover" | "contain";
+  /** Start paused and remember play requests until setSuspended(false). */
+  suspended?: boolean;
+  /** Once per committed frame, including the visible frame of a newly loaded session. */
+  onFrameAccepted?: (frame: AcceptedFrame) => void;
+}
+
+export interface PlayerOptions extends PlayerFrameOptions {
   /** Container element or CSS selector */
   container: string | HTMLElement;
   /** Optional preview canvas override. Authored size is used when omitted. */
@@ -68,11 +84,12 @@ export interface PlayerOptions {
   reducedMotion?: boolean | "auto";
 }
 
-export interface LoadOptions {
+export interface LoadOptions<Media extends PlayerInput = PlayerInput> {
+  fit?: "cover" | "contain";
   /** Opt-in bounded numeric diagnostics. Read through getPerformance(); no per-frame callback. */
   performance?: RuntimePerformanceOptions;
   /** Runtime data merged over template defaults */
-  data?: Record<string, unknown>;
+  data?: Partial<DataOf<Media>>;
   /** Explicit markers for checkpoint navigation */
   markers?: Marker[];
   /** Runtime asset metadata */
@@ -129,8 +146,8 @@ export type LoadResult =
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type PlayerInput = MediaDefinition<any>;
 
-export interface PlayerUpdate {
-  data?: Record<string, unknown>;
+export interface PlayerUpdate<Media extends PlayerInput = PlayerInput> {
+  data?: Partial<DataOf<Media>>;
   size?: CanvasSize;
   width?: number;
   height?: number;

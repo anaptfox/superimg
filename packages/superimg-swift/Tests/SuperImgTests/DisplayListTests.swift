@@ -163,6 +163,25 @@ final class DisplayListTests: XCTestCase {
         XCTAssertTrue(png.starts(with: [0x89, 0x50, 0x4E, 0x47]))
     }
 
+    func testAspectFitHitTestingExcludesLetterboxAndInvalidSizes() throws {
+        let json = """
+        {"kind":"@foxworth/superimg/display-list","schemaVersion":1,
+         "width":100,"height":70,"anchors":[],"issues":[],
+         "ops":[{"id":"pad","kind":"rect","entity":"tile:D5",
+                 "bounds":{"x":-25,"y":-25,"width":150,"height":120},
+                 "fill":{"kind":"solid","color":"#fff"}}]}
+        """
+        let frame = try JSONDecoder().decode(DisplayListFrame.self, from: Data(json.utf8))
+        let viewport = CGSize(width: 400, height: 400)
+        let fit = try XCTUnwrap(frame.viewportTransform(in: viewport))
+        XCTAssertEqual(CGPoint(x: 50, y: 35).applying(fit), CGPoint(x: 200, y: 200))
+        XCTAssertEqual(frame.hitTest(CGPoint(x: 200, y: 200), in: viewport, entityOnly: true)?.entity, "tile:D5")
+        XCTAssertTrue(frame.hitTestAll(CGPoint(x: 200, y: 50), in: viewport).isEmpty)
+        XCTAssertNil(frame.viewportTransform(in: .zero))
+        XCTAssertNil(frame.viewportTransform(in: CGSize(width: CGFloat.infinity, height: 40)))
+        XCTAssertNil(frame.hitTest(.zero, in: .zero))
+    }
+
     func testMissingAssetThrows() throws {
         let json = """
         {

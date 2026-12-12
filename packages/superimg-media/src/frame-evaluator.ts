@@ -31,6 +31,8 @@ export interface FrameEvaluatorOptions {
 }
 
 export interface EvaluatedFrame {
+  seconds: number;
+  facts: Readonly<Record<string, import("@superimg/types").FactValue>>;
   frame: number;
   html: string;
   compositeHtml: string;
@@ -80,7 +82,9 @@ export class FrameEvaluator {
 
   render(frame: number, performanceSample?: FramePerformanceSample): EvaluatedFrame {
     let escaped = false;
+    const facts: Record<string, import("@superimg/types").FactValue> = Object.create(null);
     const result = renderTemplateFrame({
+      onReport: (key, value) => { facts[key] = value; },
       template: this.template,
       frame,
       fps: this.info.fps,
@@ -112,6 +116,8 @@ export class FrameEvaluator {
     const containsHtml = containsHtmlNode(result.tree);
     return {
       frame: result.frame,
+      seconds: result.ctx.timeline.seconds,
+      facts: Object.freeze(facts),
       ...(acceptEvaluation ? { acceptEvaluation } : {}),
       html: result.html,
       compositeHtml: result.compositeHtml,

@@ -26,14 +26,10 @@ describe("@superimg/next server payload", () => {
     expect(posterHtml(payload)).toContain("data-superimg-poster");
     const props = toClientProps(payload);
     expect(JSON.parse(JSON.stringify(props)).poster.width).toBe(960);
-    expect(
-      Object.keys(props).every(
-        (k) =>
-          (RSC_SAFE_PROP_KEYS as readonly string[]).includes(k) ||
-          props[k as keyof typeof props] === undefined ||
-          true,
-      ),
-    ).toBe(true);
+    expect(Object.keys(props).every(k => (RSC_SAFE_PROP_KEYS as readonly string[]).includes(k))).toBe(true);
+    expect(props).not.toHaveProperty("media");
+    const ir = sampleIR();
+    expect(toClientProps(createServerPayload(ir, { includeMedia: true })).media).toBe(ir);
   });
 
   it("forbids server engines on the client boundary list", () => {

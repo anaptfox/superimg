@@ -17,6 +17,8 @@ import type {
   ResolveCueFinding,
   RetainedComposition,
 } from "@superimg/types";
+export { preparePlayerInputs } from "./player-inputs.js";
+import { assertPlayerInputs } from "./player-inputs.js";
 import type { LoadOptions, PlayerInput } from "./player-types.js";
 
 export interface PreparedSessionLoad {
@@ -60,7 +62,8 @@ export async function prepareSessionLoad(
   options: LoadOptions,
   size: CanvasSize | undefined,
 ): Promise<PreparedSessionLoad> {
-  const dimensions = size ?? {};
+  assertPlayerInputs(input.inputs, options.data);
+  const dimensions: Partial<CanvasSize> = size ?? {};
   let sessionInput: PlayerInput = input;
   let sessionData = options.data;
   let sessionDuration: number | undefined;
@@ -215,6 +218,7 @@ export async function openPlayerSession(
 ): Promise<MediaSession> {
   const candidate = await createMediaSession(prepared.sessionInput, {
     ...prepared.dimensions,
+    ...(options.fit ? { fit: options.fit } : {}),
     ...(prepared.dimensions.width !== undefined && prepared.dimensions.height !== undefined
       ? { size: { width: prepared.dimensions.width, height: prepared.dimensions.height } }
       : {}),

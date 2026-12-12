@@ -1,7 +1,7 @@
 //! Browser binder for `@foxworth/superimg/runtime`.
 
 import { createBrowserRuntimeAdapter } from "@superimg/browser-export/runtime";
-import { bindRuntimeApi, createRuntime } from "@superimg/core/runtime";
+import { bindRuntimeApi, createRuntime, type RuntimeApi } from "@superimg/core/runtime";
 import {
   CapabilityUnavailableError,
   RuntimeCancelledError,
@@ -37,14 +37,21 @@ export async function init(options: InitOptions = {}): Promise<Runtime> {
   return createRuntime(adapter, options);
 }
 
-export const {
-  check,
-  inspect,
-  inspectFile,
-  render,
-  renderResponse,
-  exportMedia,
-  startExport,
-  startConversion,
-  shutdown,
-} = bindRuntimeApi(init);
+// Keep the host binder unreachable for planning and verification imports.
+// All operations still share a single runtime, including shutdown and jobs.
+let bound: RuntimeApi | undefined;
+function api(): RuntimeApi {
+  return bound ??= bindRuntimeApi(init);
+}
+
+export const check: RuntimeApi["check"] = (...args) => api().check(...args);
+export const inspect: RuntimeApi["inspect"] = (...args) => api().inspect(...args);
+export const inspectFile: RuntimeApi["inspectFile"] = (...args) => api().inspectFile(...args);
+export const render: RuntimeApi["render"] = (...args) => api().render(...args);
+export const renderResponse: RuntimeApi["renderResponse"] = (...args) => api().renderResponse(...args);
+// Forward both plan and media overloads, including the optional second argument.
+export const exportMedia: RuntimeApi["exportMedia"] = (...args: unknown[]) =>
+  Reflect.apply(api().exportMedia, undefined, args);
+export const startExport: RuntimeApi["startExport"] = (...args) => api().startExport(...args);
+export const startConversion: RuntimeApi["startConversion"] = (...args) => api().startConversion(...args);
+export const shutdown: RuntimeApi["shutdown"] = () => api().shutdown();

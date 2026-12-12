@@ -89,7 +89,7 @@ function resolveLocalSpecifier(fromFile: string, specifier: string): string | un
   return undefined;
 }
 
-function collectSpecifiersFromSource(filePath: string, content: string): string[] {
+export function collectSpecifiersFromSource(filePath: string, content: string): string[] {
   const ext = extname(filePath);
   if (!PARSEABLE_EXTENSIONS.has(ext)) return [];
   const parsed = parseSync(filePath, content, { sourceType: "module" });

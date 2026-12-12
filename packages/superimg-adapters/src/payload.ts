@@ -47,38 +47,56 @@ export function assertSerializablePayload(value: unknown, path = "$"): void {
   }
 }
 
+/** Enough information to render the server shell without evaluating a timeline. */
+type PosterSource = {
+  sourceId: string;
+  width: number;
+  height: number;
+  durationSeconds?: number;
+};
+
+/** Timeline data is opt-in. Pass just dimensions and identity for a poster. */
 export function payloadFromMediaIR(
-  ir: MediaIR,
+  source: MediaIR | PosterSource,
   options?: {
     data?: JsonObject;
     posterHtml?: string;
     imageUrl?: string;
     alt?: string;
+    /** Attach complete observations and timeline data. Requires a resolved MediaIR. */
     includeMedia?: boolean;
   },
 ): SerializableMediaPayload {
+  const ir = "identity" in source ? source : undefined;
+  const { sourceId, width, height, durationSeconds } = "identity" in source
+    ? { sourceId: source.identity.sourceId, width: source.canvas.width, height: source.canvas.height,
+        durationSeconds: source.animated ? source.clock.durationSeconds : undefined }
+    : source;
+  if (!Number.isFinite(width) || width <= 0 || !Number.isFinite(height) || height <= 0) {
+    throw new RangeError("Expected positive finite poster dimensions");
+  }
+  if (durationSeconds !== undefined && (!Number.isFinite(durationSeconds) || durationSeconds < 0)) {
+    throw new RangeError("Expected a finite non-negative duration");
+  }
+  const alt = options?.alt ?? sourceId;
   const poster = {
-    width: ir.canvas.width,
-    height: ir.canvas.height,
-    html:
-      options?.posterHtml ??
-      defaultPosterHtml(ir, options?.alt ?? ir.identity.sourceId),
-    ...(options?.alt ? { alt: options.alt } : { alt: ir.identity.sourceId }),
+    width,
+    height,
+    html: options?.posterHtml ?? defaultPosterHtml(width, height, alt, durationSeconds),
+    alt,
     ...(options?.imageUrl ? { imageUrl: options.imageUrl } : {}),
   };
-  const payload: SerializableMediaPayload = {
-    schemaVersion: 0,
-    sourceId: ir.identity.sourceId,
-    poster,
-  };
+  const payload: SerializableMediaPayload = { schemaVersion: 0, sourceId, poster };
   if (options?.data !== undefined) payload.data = options.data;
-  if (options?.includeMedia !== false) payload.media = ir;
+  if (options?.includeMedia) {
+    if (!ir) throw new TypeError("includeMedia requires a resolved MediaIR");
+    payload.media = ir;
+  }
   assertSerializablePayload(payload);
   return payload;
 }
 
-function defaultPosterHtml(ir: MediaIR, alt: string): string {
-  const { width, height } = ir.canvas;
+function defaultPosterHtml(width: number, height: number, alt: string, durationSeconds?: number): string {
   const label = escapeHtml(alt);
   // Fluid fill: parent stage owns aspect-ratio; do not force fixed px height.
   return (
@@ -90,7 +108,7 @@ function defaultPosterHtml(ir: MediaIR, alt: string): string {
     `<span>${label}` +
     `<span style="display:block;font-weight:400;opacity:.7;margin-top:6px;font-size:12px">` +
     `${width}×${height}` +
-    (ir.animated ? ` · ${ir.clock.durationSeconds}s` : "") +
+    (durationSeconds !== undefined ? ` · ${durationSeconds}s` : "") +
     `</span></span></div>`
   );
 }

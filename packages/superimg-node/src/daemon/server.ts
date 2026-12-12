@@ -264,7 +264,7 @@ export async function createSuperImgDaemon(
           const compiled = await loc.compileEntry(input.entry);
           const data = (input.data && typeof input.data === "object" && !Array.isArray(input.data)
             ? input.data
-            : undefined) as Record<string, unknown> | undefined;
+            : undefined) as import("@superimg/types").JsonObject | undefined;
           const motion = inspectMotion(compiled.module, { ...(data ? { data } : {}) });
           const trajectories = inspectTrajectories(compiled.module, {
             ...(data ? { data } : {}),
@@ -389,7 +389,7 @@ export async function createSuperImgDaemon(
           const compiled = await loc.compileEntry(input.entry);
           const data = (input.data && typeof input.data === "object" && !Array.isArray(input.data)
             ? input.data
-            : undefined) as Record<string, unknown> | undefined;
+            : undefined) as import("@superimg/types").JsonObject | undefined;
 
           const baseReport = verify(compiled.module, {
             ...(input.times ? { times: input.times } : {}),

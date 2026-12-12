@@ -65,3 +65,33 @@ describe("typed ViewModel inputs & multi-language binding codegen", () => {
     expect(kotlin).toContain('val mood: WindowSeatMood = WindowSeatMood.WARM');
   });
 });
+
+it("allocates unique binding symbols and uses the original value for serialization and defaults", () => {
+  const inputs = defineInputs({
+    mood: input.enum(["on-air", "on air", "class", "🎥", "2", "💙"], "on air"),
+    mood_type: input.enum(["a", "b"]),
+    moodType: input.enum(["a", "b"]),
+    class: input.string("$name\f"),
+  });
+  const swift = generateInputBindings(inputs, { lang: "swift" });
+  expect(swift).toContain('case onAir_2 = "on air"');
+  expect(swift).toContain("mood: Mood = .onAir_2");
+  expect(swift).toContain("public enum MoodType_2:");
+  expect(swift).toContain('case class_2 = "class"');
+  expect(swift).toContain('case unknown_2 = "💙"');
+  const kotlin = generateInputBindings(inputs, { lang: "kotlin" });
+  expect(kotlin).toContain('@SerialName("on air")\n    ON_AIR_2,');
+  expect(kotlin).toContain("mood: MediaMood = MediaMood.ON_AIR_2");
+  expect(kotlin).toContain("VALUE_2,");
+  expect(kotlin).toContain('val `class`: String = "\\$name\\u000c"');
+  const ts = generateInputBindings(inputs, { lang: "ts" });
+  expect(ts).toContain("export type MediaMoodType_2 =");
+  expect(ts).toContain("readonly moodType: MediaMoodType_2;");
+});
+
+it("rejects native field names that cannot be represented", () => {
+  const bad = defineInputs({ _: input.number(0) });
+  for (const lang of ["swift", "kotlin"] as const) {
+    expect(() => generateInputBindings(bad, { lang })).toThrow(/Rename the input/);
+  }
+});

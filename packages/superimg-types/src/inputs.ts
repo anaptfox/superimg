@@ -66,9 +66,14 @@ export type InferInputField<F extends InputFieldDescriptor> =
   : F extends TriggerInputField ? number
   : unknown;
 
-export type InferInputs<S extends MediaInputSchema> = {
+type FieldValues<S extends MediaInputSchema> = {
   readonly [K in keyof S]: InferInputField<S[K]>;
 };
+
+/** Control values from a raw schema or a defineInputs(...) result. */
+export type InferInputs<S extends MediaInputsSpec> =
+  S extends MediaInputsDefinition<infer Fields> ? FieldValues<Fields>
+  : S extends MediaInputSchema ? FieldValues<S> : never;
 
 export interface InputValidationIssue {
   readonly key: string;
@@ -123,14 +128,19 @@ function assertValidField(key: string, field: InputFieldDescriptor): void {
       }
       break;
     case "string":
-    case "color":
+    case "color": {
+      const kind = field.kind;
       if (typeof field.default !== "string") {
-        throw new TypeError(`${field.kind} input "${key}" default must be a string.`);
+        throw new TypeError(`${kind} input "${key}" default must be a string.`);
       }
       break;
+    }
     case "enum":
       if (!Array.isArray(field.values) || field.values.length === 0) {
         throw new TypeError(`Enum input "${key}" must declare at least one allowed value.`);
+      }
+      if (field.values.some(value => typeof value !== "string") || new Set(field.values).size !== field.values.length) {
+        throw new TypeError(`Enum input "${key}" must declare distinct string values.`);
       }
       if (!field.values.includes(field.default)) {
         throw new RangeError(`Enum input "${key}" default "${field.default}" is not in [${field.values.join(", ")}].`);
@@ -138,6 +148,8 @@ function assertValidField(key: string, field: InputFieldDescriptor): void {
       break;
     case "trigger":
       break;
+    default:
+      throw new TypeError(`Input "${key}" has an unknown field kind.`);
   }
 }
 

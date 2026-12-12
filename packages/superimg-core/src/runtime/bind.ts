@@ -1,3 +1,4 @@
+import type { OutputPlan } from "./outputs.js";
 //! Media-first runtime calls over the positional kernel.
 //!
 //! One shared default runtime per binder. Pass `runtime` to use another.
@@ -55,6 +56,7 @@ export interface RuntimeApi {
     media: ExportableMedia<D>,
     options: MediaRenderOptions<D> & { readonly headers?: HeadersInit },
   ): Promise<Response>;
+  exportMedia(plan: OutputPlan, options?: Pick<ExportOptions, "runtime" | "signal" | "onProgress">): Promise<ExportBundle>;
   exportMedia<D>(media: ExportableMedia<D>, options: ExportOptions<D>): Promise<ExportBundle>;
   startExport<D>(media: ExportableMedia<D>, options: ExportOptions<D>): PausableJob<ExportBundle>;
   startConversion(
@@ -169,7 +171,14 @@ export function bindRuntimeApi(
       }
       return new Response(body, { headers });
     },
-    exportMedia(media, options) {
+    exportMedia(media: ExportableMedia | OutputPlan, options?: ExportOptions | Pick<ExportOptions, "runtime" | "signal" | "onProgress">) {
+      if (media.kind === "superimg.outputs") {
+        const { runtime, signal, onProgress } = options ?? {};
+        return using(runtime, selected => kernelExportMedia(selected, media.media, {
+          ...media.options, ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}),
+        }));
+      }
+      if (!options || !("for" in options)) throw new TypeError("Export targets are required");
       const { runtime, ...rest } = options;
       return using(runtime, (selected) => kernelExportMedia(selected, media as ExportableMedia, rest as ExportOptions));
     },

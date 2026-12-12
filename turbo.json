@@ -85,26 +85,31 @@
       ]
     },
     "@foxworth/superimg#build:node": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.*", "!src/**/__tests__/**", "!src/**/__snapshots__/**", "!test-fixtures/**", "!src/react/**", "!src/frameworks/**", "!src/runtime.browser.ts"],
       "dependsOn": ["^build"],
       "env": ["NODE_ENV"],
       "outputs": [".build/node/**"]
     },
     "@foxworth/superimg#build:define": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.*", "!src/**/__tests__/**", "!src/**/__snapshots__/**", "!test-fixtures/**", "!src/react/**", "!src/frameworks/**", "!src/runtime.browser.ts"],
       "dependsOn": ["^build"],
       "env": ["NODE_ENV"],
       "outputs": [".build/define/**"]
     },
     "@foxworth/superimg#build:edge": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.*", "!src/**/__tests__/**", "!src/**/__snapshots__/**", "!test-fixtures/**", "!src/react/**", "!src/frameworks/**", "!src/runtime.browser.ts"],
       "dependsOn": ["^build"],
       "env": ["NODE_ENV"],
       "outputs": [".build/edge/**"]
     },
     "@foxworth/superimg#build:browser": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.*", "!src/**/__tests__/**", "!src/**/__snapshots__/**", "!test-fixtures/**"],
       "dependsOn": ["^build"],
       "env": ["NODE_ENV"],
       "outputs": [".build/browser/**"]
     },
     "@foxworth/superimg#build:player": {
+      "inputs": ["$TURBO_DEFAULT$", "!src/**/*.test.*", "!src/**/__tests__/**", "!src/**/__snapshots__/**", "!test-fixtures/**", "!src/react/**", "!src/frameworks/**", "!src/runtime.browser.ts"],
       "dependsOn": ["^build"],
       "env": ["NODE_ENV"],
       "outputs": [".build/player/**"]
@@ -117,6 +122,11 @@
     "@foxworth/superimg#build": {
       "dependsOn": ["assemble"],
       "outputs": []
+    },
+    "@superimg/skill#generate": {
+      "dependsOn": ["^build"],
+      "inputs": ["$TURBO_DEFAULT$", "$TURBO_ROOT$/skills/superimg/**"],
+      "outputs": [".generated/**"]
     },
     "@superimg/agent-plugins#build": {
       "inputs": [

@@ -6,6 +6,11 @@ import { createServer } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
 import { chromium, type Browser } from 'playwright';
 import { startDevServer, type DevServer } from './dev-server.js';
+import { bundleMediaProgramPair } from '@superimg/core/bundler';
+vi.mock(import('@superimg/core/bundler'), async (original) => {
+  const bundler = await original();
+  return { ...bundler, bundleMediaProgramPair: vi.fn(bundler.bundleMediaProgramPair) };
+});
 const fixture = vi.hoisted(() => ({ root: '' }));
 let server: DevServer | undefined;
 let browser: Browser | undefined;
@@ -68,6 +73,40 @@ it('library config and inspection retain the requested variant and edition', asy
     source:{id:'reel',revision:expect.any(String)},
   });
 });
+
+it('gallery reuses the selected compilation across routes and notices imported helper edits', async () => {
+  fixture.root = await mkdtemp(join(tmpdir(), 'superimg-gallery-cache-'));
+  await writeFile(join(fixture.root, 'package.json'), '{"type":"module"}');
+  const helper = join(fixture.root, 'dimensions.ts');
+  await writeFile(helper, 'export const W=320;');
+  await writeFile(join(fixture.root, 'reel.media.ts'), `import {video,Html} from '@foxworth/superimg';
+    import {W} from './dimensions';
+    export default video({size:{width:W,height:180},fps:24,duration:'2s',render(){return Html({width:W,height:180,html:'<main>Gallery</main>'});}});`);
+  const listener = createServer();
+  await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
+  const address = listener.address();
+  if (!address || typeof address === 'string') throw Error('Missing test port');
+  await new Promise<void>(resolve => listener.close(() => resolve()));
+  server = await startDevServer(undefined, {port:address.port, projectRoot: fixture.root});
+
+  const base = `${server.url}/api/videos/reel`;
+  const compile = vi.mocked(bundleMediaProgramPair);
+  compile.mockClear();
+  const config = await (await fetch(`${base}/config`)).json();
+  const bundle = await (await fetch(`${base}/template-bundle`)).json();
+  const inspection = await (await fetch(`${base}/inspect`)).json();
+  expect(config).toMatchObject({width:320,height:180});
+  expect(bundle.code).toContain('Gallery');
+  expect(inspection.report).toBeDefined();
+  expect(compile).toHaveBeenCalledTimes(1);
+  await writeFile(helper, 'export const W=400;');
+  const changed = await (await fetch(`${base}/config`)).json();
+  expect(changed).toMatchObject({width:400,height:180});
+  expect(changed.source.revision).not.toBe(config.source.revision);
+  expect(compile).toHaveBeenCalledTimes(2);
+  expect((await fetch(`${base}/template-bundle?reload=1`)).ok).toBe(true);
+  expect(compile).toHaveBeenCalledTimes(3);
+}, 30000);
 
 it('single-source collection config exposes its snapshot and export route', async () => {
   fixture.root = await mkdtemp(join(tmpdir(), 'superimg-single-collection-route-'));

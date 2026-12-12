@@ -1,12 +1,11 @@
 //! React Router v7 framework integration (`@foxworth/superimg/react-router`).
 import type { Plugin } from "vite";
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   payloadFromMediaIR,
   renderPosterMarkup,
   type MediaPoster,
   type SerializableMediaPayload,
-} from "@superimg/adapters";
+} from "@superimg/adapters/poster";
 import {
   superimg,
   superimgViteConfig,
@@ -33,20 +32,8 @@ export {
   type SuperimgViteOptions,
 };
 
-export type LoaderPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  includeMedia?: boolean;
-};
-
-export function loaderPayload(
-  ir: MediaIR,
-  options?: LoaderPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type LoaderPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as loaderPayload };
 
 export function posterFromLoader(payload: SerializableMediaPayload): string {
   return renderPosterMarkup(payload.poster);

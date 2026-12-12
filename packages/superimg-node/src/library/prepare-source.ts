@@ -1,7 +1,8 @@
 import { createHash } from "node:crypto";
 import { readFile, realpath, lstat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
-import { bundleMediaProgram, prepareMediaProgram } from "@superimg/core/bundler";
+import { previewDependencies, previewImports, previewResources } from "./preview.js";
+import { bundleMediaProgramPair, bundleMediaProgram, prepareMediaProgram } from "@superimg/core/bundler";
 import { compileTemplate, normalizeSourceId, validateMediaIR } from "@superimg/core";
 import type { MediaIR } from "@superimg/types";
 import { normalizeProjectRoot, resolveMediaSource } from "./project.js";
@@ -22,6 +23,7 @@ import type { FolderLayoutContext, ProjectConfig } from "@superimg/types";
 
 export interface PrepareSourceOptions {
   readonly kind: "singular";
+  readonly preview?: boolean;
   /** Existing project-relative JavaScript/TypeScript files and their replacement text. */
   readonly overrides?: Readonly<Record<string, string>>;
   /** Optional in-memory project config (skips reading `superimg.config.*` from disk). */
@@ -34,6 +36,14 @@ export interface PreparedSource {
   readonly sourceHashes: Readonly<Record<string, string>>;
 }
 
+export interface PreparedPreview extends PreparedSource {
+  readonly browserBundleCode: string;
+  readonly dependencies: ReturnType<typeof previewDependencies>;
+  readonly resources: ReturnType<typeof previewResources>;
+}
+
+export function prepareSource(projectRoot: string, requested: string, options: PrepareSourceOptions & { preview: true }): Promise<PreparedPreview>;
+export function prepareSource(projectRoot: string, requested: string, options: PrepareSourceOptions): Promise<PreparedSource>;
 /** Compile a singular source without executing providers or encoding media. */
 export async function prepareSource(projectRoot: string, requested: string, options: PrepareSourceOptions): Promise<PreparedSource> {
   if (options.kind !== "singular") throw new TypeError("prepareSource requires kind: singular");
@@ -87,7 +97,7 @@ export async function prepareSource(projectRoot: string, requested: string, opti
       projectRoot: root,
       sourceOverrides: overrides,
       onSourceRead: (file: string, text: string) => consumed.set(file, text),
-      ...(plugins.length ? { plugins } : {}),
+      ...(options.preview ? { plugins: [previewImports(root), ...plugins] } : plugins.length ? { plugins } : {}),
       ...(projectConfig?.config.authoringFacades ? { authoringFacades: projectConfig.config.authoringFacades } : {}),
       ...(projectConfig?.config.resolve ? { resolve: projectConfig.config.resolve } : {}),
       ...(ancestorLayouts.length ? { ancestorLayouts } : {}),
@@ -95,9 +105,13 @@ export async function prepareSource(projectRoot: string, requested: string, opti
     };
     const prepared = await prepareMediaProgram(source.templatePath, compilerOptions);
     if (prepared.descriptor.kind !== "media") throw new Error("prepareSource requires a singular deterministic media source");
-    const bundle = await bundleMediaProgram(source.templatePath, { ...compilerOptions, prepared });
+    const pair = options.preview ? await bundleMediaProgramPair(source.templatePath, { ...compilerOptions, prepared }) : undefined;
+    if (pair && pair.esm.outputs?.some(item => item.type === "chunk" ? !item.isEntry : !item.fileName.endsWith(".map"))) {
+      throw new Error("Browser preview requires a self-contained ESM bundle");
+    }
+    const bundle = pair?.iife ?? await bundleMediaProgram(source.templatePath, { ...compilerOptions, prepared });
     options.signal?.throwIfAborted();
-    const files = new Set([source.templatePath, ...(bundle.dependencies ?? [])]);
+    const files = new Set([source.templatePath, ...(bundle.dependencies ?? []), ...(pair?.esm.dependencies ?? [])]);
     for (const path of Object.keys(overrides)) if (!files.has(path)) throw new Error(`Override is not an input of this source: ${relative(root, path)}`);
     const hashes: Record<string, string> = {};
     for (const path of [...files].sort()) {
@@ -125,7 +139,15 @@ export async function prepareSource(projectRoot: string, requested: string, opti
         throw new Error(`Source changed during preparation: ${file}`);
       }
     }
-    return Object.freeze({ ir: validateMediaIR(evaluated.ir), sourceHashes: Object.freeze(hashes) });
+    const result = { ir: validateMediaIR(evaluated.ir), sourceHashes: Object.freeze(hashes) };
+    if (!pair) return Object.freeze(result);
+    if (loaded.value.kind !== "media") throw new Error("Preview requires deterministic media");
+    const dependencies = previewDependencies(root, consumed);
+    await dependencies.verify();
+    options.signal?.throwIfAborted();
+    // No adjacent map is served when this string is installed as a blob URL.
+    const browserBundleCode = pair.esm.code.replace(/\n\/\/# sourceMappingURL=[^\n]+\.map\s*$/, "\n");
+    return Object.freeze({ ...result, browserBundleCode, dependencies, resources: previewResources(loaded.value) });
   } finally {
     await preparedExtensions?.dispose();
   }

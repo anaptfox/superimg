@@ -4,17 +4,11 @@ import { existsSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { formatError } from "@superimg/core/errors";
 import { loadProjectConfig } from "@foxworth/superimg-node/config";
-import { computeMediaRoute, type MediaRouteMeta } from "@foxworth/superimg-node/project";
-import {
-  MEDIA_INTERACTION_IDS,
-  type MediaSourceDescription,
-} from "@foxworth/superimg-interactions";
+import { computeMediaRoute, discoverMediaSources, type MediaRouteMeta } from "@foxworth/superimg-node/project";
+import type { MediaSourceDescription } from "@foxworth/superimg-interactions";
 import { findProjectRoot } from "../utils/find-project-root.js";
 import { extractShortName } from "../utils/discover-videos.js";
-import {
-  createCliMediaInteractionSession,
-  type CliMediaInteractionSession,
-} from "../utils/media-interactions.js";
+import type { CliMediaInteractionSession } from "../utils/media-interactions.js";
 
 interface ListedMedia {
   readonly name: string;
@@ -56,34 +50,38 @@ export async function listCommand(
     projectRoot = findProjectRoot();
     const loadedConfig = await loadProjectConfig(projectRoot);
     mediaDir = loadedConfig.config.mediaDir;
+    const filterQuery = options.filter?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
+    if (options.shallow) {
+      // The path-only projection needs the same configured discovery filters,
+      // but no source analysis or interaction mount.
+      const sources = discoverMediaSources(projectRoot, {
+        ...(mediaDir ? { mediaDir } : {}),
+        ...(loadedConfig.config.ignore ? { ignore: loadedConfig.config.ignore } : {}),
+      });
+      const paths = sources
+        .filter((source) => !filterQuery || matchesFilter(source.relativePath, filterQuery, mediaDir))
+        .map((source) => source.relativePath);
+      console.log(options.json ? JSON.stringify(paths, null, 2) : paths.join("\n"));
+      return;
+    }
+    const [{ createCliMediaInteractionSession }, { MEDIA_INTERACTION_IDS }] = await Promise.all([
+      import("../utils/media-interactions.js"),
+      import("@foxworth/superimg-interactions"),
+    ]);
     const session = createCliMediaInteractionSession(projectRoot);
     try {
       const discovery = await session.mount.dispatch({
         interactionId: MEDIA_INTERACTION_IDS.discover,
         input: {},
       }, {});
-      const filterQuery = options.filter?.trim().replaceAll("\\", "/").replace(/\/+$/, "");
       const filteredSources = filterQuery
-        ? discovery.sources.filter((source) => {
-            const route = computeMediaRoute(source.relativePath, mediaDir);
-            return (
-              route.collection === filterQuery ||
-              route.routeId === filterQuery ||
-              route.routeId.startsWith(`${filterQuery}/`) ||
-              route.slug === filterQuery ||
-              source.relativePath === filterQuery
-            );
-          })
+        ? discovery.sources.filter(source => matchesFilter(source.relativePath, filterQuery, mediaDir))
         : discovery.sources;
-      if (options.shallow) {
-        const paths = filteredSources.map((source) => source.relativePath);
-        console.log(options.json ? JSON.stringify(paths, null, 2) : paths.join("\n"));
-        return;
-      }
       videos = await describeProjectMedia(
         projectRoot,
         session.mount,
         filteredSources,
+        MEDIA_INTERACTION_IDS.describe,
         mediaDir,
       );
     } finally {
@@ -163,6 +161,17 @@ export async function listCommand(
   console.log("\n");
 }
 
+function matchesFilter(relativePath: string, filterQuery: string, mediaDir?: string): boolean {
+  const route = computeMediaRoute(relativePath, mediaDir);
+  return (
+    route.collection === filterQuery ||
+    route.routeId === filterQuery ||
+    route.routeId.startsWith(`${filterQuery}/`) ||
+    route.slug === filterQuery ||
+    relativePath === filterQuery
+  );
+}
+
 async function describeProjectMedia(
   projectRoot: string,
   mount: CliMediaInteractionSession["mount"],
@@ -171,13 +180,14 @@ async function describeProjectMedia(
     relativePath: string;
     sourceKind: "media-module" | "collection";
   }[],
+  interactionId: typeof import("@foxworth/superimg-interactions").MEDIA_INTERACTION_IDS.describe,
   mediaDir?: string,
 ): Promise<ListedMedia[]> {
   return Promise.all(sources.map(async (source) => {
     const route = computeMediaRoute(source.relativePath, mediaDir);
     try {
       const description = await mount.dispatch({
-        interactionId: MEDIA_INTERACTION_IDS.describe,
+        interactionId,
         input: { source: source.relativePath },
       }, {});
       return projectDescription(projectRoot, description, route);

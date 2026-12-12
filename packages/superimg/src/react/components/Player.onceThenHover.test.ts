@@ -68,6 +68,9 @@ vi.mock("@superimg/player", () => ({
       for (const cb of this.listeners.get(event) ?? []) cb();
     }
 
+    setSuspended = vi.fn();
+    setReducedMotion = vi.fn();
+    seekLatest = vi.fn(async () => {});
     store = {};
     update = vi.fn();
 
@@ -124,6 +127,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 const success: LoadResult = {
+  cues: [],
   status: "success",
   totalFrames: 30,
   duration: 1,
@@ -411,4 +415,22 @@ describe("React Player hoverResetBehavior", () => {
 
     expect(core.seek).toHaveBeenCalledWith({ frame: 0 });
   });
+});
+
+it("controls playback and reduced-motion rest frames without reloading the media", async () => {
+  harness.instances.length = 0;
+  harness.loadPromises.push(Promise.resolve(success));
+  const media = template();
+  const onReadyChange = vi.fn();
+  const props = { media, playing: true, onReadyChange, reducedMotionFrame: "last" as const };
+  const view = render(createElement(Player, props));
+  await waitFor(() => expect(onReadyChange).toHaveBeenCalledWith(true));
+  const player = harness.instances.at(-1)! as MockCore & { seekLatest: ReturnType<typeof vi.fn> };
+  expect(player.play).toHaveBeenCalled();
+  view.rerender(createElement(Player, { ...props, reducedMotion: true }));
+  expect(player.pause).toHaveBeenCalled();
+  expect(player.seekLatest).toHaveBeenCalledWith({ frame: 29 });
+  expect(player.load).toHaveBeenCalledTimes(1);
+  view.unmount();
+  expect(onReadyChange).toHaveBeenLastCalledWith(false);
 });

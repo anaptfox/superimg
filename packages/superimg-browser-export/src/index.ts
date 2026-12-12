@@ -33,3 +33,4 @@ export {
 } from "./runtime/index.js";
 
 export type { BrowserCaptureEvidence, BrowserCaptureResult } from "./capture-evidence.js";
+export { captureFrame, type FrameCaptureSettings } from "./capture-frame.js";

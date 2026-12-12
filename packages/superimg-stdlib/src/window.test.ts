@@ -25,3 +25,17 @@ describe("window helpers (span, env, seededRandom)", () => {
     expect([a(), a(), a()]).toEqual([b(), b(), b()]);
   });
 });
+
+import { sourceTime } from "./timing.js";
+it("multiplies overlapping independently eased ramps", () => {
+  const w = { startSec: 0, endSec: 1 };
+  const ramp = { enter: { seconds: 1, ease: "easeOutCubic" }, exit: { seconds: 1, ease: "easeInCubic" } } as const;
+  expect(env(w, 0.5, ramp)).toBe(0.875);
+  expect(env(w, 0.5, { ...ramp, combine: "multiply" })).toBe(0.875 ** 2);
+  expect(env(w, 1, ramp)).toBe(0);
+});
+it("retains the imported clock and checks the entire shot", () => {
+  const interval = { offset: 4, duration: 2, sourceDuration: 6 };
+  expect(sourceTime(1, interval)).toEqual({ seconds: 5, progress: 5/6, durationSeconds: 6 });
+  expect(() => sourceTime(0, { ...interval, duration: 3 })).toThrow();
+});

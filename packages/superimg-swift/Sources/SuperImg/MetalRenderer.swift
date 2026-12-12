@@ -157,15 +157,10 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
             let oriented = ciImage.transformed(
                 by: CGAffineTransform(translationX: 0, y: CGFloat(tex.height)).scaledBy(x: 1, y: -1)
             )
-            let sx = drawableSize.width / max(1, CGFloat(tex.width))
-            let sy = drawableSize.height / max(1, CGFloat(tex.height))
-            let fitScale = min(sx, sy)
-            let tx = (drawableSize.width - CGFloat(tex.width) * fitScale) / 2
-            let ty = (drawableSize.height - CGFloat(tex.height) * fitScale) / 2
-            let fitted = oriented.transformed(
-                by: CGAffineTransform(translationX: tx, y: ty)
-                    .scaledBy(x: fitScale, y: fitScale)
-            )
+            guard let fit = DisplayListFrame.aspectFit(
+                CGSize(width: tex.width, height: tex.height), in: drawableSize
+            ) else { throw SuperImgError.invalidFrame("Invalid drawable size") }
+            let fitted = oriented.transformed(by: fit)
             ciContext.render(
                 fitted,
                 to: drawable.texture,
@@ -405,14 +400,7 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
     }
 
     public func hitTestEntity(at point: CGPoint, entityOnly: Bool = true) -> DisplayHitMatch? {
-        guard let frame = currentFrame, bounds.width > 0, bounds.height > 0 else { return nil }
-        let sx = bounds.width / CGFloat(frame.width)
-        let sy = bounds.height / CGFloat(frame.height)
-        let scale = min(sx, sy)
-        let tx = (bounds.width - CGFloat(frame.width) * scale) / 2
-        let ty = (bounds.height - CGFloat(frame.height) * scale) / 2
-        let viewport = CGAffineTransform(translationX: tx, y: ty).scaledBy(x: scale, y: scale)
-        return frame.hitTest(point, viewportTransform: viewport, entityOnly: entityOnly)
+        currentFrame?.hitTest(point, in: bounds.size, entityOnly: entityOnly)
     }
 
     public func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}

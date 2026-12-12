@@ -113,7 +113,8 @@ describe("createDomPlayer", () => {
     expect(player.getPerformance()).toBeNull();
   });
   it("keeps facade presentation observers across session replacement and disposal", async () => {
-    const player = createDomPlayer({ container: document.createElement("div") });
+    const accepted = vi.fn();
+    const player = createDomPlayer({ container: document.createElement("div"), onFrameAccepted: accepted });
     const seen: number[] = [];
     player.on("presentation", (presentation) => seen.push(presentation.generation));
     expect(player.getPresentation()).toMatchObject({ generation: 0, accepted: null, disposed: false });
@@ -122,8 +123,10 @@ describe("createDomPlayer", () => {
     expect(player.getPresentation()).toMatchObject({ generation: 1, requestedFrame: 4, accepted: { frame: 4, revision: 2 } });
     const stale = player.seek({ frame: 4 });
     const latest = player.seek({ frame: 4 });
+    expect(accepted).toHaveBeenCalledTimes(2);
     await expect(stale).rejects.toMatchObject({ code: "PLAYER_PRESENTATION_SUPERSEDED" });
     await latest;
+    expect(accepted).toHaveBeenCalledTimes(3);
     await player.load(template);
     expect(player.getPresentation()).toMatchObject({ generation: 2, accepted: { frame: 0, revision: 1 } });
     player.dispose();
@@ -249,7 +252,8 @@ describe("createDomPlayer", () => {
   it("lets the latest overlapping load win without dropping the committed surface", async () => {
     const host = document.createElement("div");
     document.body.appendChild(host);
-    const player = createDomPlayer({ container: host });
+    const accepted = vi.fn();
+    const player = createDomPlayer({ container: host, onFrameAccepted: accepted });
     expect((await player.load(template)).status).toBe("success");
     const committed = host.querySelector("iframe");
     const first = define({
@@ -265,6 +269,8 @@ describe("createDomPlayer", () => {
     const [staleResult, latestResult] = await Promise.all([stale, latest]);
 
     expect(staleResult).toMatchObject({ status: "error", details: { code: "PLAYER_LOAD_SUPERSEDED" } });
+    expect(accepted).toHaveBeenCalledTimes(2);
+    expect(accepted.mock.lastCall?.[0].width).toBe(500);
     expect(latestResult).toMatchObject({ status: "success", width: 500 });
     expect(host.querySelectorAll("iframe")).toHaveLength(1);
     expect(host.querySelector("iframe")).not.toBe(committed);
@@ -530,5 +536,105 @@ describe("createDomPlayer", () => {
     offClick();
     offTrigger();
     player.dispose();
+  });
+});
+
+describe.each(["dom", "player"])("%s accepted frame", kind => {
+  it("publishes only accepted facts, retains snapshots across failures and distinguishes new loads", async () => {
+    const accepted = vi.fn();
+    const opts = { container: document.createElement("div"), onFrameAccepted: accepted, suspended: true };
+    const player = kind === "dom" ? createDomPlayer(opts) : new Player(opts);
+    const lantern = video({
+      size: { width: 64, height: 48 }, fps: 8, duration: "1s",
+      sample: { fail: false, charge: 1 },
+      render(ctx) {
+        ctx.report("charge", ctx.data.charge);
+        ctx.report("pose", ctx.timeline.frame);
+        if (ctx.data.fail) throw new Error("rejected");
+        return Text("lantern");
+      },
+    });
+    try {
+      expect(player.acceptedFrame).toBeNull();
+      expect((await player.load(lantern)).status).toBe("success");
+      expect(accepted).toHaveBeenCalledTimes(1);
+      await player.seek({ frame: 3 });
+      const first = player.acceptedFrame;
+      expect(first).toMatchObject({ frame: 3, seconds: 3 / 8, width: 64, height: 48,
+        generation: 1, inputRevision: 0, facts: { pose: 3, charge: 1 } });
+      expect(Object.isFrozen(first?.facts)).toBe(true);
+      expect(accepted.mock.calls.at(-1)?.[0]).toBe(first);
+      const inputs = player.getInputs();
+      await expect(player.update({ data: { fail: true } })).rejects.toThrow("rejected");
+      expect(player.getInputs()).toEqual(inputs);
+      expect(accepted).toHaveBeenCalledTimes(2);
+      expect(player.acceptedFrame).toBe(first);
+      await player.update({ data: { charge: 4 } });
+      expect(player.acceptedFrame?.facts.charge).toBe(4);
+      expect(first?.facts.charge).toBe(1);
+      await player.load(lantern, { preserveTime: true });
+      expect(accepted).toHaveBeenCalledTimes(4);
+      expect(player.acceptedFrame).toMatchObject({ generation: 2, frame: 3 });
+      player.play();
+      expect(player.getState().isPlaying).toBe(false);
+      await player.load(lantern, { preserveTime: true });
+      expect(player.getState().isPlaying).toBe(false);
+      player.setSuspended(false);
+      expect(player.getState().isPlaying).toBe(true);
+      player.setSuspended(true);
+      expect(player.getState().isPlaying).toBe(false);
+      player.pause();
+      player.setSuspended(false);
+      expect(player.getState().isPlaying).toBe(false);
+    } finally { player.dispose(); }
+    expect(player.acceptedFrame).toBeNull();
+  });
+});
+
+describe("typed and host-provided player patches", () => {
+  const media = video({
+    inputs: defineInputs({
+      mood: input.enum(["calm", "excited"], "calm"),
+      speed: input.number(0, { min: 0, max: 10 }),
+      ping: input.trigger(),
+    }),
+    sample: { cargo: ["seed"] },
+    duration: 1,
+    render: ({ data }) => Text(data.mood + ":" + data.cargo.join(",")),
+  });
+
+  if (false) {
+    const container = document.createElement("div");
+    const dom = createDomPlayer<typeof media>({ container });
+    const player = new Player<typeof media>({ container });
+    void dom.load(media, { data: { mood: "excited", cargo: ["kit"] } });
+    // @ts-expect-error Load options infer data from the media argument, even on a generic host.
+    void new Player({ container }).load(media, { data: { mood: "other" } });
+    // @ts-expect-error A player update cannot invent fields.
+    void player.update({ data: { speeed: 3 } });
+    // @ts-expect-error Extra sample fields are typed too.
+    void dom.setInputs({ cargo: [1] });
+    // @ts-expect-error A named control retains its enum.
+    void player.setInput("mood", "other");
+  }
+
+  it.each(["dom", "player"])("rejects invalid untyped data before %s can commit", async kind => {
+    const accepted = vi.fn();
+    const opts = { container: document.createElement("div"), onFrameAccepted: accepted };
+    const player = kind === "dom" ? createDomPlayer(opts) : new Player(opts);
+    const untyped: Record<string, unknown> = { mood: "unknown" };
+    try {
+      expect((await player.load(media, { data: untyped })).status).toBe("error");
+      expect(accepted).not.toHaveBeenCalled();
+      expect((await player.load(media)).status).toBe("success");
+      await expect(player.setInputs(untyped)).rejects.toMatchObject({ code: "PLAYER_INVALID_INPUTS" });
+      await expect(player.update({ data: { speed: 11 } })).rejects.toMatchObject({ code: "PLAYER_INVALID_INPUTS" });
+      await expect(player.fireTrigger("speed")).rejects.toThrow("Unknown trigger");
+      expect(accepted).toHaveBeenCalledTimes(1);
+      await player.update({ data: { cargo: ["kit"], mood: "excited" } });
+      expect(player.acceptedFrame?.html).toContain("excited:kit");
+    } finally {
+      player.dispose();
+    }
   });
 });

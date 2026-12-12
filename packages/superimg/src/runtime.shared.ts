@@ -43,6 +43,7 @@ export {
   checkCraft,
   inspectTrajectories,
   diffTrajectories,
+  planOutputs,
   verify,
 } from "@superimg/core/runtime";
 export type {
@@ -71,6 +72,7 @@ export type {
   CheckCraftOptions,
   TemporalCraftMetrics,
   CraftReport,
+  OutputPlan, OutputSelection, PlannedOutput, OutputVerification,
   VerifyOptions,
   VerifyReport,
 } from "@superimg/core/runtime";

@@ -1,10 +1,12 @@
 {
   "schemaVersion": 0,
   "bundles": {
-    "player": 180000,
-    "reactPlayer": 195000,
+    "player": 15000,
+    "reactPlayer": 30000,
     "reactCompile": 190000,
-    "reactSession": 180000
+    "reactSession": 10000,
+    "planOutputs": 30000,
+    "verify": 120000
   },
   "docsRoutes": {
     "/docs/[...slug]": 290000,

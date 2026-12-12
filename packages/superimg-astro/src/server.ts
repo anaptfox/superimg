@@ -1,4 +1,3 @@
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   payloadFromMediaIR,
   renderPosterMarkup,
@@ -24,21 +23,8 @@ export {
   mediaStageStyleAttr,
 };
 
-export type ShellPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  includeMedia?: boolean;
-};
-
-/** Frontmatter / server: serializable payload for the page shell. */
-export function buildShellPayload(
-  ir: MediaIR,
-  options?: ShellPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type ShellPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as buildShellPayload };
 
 /**
  * HTML fragment for Astro shell (SSR, no Player).

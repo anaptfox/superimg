@@ -15,6 +15,7 @@ import {
   Player as CorePlayer,
   type NormalizedCue,
   type PlayerInput,
+  type AcceptedFrame,
   type LoadResult,
   type PlaybackMode,
   type HoverBehavior,
@@ -23,6 +24,7 @@ import {
 import {
   type AssetMeta,
   type CanvasSize,
+  type DataOf,
   type EncodingOptions,
   type LoadMode,
   type ResolveBreakdown,
@@ -43,10 +45,20 @@ function ensureShimmerStyle() {
 
 export type PlayerControlsMode = boolean | "minimal" | "full";
 
-export interface PassivePlayerProps {
-  ref?: Ref<PlayerRef>;
-  media?: PlayerInput;
-  data?: Record<string, unknown>;
+export interface PassivePlayerProps<Media extends PlayerInput = PlayerInput> {
+  /** When provided, owns playback instead of autoPlay and click-to-toggle. */
+  playing?: boolean;
+  suspended?: boolean;
+  reducedMotion?: boolean;
+  /** Explicit resting frame while reducedMotion is true. */
+  reducedMotionFrame?: "first" | "last";
+  fit?: "contain" | "cover";
+  "aria-label"?: string;
+  onFrameAccepted?: (frame: AcceptedFrame) => void;
+  onReadyChange?: (ready: boolean) => void;
+  ref?: Ref<PlayerRef<NoInfer<Media>>>;
+  media?: Media;
+  data?: Partial<DataOf<NoInfer<Media>>>;
   assets?: Record<string, AssetMeta>;
   assetResolver?: (filename: string) => string;
   /** Internal authoring-shell signal; the passive entry never compiles source. */
@@ -118,7 +130,8 @@ export interface PassivePlayerProps {
   playerMode?: "render-only" | "dev";
 }
 
-export interface PlayerRef {
+export interface PlayerRef<Media extends PlayerInput = PlayerInput> {
+  readonly acceptedFrame: AcceptedFrame | null;
   player: CorePlayer | null;
   store: RuntimeStore | null;
   play: () => void;
@@ -135,7 +148,7 @@ export interface PlayerRef {
   /** Return the currently accepted composite HTML snapshot (or null before first paint). */
   captureStillHtml: () => string | null;
   update: (update: {
-    data?: Record<string, unknown>;
+    data?: Partial<DataOf<NoInfer<Media>>>;
     size?: CanvasSize;
     duration?: number;
     fps?: number;
@@ -148,9 +161,17 @@ export interface PlayerRef {
   totalFrames: number;
 }
 
-export function PassivePlayer({
+export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
   ref,
   media: mediaProp,
+  playing,
+  suspended = false,
+  fit,
+  reducedMotion,
+  reducedMotionFrame,
+  onFrameAccepted,
+  onReadyChange,
+  "aria-label": ariaLabel,
   data,
   assets,
   assetResolver,
@@ -191,7 +212,9 @@ export function PassivePlayer({
   muted,
   volume,
   playerMode = "render-only",
-}: PassivePlayerProps) {
+}: PassivePlayerProps<Media>) {
+  const policy = useRef({ playing, reducedMotion, suspended, onFrameAccepted, onReadyChange });
+  policy.current = { playing, reducedMotion, suspended, onFrameAccepted, onReadyChange };
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<CorePlayer | null>(null);
   const hoverTimeoutRef = useRef<number | undefined>(undefined);
@@ -201,7 +224,7 @@ export function PassivePlayer({
   const [firstPlayDone, setFirstPlayDone] = useState(false);
 
   const effectiveHover =
-    drive || (hoverBehavior === "none" && !onceThenHover)
+    playing !== undefined || drive || (hoverBehavior === "none" && !onceThenHover)
       ? ("none" as const)
       : ("play" as const);
   // First pass is always "once" so we land on the last frame as rest poster.
@@ -280,6 +303,10 @@ export function PassivePlayer({
 
     const player = new CorePlayer({
       container: containerRef.current,
+      ...(fit ? { fit } : {}),
+      suspended: policy.current.suspended,
+      reducedMotion: policy.current.reducedMotion ?? "auto",
+      onFrameAccepted: frame => policy.current.onFrameAccepted?.(frame),
       ...(size !== undefined ? { size } : {}),
       playbackMode: drive ? "once" : mountPlaybackMode,
       // React owns hover; core HoverController stays off unless drive is set.
@@ -435,7 +462,7 @@ export function PassivePlayer({
             }
           }
           onTimeChangeRef.current?.(player.currentTimeSeconds, player.totalDurationSeconds);
-          if (autoPlay && !drive) {
+          if (policy.current.playing === undefined && autoPlay && !drive) {
             // Ensure we start from frame 0 for a clean once-through
             if (onceThenHover) {
               void player.seek({ frame: 0 });
@@ -512,6 +539,7 @@ export function PassivePlayer({
   }, [
     media,
     hasExplicitSize,
+    fit,
     mountPlaybackMode,
     loadMode,
     effectiveHover,
@@ -524,6 +552,33 @@ export function PassivePlayer({
     playerMode,
     notifyStore,
   ]);
+
+  useEffect(() => {
+    if (!isReady || !store) return;
+    policy.current.onReadyChange?.(true);
+    return () => policy.current.onReadyChange?.(false);
+  }, [isReady, store]);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !isReady || !store || !player.isReady) return;
+    player.setSuspended(suspended);
+  }, [isReady, store, suspended]);
+
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player || !isReady || !store || !player.isReady) return;
+    player.setReducedMotion(reducedMotion ?? "auto");
+    if (drive) return;
+    if (reducedMotion && reducedMotionFrame) {
+      player.pause();
+      void player.seekLatest({ frame: reducedMotionFrame === "last" ? player.totalFrames - 1 : 0 })
+        .catch(error => { if (playerRef.current === player) onErrorRef.current?.(error); });
+    } else if (playing !== undefined) {
+      if (playing) player.play();
+      else player.pause();
+    }
+  }, [isReady, store, playing, reducedMotion, reducedMotionFrame, drive]);
 
   useEffect(() => {
     if (muted !== undefined) playerRef.current?.setMuted(muted);
@@ -592,6 +647,7 @@ export function PassivePlayer({
       store,
       isReady,
       isPlaying,
+      get acceptedFrame() { return playerRef.current?.acceptedFrame ?? null; },
       get currentFrame() {
         return playerRef.current?.currentFrame ?? 0;
       },
@@ -639,11 +695,13 @@ export function PassivePlayer({
     isReady &&
     (!onceThenHover || firstPlayDone);
   const showHoverPlayOverlay = hoverArmed && !isPlaying;
-  const clickable = effectiveHover === "none" && isReady;
+  const clickable = playing === undefined && effectiveHover === "none" && isReady;
 
   return (
     <div
       className={className}
+      aria-label={ariaLabel}
+      data-scene-ready={isReady}
       style={{
         display: "flex",
         flexDirection: "column",

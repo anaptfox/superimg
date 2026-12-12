@@ -278,6 +278,34 @@ describe("Node value-first runtime adapter", () => {
     } finally { await runtime.dispose(); }
   });
 
+  it("freezes each URL once across renditions and refreshes it on the next export", async () => {
+    let version = 1;
+    const fetcher = vi.fn(async () => new Response(new Uint8Array([version]), {
+      headers: { "content-type": "image/png" },
+    }));
+    const media = image({
+      size: { width: 80, height: 40 },
+      assets: { logo: { url: "https://example.test/logo.png" } },
+      render: ctx => Html({ html: `<img src="${ctx.asset("logo")}">` }),
+    });
+    const runtime = createRuntime(createNodeRuntimeAdapter({ fetch: fetcher as typeof fetch, defaultFonts: false }));
+    try {
+      for (const expected of ["AQ==", "Ag=="]) {
+        const bundle = await exportMedia(runtime, media, {
+          for: [1, 2, 3, 4].map(n => ({ id: "size" + n, format: "html" as const, width: 80 * n, height: 40 * n })),
+        });
+        try {
+          expect(bundle.artifacts).toHaveLength(4);
+          for (const artifact of bundle.artifacts) {
+            expect(await new Response(artifact.stream()).text()).toContain("data:image/png;base64," + expected);
+          }
+          expect(fetcher).toHaveBeenCalledTimes(version);
+          version++;
+        } finally { await bundle.dispose(); }
+      }
+    } finally { await runtime.dispose(); }
+  });
+
   it("freezes explicit bytes and renders a self-contained HTML document", async () => {
     const media = image({
       size: { width: 320, height: 180 },

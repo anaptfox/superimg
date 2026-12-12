@@ -53,6 +53,9 @@ vi.mock("@superimg/player", () => ({
       this.listeners.set(event, listener);
       return () => this.listeners.delete(event);
     });
+    setSuspended = vi.fn();
+    setReducedMotion = vi.fn();
+    seekLatest = vi.fn(async () => {});
     store = {};
     update = vi.fn(async (patch: { size?: { width: number; height: number } }) => {
       try {
@@ -103,6 +106,7 @@ function deferred<T>(): Deferred<T> {
 }
 
 const success: LoadResult = {
+  cues: [],
   status: "success",
   totalFrames: 1,
   duration: 1,

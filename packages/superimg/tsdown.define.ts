@@ -20,6 +20,8 @@ export default defineConfig({
     ir: "src/index.ir.ts",
     transcript: "src/transcript.ts",
     charts: "src/index.charts.ts",
+    testing: "src/testing.ts",
+    "display-list": "src/display-list.ts",
     review: "src/index.review.ts",
     protocol: "src/index.protocol.ts",
     takes: "src/index.takes.ts",

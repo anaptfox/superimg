@@ -1,6 +1,5 @@
 //! Astro integration (`@foxworth/superimg/astro`).
 import type { Plugin } from "vite";
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   createSkeletonMarkup,
   mediaAspectRatio,
@@ -12,7 +11,7 @@ import {
   renderSkeletonStage,
   type MediaPoster,
   type SerializableMediaPayload,
-} from "@superimg/adapters";
+} from "@superimg/adapters/poster";
 import {
   superimg,
   superimgViteConfig,
@@ -35,20 +34,8 @@ export {
   type SuperimgViteOptions,
 };
 
-export type ShellPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  includeMedia?: boolean;
-};
-
-export function buildShellPayload(
-  ir: MediaIR,
-  options?: ShellPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type ShellPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as buildShellPayload };
 
 export function posterFragment(
   payload: SerializableMediaPayload,

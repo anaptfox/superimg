@@ -355,7 +355,6 @@ export async function inspectCommand(
     } catch (err) { throw err; }
 
   const { config } = evalResult;
-  const measurer = await textMeasurerForDeclarations(evalResult.template.config?.fonts);
   const { fps, duration, width, height, totalFrames } = config;
 
   let phases: InspectPhase[] | null = null;
@@ -395,6 +394,11 @@ export async function inspectCommand(
         ? []
         : evalResult.ir.scenes.flatMap((scene) => [scene.range.startFrame, scene.range.endFrame]))
     : reviewSamplesBase;
+  // Summary reports do not inspect rendered trees, and empty selections have
+  // no samples to measure. Avoid resolving bundled and declared faces there.
+  const measurer = !options.summary && requestedSamples.length > 0
+    ? await textMeasurerForDeclarations(evalResult.template.config?.fonts)
+    : undefined;
   const captureSelectionDigest = options.review ? reviewSelectionDigest({
     config, coordinates, data: evalResult.resolvedData, samples: requestedSamples,
     ...(review === undefined ? {} : { plan: review.plan }),

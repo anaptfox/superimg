@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Headline review · The Coast Line</title>
+<style>
+  body { max-width: 1120px; margin: auto; padding: 24px; color: #173431; background: #edf3ef; font: 16px/1.45 system-ui }
+  h1 { font: 600 clamp(2em, 6vw, 3em) Georgia, serif; margin: 0 }
+  form { display: flex; gap: 8px; flex-wrap: wrap; align-items: center }
+  input, button { font: inherit; border: 1px solid #9ab1ab; background: white; color: inherit; padding: 7px 12px; border-radius: 6px }
+  button, summary { cursor: pointer }
+  button:hover { background: #dff4ee }
+  button[type=submit] { background: #195a53; color: white }
+  #targets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%,440px), 1fr)); gap: 20px }
+  article { background: white; border-radius: 12px; padding: 16px; min-width: 0 }
+  h2 { margin: 0; font-size: 1em; text-transform: capitalize }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 12px 0 }
+  figure { margin: 0; min-width: 0 }
+  figcaption, output { font-size: .9em; color: #496461 }
+  .stage { position: relative; overflow: hidden }
+  .stage > div { position: absolute; inset: 0 }
+  .overlay { pointer-events: none }
+  details button { margin: 4px 6px 0 0; text-align: left; font-size: .9em }
+  [data-check="review"] { box-shadow: inset 0 0 0 2px #bd5531 }
+  [data-check="review"] h2 { color: #9c391e }
+</style>
+<h1>Headline review</h1>
+<p>Compare one draft across four covers. Open a change to seek both views and mark the affected elements.</p>
+<form>
+  <label for="headline">Draft</label>
+  <input id="headline" value="Overnight crossing" required maxlength="40">
+  <button type="submit">Compare</button>
+  <button type="button" id="shorten">Try “Night crossing”</button>
+</form>
+<p id="result" role="status"></p>
+<main id="targets"></main>
+<template>
+  <article>
+    <h2></h2>
+    <div class="pair">
+      <figure><figcaption>Published</figcaption><div class="stage"><div class="player"></div><div class="overlay"></div></div></figure>
+      <figure><figcaption>Draft</figcaption><div class="stage"><div class="player"></div><div class="overlay"></div></div></figure>
+    </div>
+    <section></section>
+  </article>
+</template>
+<script type="module" src="./review.ts"></script>
+</html>

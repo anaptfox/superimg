@@ -1,11 +1,12 @@
 #!/usr/bin/env node
 
 import { readFile } from "node:fs/promises";
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, extname, join, relative, resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { gzipSync } from "node:zlib";
 
+import { measureBrowserImport } from "./browser-import.mjs";
 import { createBenchmarkRun, sha256 } from "./run-support.mjs";
 
 const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -18,48 +19,22 @@ function percentile(values, quantile) {
   return values[index];
 }
 
-function resolveRelativeImport(from, specifier) {
-  const candidate = resolve(dirname(from), specifier);
-  if (extname(candidate)) return candidate;
-  return `${candidate}.js`;
-}
-
-function entryClosure(root, entry) {
-  const importRe = /(?:import|export)\s+(?:[^'\"]*?from\s*)?['\"]([^'\"]+)['\"]/g;
-  const seen = new Set();
-
-  function walk(absolute) {
-    if (seen.has(absolute) || !existsSync(absolute)) return;
-    seen.add(absolute);
-    const source = readFileSync(absolute, "utf8");
-    for (const match of source.matchAll(importRe)) {
-      const specifier = match[1];
-      if (!specifier?.startsWith(".")) continue;
-      const next = resolveRelativeImport(absolute, specifier);
-      if (next.startsWith(root) && next.endsWith(".js")) walk(next);
-    }
-  }
-
-  walk(join(root, entry));
-  const files = [...seen].sort();
-  const combined = Buffer.concat(files.map((file) => readFileSync(file)));
-  return {
-    entry,
-    files: files.map((file) => relative(root, file)),
-    inputs: files.map(file => ({ path: relative(repoRoot, file), sha256: sha256(readFileSync(file)) })),
-    rawBytes: combined.length,
-    gzipBytes: gzipSync(combined).length,
-  };
-}
+const consumers = {
+  player: ["player", "createDomPlayer"],
+  reactPlayer: ["react", "Player"],
+  reactCompile: ["react/compile", "CompilingPlayer"],
+  reactSession: ["react", "usePlayerSession"],
+  planOutputs: ["runtime", "planOutputs"],
+  verify: ["runtime", "verify"],
+};
 
 async function measureBundles() {
-  const root = join(repoRoot, "packages/superimg/dist");
-  return {
-    player: entryClosure(root, "player.js"),
-    reactPlayer: entryClosure(root, "react/player.js"),
-    reactCompile: entryClosure(root, "react/compile.js"),
-    reactSession: entryClosure(root, "react/session.js"),
-  };
+  const root = join(repoRoot, "packages/superimg");
+  const bundles = {};
+  for (const [key, [path, name]] of Object.entries(consumers)) {
+    bundles[key] = await measureBrowserImport(root, path, name);
+  }
+  return bundles;
 }
 
 async function measureDocs() {
@@ -117,7 +92,7 @@ function assertBudget(errors, label, actual, limit) {
   if (actual > limit) errors.push(`${label}: ${actual} > ${limit}`);
 }
 
-const run = await createBenchmarkRun({ kind: "catalog", packageRoot, repoRoot, harness: new URL(import.meta.url), workload: { kind: "structural-artifact", gzip: "default gzipSync", entries: ["player", "reactPlayer", "reactCompile", "reactSession"] }, buildPaths: ["packages/superimg/dist", "apps/docs/.next/diagnostics/route-bundle-stats.json", "apps/docs/public/examples"] });
+const run = await createBenchmarkRun({ kind: "catalog", packageRoot, repoRoot, harness: new URL(import.meta.url), harnessFiles: [join(packageRoot, "scripts/browser-import.mjs")], workload: { kind: "structural-artifact", gzip: "browser imports minified per chunk level 9, docs and examples default", consumers }, buildPaths: ["packages/superimg/package.json", "packages/superimg/dist", "apps/docs/.next/diagnostics/route-bundle-stats.json", "apps/docs/public/playground/examples"] });
 try {
 const result = {
   schemaVersion: 0,

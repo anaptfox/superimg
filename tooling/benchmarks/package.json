@@ -4,7 +4,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node --test scripts/run-support.test.mjs scripts/hmr-acceptance.test.mjs",
+    "test": "node --test scripts/browser-import.test.mjs scripts/run-support.test.mjs scripts/hmr-acceptance.test.mjs",
     "measure": "node scripts/measure-build-cache.mjs",
     "bench:quick": "node scripts/measure-quick.mjs --check",
     "bench:catalog": "node scripts/measure-performance.mjs --check",

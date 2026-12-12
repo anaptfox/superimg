@@ -26,6 +26,7 @@ export type {
   NodeMediaAuthoringOptions,
   ProviderExecutionOptions,
   PreparedSource,
+  PreparedPreview,
   PrepareSourceOptions,
   SuperimgProjectConfig,
   SuperimgProjectDefaults

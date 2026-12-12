@@ -830,6 +830,7 @@ exports[`published export keys > ./browser-export [browser] exports no minified 
   "SnapdomCaptureBackend",
   "captureBrowserArtifact",
   "captureBrowserArtifactWithEvidence",
+  "captureFrame",
   "captureHtmlArtifact",
   "createBrowserExporter",
   "prepareBrowserVector",
@@ -841,6 +842,7 @@ exports[`published export keys > ./browser-export [default] exports no minified 
   "SnapdomCaptureBackend",
   "captureBrowserArtifact",
   "captureBrowserArtifactWithEvidence",
+  "captureFrame",
   "captureHtmlArtifact",
   "createBrowserExporter",
   "prepareBrowserVector",
@@ -852,6 +854,7 @@ exports[`published export keys > ./browser-export [import] exports no minified n
   "SnapdomCaptureBackend",
   "captureBrowserArtifact",
   "captureBrowserArtifactWithEvidence",
+  "captureFrame",
   "captureHtmlArtifact",
   "createBrowserExporter",
   "prepareBrowserVector",
@@ -863,6 +866,7 @@ exports[`published export keys > ./browser-export [react-server] exports no mini
   "SnapdomCaptureBackend",
   "captureBrowserArtifact",
   "captureBrowserArtifactWithEvidence",
+  "captureFrame",
   "captureHtmlArtifact",
   "createBrowserExporter",
   "prepareBrowserVector",
@@ -1589,6 +1593,141 @@ exports[`published export keys > ./destinations [workerd] exports no minified na
 ]
 `;
 
+exports[`published export keys > ./display-list [browser] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [default] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [deno] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [edge-light] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [import] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [node] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [react-server] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [worker] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
+exports[`published export keys > ./display-list [workerd] exports no minified names 1`] = `
+[
+  "DISPLAY_LIST_BINARY_MAGIC",
+  "DISPLAY_LIST_BINARY_VERSION",
+  "DISPLAY_LIST_KIND",
+  "DISPLAY_LIST_SCHEMA_VERSION",
+  "decodeDisplayListBinary",
+  "displayListToSvg",
+  "encodeDisplayListBinary",
+  "isDisplayListFrame",
+  "lowerDisplayList",
+  "validateDisplayListFrame",
+]
+`;
+
 exports[`published export keys > ./docusaurus [default] exports no minified names 1`] = `
 [
   "default",
@@ -2288,6 +2427,7 @@ exports[`published export keys > ./internal/runtime-kernel [default] exports no 
   "matchCortexView",
   "parseRuntimeAt",
   "planCortexRender",
+  "planOutputs",
   "prepareRuntimeCompositionMedia",
   "prepareRuntimeReport",
   "readByteStream",
@@ -2350,6 +2490,7 @@ exports[`published export keys > ./internal/runtime-kernel [node] exports no min
   "matchCortexView",
   "parseRuntimeAt",
   "planCortexRender",
+  "planOutputs",
   "prepareRuntimeCompositionMedia",
   "prepareRuntimeReport",
   "readByteStream",
@@ -3236,6 +3377,7 @@ exports[`published export keys > ./runtime [browser] exports no minified names 1
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3280,6 +3422,7 @@ exports[`published export keys > ./runtime [default] exports no minified names 1
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3324,6 +3467,7 @@ exports[`published export keys > ./runtime [deno] exports no minified names 1`] 
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3368,6 +3512,7 @@ exports[`published export keys > ./runtime [edge-light] exports no minified name
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3412,6 +3557,7 @@ exports[`published export keys > ./runtime [import] exports no minified names 1`
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3456,6 +3602,7 @@ exports[`published export keys > ./runtime [node] exports no minified names 1`] 
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3500,6 +3647,7 @@ exports[`published export keys > ./runtime [worker] exports no minified names 1`
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -3544,6 +3692,7 @@ exports[`published export keys > ./runtime [workerd] exports no minified names 1
   "inspectMotion",
   "inspectTrajectories",
   "isSuperImgError",
+  "planOutputs",
   "prepareNativeSurface",
   "render",
   "renderContactSheet",
@@ -4056,6 +4205,7 @@ exports[`published export keys > ./stdlib [browser] exports no minified names 1`
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4211,6 +4361,7 @@ exports[`published export keys > ./stdlib [default] exports no minified names 1`
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4366,6 +4517,7 @@ exports[`published export keys > ./stdlib [deno] exports no minified names 1`] =
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4521,6 +4673,7 @@ exports[`published export keys > ./stdlib [edge-light] exports no minified names
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4676,6 +4829,7 @@ exports[`published export keys > ./stdlib [import] exports no minified names 1`]
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4831,6 +4985,7 @@ exports[`published export keys > ./stdlib [node] exports no minified names 1`] =
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -4986,6 +5141,7 @@ exports[`published export keys > ./stdlib [react-server] exports no minified nam
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -5141,6 +5297,7 @@ exports[`published export keys > ./stdlib [worker] exports no minified names 1`]
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -5296,6 +5453,7 @@ exports[`published export keys > ./stdlib [workerd] exports no minified names 1`
   "slugify",
   "smoothstep",
   "snapToBeat",
+  "sourceTime",
   "span",
   "spring",
   "springAt",
@@ -5446,6 +5604,69 @@ exports[`published export keys > ./tanstack-start [node] exports no minified nam
   "renderPosterMarkup",
   "superimgTanstackStart",
   "superimgViteConfig",
+]
+`;
+
+exports[`published export keys > ./testing [browser] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [default] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [deno] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [edge-light] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [import] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [node] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [react-server] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [worker] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
+]
+`;
+
+exports[`published export keys > ./testing [workerd] exports no minified names 1`] = `
+[
+  "expectMedia",
+  "mountTrajectoryReview",
 ]
 `;
 

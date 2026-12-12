@@ -2,7 +2,6 @@
 "use client";
 
 import React, { useState, type CSSProperties, type ReactNode } from "react";
-import type { JsonObject, MediaIR } from "@superimg/types";
 import {
   assertSerializablePayload,
   createMediaPoster,
@@ -12,7 +11,7 @@ import {
   renderPosterMarkup,
   type MediaPoster,
   type SerializableMediaPayload,
-} from "@superimg/adapters";
+} from "@superimg/adapters/poster";
 import {
   PassivePlayer as Player,
   type PassivePlayerProps as PlayerProps,
@@ -52,20 +51,8 @@ export const RSC_SAFE_PROP_KEYS = [
   "data",
 ] as const;
 
-export type CreateServerPayloadOptions = {
-  data?: JsonObject;
-  posterHtml?: string;
-  imageUrl?: string;
-  alt?: string;
-  includeMedia?: boolean;
-};
-
-export function createServerPayload(
-  ir: MediaIR,
-  options?: CreateServerPayloadOptions,
-): SerializableMediaPayload {
-  return payloadFromMediaIR(ir, options);
-}
+export type CreateServerPayloadOptions = NonNullable<Parameters<typeof payloadFromMediaIR>[1]>;
+export { payloadFromMediaIR as createServerPayload };
 
 export function posterHtml(payload: SerializableMediaPayload): string {
   return renderPosterMarkup(payload.poster);

@@ -203,8 +203,8 @@ export class BrowserRenderer {
   }
 
   async render(html: string, options: BrowserRenderOptions, frame?: Pick<FrameCaptureOptions, "time" | "signal">): Promise<ImageData> {
-    await this.init(options);
     try {
+      await this.init(options);
       return await this.captureFrame(html, frame);
     } finally {
       await this.dispose();

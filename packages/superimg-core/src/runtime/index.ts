@@ -117,7 +117,6 @@ export {
   checkCraft,
   inspectTrajectories,
   diffTrajectories,
-  verify,
 } from "../critique/craft-review.js";
 export type {
   TemporalCraftCode,
@@ -146,3 +145,5 @@ export type {
   VerifyOptions,
   VerifyReport,
 } from "../critique/craft-review.js";
+
+export { planOutputs, verify, type OutputSelection, type PlannedOutput, type OutputPlan, type OutputVerification } from "./outputs.js";

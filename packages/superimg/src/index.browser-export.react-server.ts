@@ -1,6 +1,7 @@
 //! RSC stub — `@foxworth/superimg/browser-export` requires a browser DOM.
 
 export type {
+  FrameCaptureSettings,
   BrowserArtifactOptions,
   BrowserCaptureEvidence,
   BrowserCaptureResult,
@@ -18,6 +19,7 @@ function browserOnly(name: string): never {
   );
 }
 
+export const captureFrame = () => browserOnly("captureFrame");
 export const captureBrowserArtifact = () => browserOnly("captureBrowserArtifact");
 export const captureBrowserArtifactWithEvidence = () => browserOnly("captureBrowserArtifactWithEvidence");
 export const captureHtmlArtifact = () => browserOnly("captureHtmlArtifact");

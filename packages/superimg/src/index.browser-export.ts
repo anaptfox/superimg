@@ -2,6 +2,7 @@
 //! Heavy vector and PDF exporters load only when requested.
 
 export {
+  captureFrame,
   captureBrowserArtifact,
   captureBrowserArtifactWithEvidence,
   captureHtmlArtifact,
@@ -10,6 +11,7 @@ export {
   SnapdomCaptureBackend,
 } from "@superimg/browser-export";
 export type {
+  FrameCaptureSettings,
   BrowserArtifactOptions,
   BrowserCaptureEvidence,
   BrowserCaptureResult,

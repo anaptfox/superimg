@@ -3,7 +3,6 @@ import {
   renderPosterMarkup,
   type SerializableMediaPayload,
 } from "@superimg/adapters";
-import { makeSampleMediaIR } from "./sample-ir.js";
 
 export type { SerializableMediaPayload };
 
@@ -12,15 +11,13 @@ export function buildDemoPayload(
   sourceId: string,
   options?: { width?: number; height?: number; title?: string; alt?: string },
 ): SerializableMediaPayload {
-  const ir = makeSampleMediaIR(
+  return payloadFromMediaIR({
     sourceId,
-    options?.width ?? 960,
-    options?.height ?? 540,
-  );
-  return payloadFromMediaIR(ir, {
+    width: options?.width ?? 960,
+    height: options?.height ?? 540,
+  }, {
     data: { title: options?.title ?? sourceId },
     alt: options?.alt ?? sourceId,
-    includeMedia: true,
   });
 }
 

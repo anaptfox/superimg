@@ -8,6 +8,8 @@ import { createStateBinder } from "./frame-state.js";
 import {
   normalizeInputSchema,
   resolveInputDefaults,
+  validateInputValues,
+  type InferInputs,
   type MediaInputSchema,
   type MediaInputsSpec,
 } from "./inputs.js";
@@ -155,6 +157,11 @@ export type MediaDefinition<
     render: (ctx: TContext) => RenderOutput;
   };
 
+/** Data visible to render, including controls and extra sample fields. */
+export type DataOf<T> = T extends { render: (ctx: infer Context) => unknown }
+  ? Context extends { data: infer Data } ? Data : never
+  : never;
+
 export type VideoDefinition<TData = JsonObject> = MediaDefinition<
   TData,
   "video",
@@ -276,32 +283,58 @@ type AnyDefineInput<TData, S> = DefineInput<TData> | StatefulDefineInput<TData, 
 
 export type { TailwindConfig, AssetDeclaration };
 
-export function define<TData = JsonObject, S = unknown>(
-  input: StatefulDefineInput<TData, S, "svg">,
-): AnimatedTemplateModule<TData, "svg">;
-export function define<TData = JsonObject, S = unknown>(
-  input: StatefulDefineInput<TData, S, "html">,
-): AnimatedTemplateModule<TData, "html">;
+// Infer controls only from the schema. A sample may omit any control with a
+// default and add application data, but cannot change the control's value type.
+type RecipeData<Sample, Fields extends MediaInputSchema> =
+  string extends keyof Fields ? Sample
+  : InferInputs<Fields> & {
+    [K in keyof Sample as string extends K ? never : K extends keyof Fields ? never : K]: Sample[K]
+  };
 
-export function define<TData>(
-  input: DefineSvgAnimatedInput<TData> & { resolve: ResolveFn<TData> },
-): AnimatedTemplateModule<TData, "svg">;
-export function define<TData>(
-  input: DefineSvgAnimatedInput<TData>,
-): AnimatedTemplateModule<TData, "svg">;
-export function define<TData>(
-  input: DefineSvgStaticInput<TData>,
-): StaticTemplateModule<TData, "svg">;
-export function define<TData>(
-  input: DefineHtmlAnimatedInput<TData> & { resolve: ResolveFn<TData> },
-): AnimatedTemplateModule<TData, "html">;
-export function define<TData>(
-  input: DefineHtmlAnimatedInput<TData>,
-): AnimatedTemplateModule<TData, "html">;
-export function define<TData>(
-  input: DefineHtmlStaticInput<TData>,
-): StaticTemplateModule<TData, "html">;
-export function define<TData, S>(input: AnyDefineInput<TData, S>): MediaDefinition<TData>;
+type WithInputs<Recipe, Sample, Fields extends MediaInputSchema> =
+  Recipe extends unknown ? Omit<Recipe, "inputs" | "sample"> & {
+    inputs?: MediaInputsSpec<Fields>;
+    sample?: Sample & (string extends keyof Fields ? unknown : Partial<InferInputs<NoInfer<Fields>>>);
+  } : never;
+
+function checkedPatch<T extends object>(schema: MediaInputSchema, patch: T, label: string): T {
+  if (patch === null || typeof patch !== "object" || Array.isArray(patch)) {
+    throw new TypeError(`${label} must be an object when inputs are declared.`);
+  }
+  const result = validateInputValues(schema, patch as Record<string, unknown>);
+  if (!result.ok) {
+    throw new TypeError(`${label}: ${result.issues.map(issue => issue.message).join(" ")}`);
+  }
+  // Undefined controls mean "no override". Keep application data (for
+  // example a transient event list) outside the serializable input schema.
+  const out = { ...patch };
+  for (const key of Object.keys(schema)) {
+    if (out[key as keyof T] === undefined) delete out[key as keyof T];
+  }
+  return out;
+}
+
+export function define<TData = JsonObject, S = unknown, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<StatefulDefineInput<RecipeData<TData, Fields>, S, "svg">, TData, Fields>,
+): AnimatedTemplateModule<RecipeData<TData, Fields>, "svg">;
+export function define<TData = JsonObject, S = unknown, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<StatefulDefineInput<RecipeData<TData, Fields>, S, "html">, TData, Fields>,
+): AnimatedTemplateModule<RecipeData<TData, Fields>, "html">;
+export function define<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<DefineSvgAnimatedInput<RecipeData<TData, Fields>>, TData, Fields>,
+): AnimatedTemplateModule<RecipeData<TData, Fields>, "svg">;
+export function define<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<DefineSvgStaticInput<RecipeData<TData, Fields>>, TData, Fields>,
+): StaticTemplateModule<RecipeData<TData, Fields>, "svg">;
+export function define<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<DefineHtmlAnimatedInput<RecipeData<TData, Fields>>, TData, Fields>,
+): AnimatedTemplateModule<RecipeData<TData, Fields>, "html">;
+export function define<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<DefineHtmlStaticInput<RecipeData<TData, Fields>>, TData, Fields>,
+): StaticTemplateModule<RecipeData<TData, Fields>, "html">;
+export function define<TData, S, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<AnyDefineInput<RecipeData<TData, Fields>, S>, TData, Fields>,
+): MediaDefinition<RecipeData<TData, Fields>>;
 
 export function define(input: AnyDefineInput<JsonObject, unknown>): MediaDefinition {
   const medium: Medium = input.medium ?? "html";
@@ -329,13 +362,19 @@ export function define(input: AnyDefineInput<JsonObject, unknown>): MediaDefinit
   }
   const normalizedInputs: MediaInputSchema | undefined =
     input.inputs !== undefined ? normalizeInputSchema(input.inputs) : undefined;
-  const resolvedSample =
-    normalizedInputs !== undefined
-      ? ({
-          ...resolveInputDefaults(normalizedInputs),
-          ...(input.sample ?? {}),
-        } as JsonObject)
-      : input.sample;
+  let resolvedSample = input.sample;
+  let variants = input.variants;
+  if (normalizedInputs) {
+    resolvedSample = {
+      ...resolveInputDefaults(normalizedInputs),
+      ...(input.sample === undefined ? {} : checkedPatch(normalizedInputs, input.sample, "sample")),
+    };
+    if (variants) {
+      variants = Object.fromEntries(Object.entries(variants).map(([id, patch]) => [
+        id, checkedPatch(normalizedInputs, patch, `variant "${id}"`),
+      ]));
+    }
+  }
   return {
     kind: "media",
     media: medium === "svg" ? "svg" : animated ? "video" : "image",
@@ -350,7 +389,7 @@ export function define(input: AnyDefineInput<JsonObject, unknown>): MediaDefinit
     ...(resolvedSample !== undefined ? { sample: resolvedSample } : {}),
     ...(input.resolve !== undefined ? { resolve: input.resolve } : {}),
     ...(editions !== undefined ? { editions } : {}),
-    ...(input.variants !== undefined ? { variants: input.variants } : {}),
+    ...(variants !== undefined ? { variants } : {}),
     ...("poster" in input && input.poster !== undefined ? { poster: input.poster } : {}),
   };
 }
@@ -415,8 +454,12 @@ function recipeConfig(
 }
 
 /** Concise animated-media recipe. Defaults to 1920x1080 at 30 fps. */
-export function video<TData = JsonObject, S = unknown>(input: StatefulVideoInput<TData, S>): VideoDefinition<TData>;
-export function video<TData = JsonObject>(input: VideoInput<TData>): VideoDefinition<TData>;
+export function video<TData = JsonObject, S = unknown, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<StatefulVideoInput<RecipeData<TData, Fields>, S>, TData, Fields>,
+): VideoDefinition<RecipeData<TData, Fields>>;
+export function video<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<VideoInput<RecipeData<TData, Fields>>, TData, Fields>,
+): VideoDefinition<RecipeData<TData, Fields>>;
 export function video<TData>(input: VideoInput<TData> | StatefulVideoInput<TData, unknown>): VideoDefinition<TData> {
   const config: AnimatedConfig | ResolveAnimatedConfig = {
     ...recipeConfig(input as SharedRecipe<unknown, unknown>, { width: 1920, height: 1080 }),
@@ -428,6 +471,9 @@ export function video<TData>(input: VideoInput<TData> | StatefulVideoInput<TData
 }
 
 /** Concise raster still recipe. Defaults to 1920x1080. */
+export function image<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<ImageInput<RecipeData<TData, Fields>>, TData, Fields>,
+): ImageDefinition<RecipeData<TData, Fields>>;
 export function image<TData = JsonObject>(input: ImageInput<TData>): ImageDefinition<TData> {
   const config = recipeConfig(
     input as SharedRecipe<unknown, unknown>,
@@ -437,6 +483,9 @@ export function image<TData = JsonObject>(input: ImageInput<TData>): ImageDefini
 }
 
 /** Concise vector still recipe. Defaults to 1920x1080. */
+export function svg<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<SvgInput<RecipeData<TData, Fields>>, TData, Fields>,
+): SvgDefinition<RecipeData<TData, Fields>>;
 export function svg<TData = JsonObject>(input: SvgInput<TData>): SvgDefinition<TData> {
   const config = recipeConfig(
     input as SharedRecipe<unknown, unknown>,
@@ -446,6 +495,9 @@ export function svg<TData = JsonObject>(input: SvgInput<TData>): SvgDefinition<T
 }
 
 /** Open Graph still recipe. Defaults to 1200x630. */
+export function ogImage<TData = JsonObject, const Fields extends MediaInputSchema = MediaInputSchema>(
+  input: WithInputs<ImageInput<RecipeData<TData, Fields>>, TData, Fields>,
+): ImageDefinition<RecipeData<TData, Fields>>;
 export function ogImage<TData = JsonObject>(input: ImageInput<TData>): ImageDefinition<TData> {
   const config = recipeConfig(
     input as SharedRecipe<unknown, unknown>,

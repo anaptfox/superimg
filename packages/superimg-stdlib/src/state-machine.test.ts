@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, expectTypeOf, it } from "vitest";
 import { defineStateMachine, evaluateStateMachine, lintStateMachine } from "./state-machine.js";
 
 describe("pure deterministic interruptible stateMachine()", () => {
@@ -32,6 +32,10 @@ describe("pure deterministic interruptible stateMachine()", () => {
 
     // Mid-walk before interruption
     const midWalk = evaluateStateMachine(petRig, events, 0.6);
+    expectTypeOf(midWalk.values.y).toEqualTypeOf<number>();
+    expectTypeOf(petRig.evaluate(events, 0.6).values.tint).toEqualTypeOf<string>();
+    // @ts-expect-error Interpolated values cannot be assumed to be endpoints
+    const endpoint: 0 | -12 | -24 = midWalk.values.y;
     expect(midWalk.state).toBe("walk");
     expect(midWalk.previousState).toBe("idle");
     expect(midWalk.transitioning).toBe(true);

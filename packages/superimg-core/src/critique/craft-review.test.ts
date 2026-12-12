@@ -259,7 +259,7 @@ describe("programmatic review & temporal craft checks", () => {
     expect(craftB.findings.some((f) => f.code === "TEMPORAL_UNINTENDED_OVERLAP")).toBe(true);
 
     const diff = diffTrajectories(revA, revB, { times: [0.4, 0.55] });
-    expect(diff.equal).toBe(false);
+    expect(diff.status).toBe("changed");
     expect(diff.changes.some((c) => c.kind === "moved" && c.entity === "hero-badge" && c.origin?.file === "shots/open.md")).toBe(true);
     expect(diff.changes.some((c) => c.kind === "text-changed" && c.entity === "hero-title" && c.afterText === "Hello v2")).toBe(true);
     expect(diff.changes.some((c) => c.kind === "new-overlap")).toBe(true);

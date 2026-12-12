@@ -201,9 +201,18 @@ public enum SuperImgExporter {
     ) async throws -> URL {
         let info = artifact.info
         let resolvedVideoProvider = videoProvider ?? artifact.makeVideoProvider()
+        // An edition can have a different canvas than the root. Sample once
+        // and reuse that exact frame when writing the first video buffer.
+        let first = try await artifact.sample(.init(seconds: 0, frame: 0, edition: edition), dataPatchJSON: dataPatchJSON)
+        let width = (first.width * scale).rounded()
+        let height = (first.height * scale).rounded()
+        guard let pixelWidth = Int(exactly: width), let pixelHeight = Int(exactly: height),
+              pixelWidth > 0, pixelHeight > 0 else {
+            throw SuperImgError.invalidFrame("Invalid export dimensions or scale")
+        }
         let options = SuperImgExportOptions(
-            width: Int(info.width),
-            height: Int(info.height),
+            width: pixelWidth,
+            height: pixelHeight,
             fps: Int(info.fps),
             scale: scale
         )
@@ -215,7 +224,8 @@ public enum SuperImgExporter {
             videoProvider: resolvedVideoProvider,
             audioTracks: audioTracks
         ) { index, seconds in
-            try await artifact.sample(.init(seconds: seconds, frame: index, edition: edition), dataPatchJSON: dataPatchJSON)
+            if index == 0 { return first }
+            return try await artifact.sample(.init(seconds: seconds, frame: index, edition: edition), dataPatchJSON: dataPatchJSON)
         }
     }
 

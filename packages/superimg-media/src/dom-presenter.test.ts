@@ -495,3 +495,16 @@ describe("IframePresenter incremental presentation", () => {
     } finally { presenter.dispose(); container.remove(); }
   });
 });
+
+it("contains the authored frame within a taller host and centers the letterbox", async () => {
+  const container = document.createElement("div");
+  container.getBoundingClientRect = () => ({ width: 320, height: 320 } as DOMRect);
+  document.body.append(container);
+  const presenter = new IframePresenter({ fit: "contain" });
+  try {
+    presenter.attach(container);
+    await presenter.present("<main>initial</main>", 320, 180);
+    const doc = (presenter.getElement() as HTMLIFrameElement).contentDocument!;
+    expect(doc.getElementById("scale-wrapper")!.style.transform).toBe("translate(0px, 70px) scale(1)");
+  } finally { presenter.dispose(); container.remove(); }
+});

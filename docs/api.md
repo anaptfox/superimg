@@ -1,5 +1,7 @@
 # API
 
+See the [0.4 migration guide](sdk-04.md) for typed inputs, review, accepted frames and output plans.
+
 ## Authoring
 
 ```ts
@@ -58,7 +60,7 @@ Lower-level deterministic authoring. All helpers return its canonical `MediaDefi
 }
 ```
 
-`editions` provide exact-aspect art direction. The root render handles every other requested canvas. `variants` are shallow content patches and cannot contain delivery or clock fields.
+`editions` provide exact-aspect art direction. The root render handles unmatched non-square canvases. A square destination requires a square root or square edition and otherwise fails with `MISSING_EDITION` before encoding. `variants` are shallow content patches and cannot contain delivery or clock fields.
 
 ## Typed vector artwork
 

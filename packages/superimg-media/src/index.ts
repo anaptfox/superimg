@@ -15,6 +15,7 @@ export {
 export {
   createMediaSession,
   MediaSession,
+  type AcceptedMediaFrame,
   type MediaFrameResult,
   type MediaSessionOptions,
   type MediaSessionPlayback,

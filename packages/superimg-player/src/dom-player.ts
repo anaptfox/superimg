@@ -11,15 +11,14 @@ import type {
   AudioValue,
   CanvasSize,
   CompositionSchedule,
+  DataOf,
   DriveSource,
   MediaInputSchema,
-  MediaInputsSpec,
   PlaybackMode,
   ResolveBreakdown,
   ResolveCueFinding,
   SuperImgCapabilities,
 } from "@superimg/types";
-import { normalizeInputSchema, resolveInputValues } from "@superimg/types";
 import type { PlayerAudioController } from "./player-audio.js";
 import { browserPlayerCapabilities, hitTestStage, queryStageEntityBounds } from "./player-stage-query.js";
 import {
@@ -44,7 +43,10 @@ import type {
   PlayerPerformanceSnapshot,
 } from "./player-types.js";
 
-export interface DomPlayerOptions {
+import { AcceptedFrames } from "./accepted-frame.js";
+import type { AcceptedFrame, PlayerFrameOptions } from "./player-types.js";
+
+export interface DomPlayerOptions extends PlayerFrameOptions {
   /** Host element or CSS selector. Posters and fallbacks remain host-owned. */
   container: string | HTMLElement;
   /** Optional preview canvas override. */
@@ -73,14 +75,16 @@ export interface RecordedPlayerKeyframe {
   readonly trigger?: string;
 }
 
-export interface DomPlayer {
+export interface DomPlayer<Media extends PlayerInput = PlayerInput> {
+  readonly acceptedFrame: AcceptedFrame | null;
+  setSuspended(value: boolean): void;
   readonly container: HTMLElement;
   readonly store: RuntimeStore;
   readonly isMuted: boolean;
   readonly volume: number;
   readonly capabilities: SuperImgCapabilities;
-  load(input: PlayerInput, options?: LoadOptions): Promise<LoadResult>;
-  update(update: PlayerUpdate): Promise<void>;
+  load<T extends Media>(input: T, options?: LoadOptions<NoInfer<T>>): Promise<LoadResult>;
+  update(update: PlayerUpdate<Media>): Promise<void>;
   play(): void;
   pause(): void;
   togglePlayPause(): void;
@@ -94,9 +98,9 @@ export interface DomPlayer {
   /** Return the current live input/data values bound to the mounted stage. */
   getInputs(): Readonly<Record<string, unknown>>;
   /** Live-update a single typed ViewModel input without tearing down the stage. */
-  setInput(key: string, value: unknown): Promise<void>;
+  setInput<Key extends keyof DataOf<Media> & string>(key: Key, value: DataOf<Media>[Key]): Promise<void>;
   /** Live-update multiple typed ViewModel inputs without tearing down the stage. */
-  setInputs(patch: Readonly<Record<string, unknown>>): Promise<void>;
+  setInputs(patch: Readonly<Partial<DataOf<Media>>>): Promise<void>;
   /** Fire a named ViewModel `trigger` input (incrementing its monotonic fire count) and re-render. */
   fireTrigger(key: string): Promise<number>;
   /** Toggle or restore reduced-motion mode live and re-render the current frame. */
@@ -138,6 +142,7 @@ export interface DomPlayer {
  * Create the small browser playback module. Loading is a two-phase candidate
  * commit, so a bad replacement never tears down the last valid frame.
  */
+export function createDomPlayer<Media extends PlayerInput = PlayerInput>(options: DomPlayerOptions): DomPlayer<Media>;
 export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
   const container = resolveContainer(options.container);
   ensurePlayerHost(container);
@@ -148,6 +153,8 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
   let sessionDisposers: Array<() => void> = [];
   let disposed = false;
   let generation = 0;
+  let suspended = options.suspended ?? false;
+  const frames = new AcceptedFrames(options.onFrameAccepted);
   let compositionSchedule: CompositionSchedule | null = null;
   let resolveCues: ((fps: number, duration: number) => readonly NormalizedCue[]) | null = null;
   const getCues = (): readonly NormalizedCue[] => {
@@ -156,7 +163,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
   };
   let resolvedCueFindings: readonly ResolveCueFinding[] = [];
   let resolvedBreakdown: ResolveBreakdown | null = null;
-  let currentInputSchema: MediaInputSchema | null = null;
+  let controls: Awaited<ReturnType<typeof prepareSessionLoad>>["controls"] | null = null;
   let currentInputs: Record<string, unknown> = {};
   let recordingPath = false;
   let recordedKeyframes: RecordedPlayerKeyframe[] = [];
@@ -242,6 +249,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
       next.subscribe(emitState),
       next.on("presentation", () => emit("presentation", getPresentation())),
       next.on("rendered", (result) => {
+        frames.publish(next.acceptedFrame, generation, error => emit("error", error));
         emit("rendered", toRenderedPayload(result));
         emit("frame", result.frame, next.getState().totalFrames);
       }),
@@ -265,7 +273,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     play: () => {
       const current = requireSession("store.play");
       current.play();
-      audioController?.play(currentSeconds(current));
+      if (!suspended) audioController?.play(currentSeconds(current));
     },
     pause: () => {
       requireSession("store.pause").pause();
@@ -299,7 +307,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     get isMuted() { return audioMuted; },
     get volume() { return audioVolume; },
     get capabilities() { return browserPlayerCapabilities(audioEnabled); },
-    async load(input, loadOptions = {}) {
+    async load(input: PlayerInput, loadOptions: LoadOptions = {}) {
       if (disposed) throw new Error("DomPlayer is disposed");
       const prevSession = session;
       const prevState = prevSession?.getState();
@@ -307,7 +315,6 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
         loadOptions.preserveTime && prevSession && prevState && prevState.fps > 0
           ? prevState.currentFrame / prevState.fps
           : null;
-      const preservePlaying = Boolean(loadOptions.preserveTime && prevState?.isPlaying);
       const outcome = await loadTransaction.run({
         prepare: async (scope) => {
           let candidate: MediaSession | null = null;
@@ -334,7 +341,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
                 reducedMotionController.get,
               ),
             },
-            loadOptions,
+            { fit: options.fit ?? "cover", ...loadOptions },
             loadOptions.playerMode ?? options.playerMode ?? "render-only",
             nextPlaybackMode,
           );
@@ -390,6 +397,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
           };
         },
         commit: (next) => {
+          const preservePlaying = loadOptions.preserveTime && session?.playbackRequested;
           // Commit the already-painted candidate before removing the old surface.
           next.stage.style.visibility = "visible";
           audioController?.dispose();
@@ -398,27 +406,21 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
           session?.dispose();
           stage?.remove();
           session = next.candidate;
+          if (suspended) session.setSuspended(true);
           generation++;
           compositionSchedule = next.compositionSchedule;
           resolveCues = next.resolveCues;
           resolvedCueFindings = next.prepared.cueFindings ? Object.freeze([...next.prepared.cueFindings]) : [];
           resolvedBreakdown = next.prepared.breakdown ?? null;
-          const rawInputsSpec = (next.prepared.sessionInput as { inputs?: MediaInputsSpec }).inputs;
-          currentInputSchema = rawInputsSpec ? normalizeInputSchema(rawInputsSpec) : null;
-          const initialData = {
-            ...((next.prepared.sessionInput as { sample?: Record<string, unknown> }).sample ?? {}),
-            ...(loadOptions.data ?? {}),
-          };
-          currentInputs = currentInputSchema
-            ? { ...resolveInputValues(currentInputSchema, initialData) }
-            : initialData;
+          controls = next.prepared.controls;
+          currentInputs = controls.initial;
           stage = next.stage;
           playbackMode = next.playbackMode;
           wireSession(session);
           applyHostAspectRatio(container, next.initialState.width, next.initialState.height);
           if (preservePlaying) {
             session.play();
-            audioController?.play(currentSeconds(session));
+            if (!suspended) audioController?.play(currentSeconds(session));
           }
           emitState();
           emit("presentation", getPresentation());
@@ -431,6 +433,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
             }
           }
           const state = session.getState();
+          frames.publish(session.acceptedFrame, generation, error => emit("error", error));
           return {
             status: "success" as const,
             cues: getCues(),
@@ -460,52 +463,53 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
         delete next.size;
       }
       if (next.data) {
-        currentInputs = currentInputSchema
-          ? { ...resolveInputValues(currentInputSchema, { ...currentInputs, ...next.data }) }
-          : { ...currentInputs, ...next.data };
-        next.data = { ...currentInputs };
+        next.data = controls!.patch(currentInputs, next.data);
       }
       await current.update(next);
+      if (session === current && next.data) currentInputs = next.data;
       if (size && session === current) options.size = size;
     },
-    getInputSchema: () => currentInputSchema,
+    getInputSchema: () => controls?.schema ?? null,
     getInputs: () => Object.freeze({ ...currentInputs }),
     async setInput(key, value) {
       await this.setInputs({ [key]: value });
     },
     async setInputs(patch) {
       const current = requireSession("setInputs");
-      currentInputs = currentInputSchema
-        ? { ...resolveInputValues(currentInputSchema, { ...currentInputs, ...patch }) }
-        : { ...currentInputs, ...patch };
+      const candidate = controls!.patch(currentInputs, patch);
+      await current.update({ data: candidate });
+      if (session !== current) return;
+      currentInputs = candidate;
       if (recordingPath) {
         recordedKeyframes.push({
           atSeconds: Number(currentSeconds(current).toFixed(4)),
           data: { ...patch },
         });
       }
-      await current.update({ data: { ...currentInputs } });
     },
     async fireTrigger(key) {
       const current = requireSession("fireTrigger");
+      if (controls?.schema && controls.schema[key]?.kind !== "trigger") throw new TypeError(`Unknown trigger "${key}".`);
       const prev = typeof currentInputs[key] === "number" && Number.isFinite(currentInputs[key] as number)
         ? (currentInputs[key] as number)
         : 0;
       const nextCount = prev + 1;
-      currentInputs = { ...currentInputs, [key]: nextCount };
+      const candidate = { ...currentInputs, [key]: nextCount };
+      await current.update({ data: candidate });
+      if (session !== current) return nextCount;
+      currentInputs = candidate;
       if (recordingPath) {
         recordedKeyframes.push({
           atSeconds: Number(currentSeconds(current).toFixed(4)),
           trigger: key,
         });
       }
-      await current.update({ data: { ...currentInputs } });
       return nextCount;
     },
     play: () => {
       const current = requireSession("play");
       current.play();
-      audioController?.play(currentSeconds(current));
+      if (!suspended) audioController?.play(currentSeconds(current));
     },
     pause: () => {
       requireSession("pause").pause();
@@ -588,6 +592,14 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     },
     getState: () => requireSession("getState").getState(),
     getPresentation,
+    get acceptedFrame() { return frames.read(session?.acceptedFrame ?? null, generation); },
+    setSuspended(value) {
+      if (value === suspended) return;
+      suspended = value;
+      session?.setSuspended(value);
+      if (session?.getState().isPlaying) audioController?.play(currentSeconds(session));
+      else audioController?.pause();
+    },
     getPerformance: () => {
       const snapshot = session?.getPerformance();
       return snapshot ? Object.freeze({ generation, ...snapshot }) : null;
@@ -626,6 +638,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     dispose() {
       if (disposed) return;
       disposed = true;
+      frames.clear();
       generation++;
       loadTransaction.invalidate();
       seekQueue.clear();

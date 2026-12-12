@@ -155,7 +155,11 @@ export function createKeptRangeMap(source: TranscriptSource, ranges: readonly Se
   return { source: { ...source }, ranges: copy, durationSeconds };
 }
 export function mapTranscript(doc: Transcript, map: KeptRangeMap): { spans: MappedTranscriptSpan[]; unmappedIds: string[]; removedIds: string[] } {
-  validateTranscript(doc); const checked = createKeptRangeMap(map.source, map.ranges); if (!sameSource(doc.source, checked.source)) throw new Error("TRANSCRIPT_SOURCE_MISMATCH");
+  return projectRanges(doc, createKeptRangeMap(map.source, map.ranges));
+}
+function projectRanges(doc: Transcript, checked: KeptRangeMap) {
+  validateTranscript(doc);
+  if (!sameSource(doc.source, checked.source)) throw new Error("TRANSCRIPT_SOURCE_MISMATCH");
   const spans: MappedTranscriptSpan[] = []; const unmappedIds: string[] = []; const removedIds: string[] = [];
   for (const s of doc.spans) {
     if (!s.timing) { unmappedIds.push(s.id); continue; }
@@ -170,9 +174,13 @@ export function mapTranscript(doc: Transcript, map: KeptRangeMap): { spans: Mapp
   return { spans, unmappedIds, removedIds };
 }
 /** Caption pieces preserve source identity and identify clipping for review. */
-export function projectMappedCaptions(doc: Transcript, map: KeptRangeMap): { cues: CaptionCue[]; unmappedIds: string[]; removedIds: string[] } {
-  const mapped = mapTranscript(doc, map);
-  return { cues: mapped.spans.map(span => ({ id: span.id, text: span.text, ...span.outputRange, sourceIds: [span.sourceId], clipped: span.clipped })), unmappedIds: mapped.unmappedIds, removedIds: mapped.removedIds };
+export function projectMappedCaptions(doc: Transcript, map: KeptRangeMap) {
+  const checked = createKeptRangeMap(map.source, map.ranges);
+  const mapped = projectRanges(doc, checked);
+  const cues: CaptionCue[] = mapped.spans.map(span => ({
+    id: span.id, text: span.text, ...span.outputRange, sourceIds: [span.sourceId], clipped: span.clipped,
+  }));
+  return { ...mapped, map: checked, durationSeconds: checked.durationSeconds, cues };
 }
 export function suggestFillerCuts(doc: Transcript, fillers: readonly string[]): { ranges: SecondsRange[]; unmappedIds: string[] } {
   validateTranscript(doc); const terms = new Set(fillers.map(x => x.trim().toLocaleLowerCase("und"))); const ranges: SecondsRange[] = []; const unmappedIds: string[] = [];

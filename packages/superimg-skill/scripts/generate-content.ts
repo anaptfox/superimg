@@ -123,14 +123,15 @@ function main() {
   const dir = join(PKG_ROOT, ".generated");
   if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
   const outputPath = join(dir, "content.ts");
+  const current = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
   if (process.argv.includes("--check")) {
-    const current = existsSync(outputPath) ? readFileSync(outputPath, "utf8") : "";
     if (current !== out) {
       throw new Error("@superimg/skill generated content is stale; run pnpm generate");
     }
     console.log("@superimg/skill: generated content is current");
     return;
   }
+  if (current === out) return;
   writeFileSync(outputPath, out);
   console.log(`@superimg/skill: generated content.ts (${out.length} bytes)`);
 }

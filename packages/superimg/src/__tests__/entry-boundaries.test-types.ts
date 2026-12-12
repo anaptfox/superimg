@@ -1,7 +1,12 @@
 //! Compile-time proof of public entry ownership.
 
 import { video } from "../index.js";
-import { defineInteractive } from "../index.interactive-define.js";
+import { defineInteractive, createInteractivePlayer } from "../index.interactive.js";
+import { Player, createDomPlayer } from "../index.player.js";
+
+void createInteractivePlayer;
+void Player;
+void createDomPlayer;
 
 void video;
 void defineInteractive;
@@ -14,12 +19,9 @@ void coreVideo;
 import { defineInteractive as rootInteractive } from "../index.js";
 void rootInteractive;
 
-// @ts-expect-error authoring never exports a browser runtime
-import { createInteractivePlayer as authoringPlayer } from "../index.interactive-define.js";
-void authoringPlayer;
-// @ts-expect-error framework-neutral runtime never exports React
-import { InteractivePlayer as runtimeReact } from "../index.interactive-player.js";
+// @ts-expect-error framework-neutral interactive entry never exports React
+import { InteractivePlayer as runtimeReact } from "../index.interactive.js";
 void runtimeReact;
-// @ts-expect-error passive DOM entry never exports driven Player
-import { Player as drivenPlayer } from "../index.player-dom.js";
-void drivenPlayer;
+// @ts-expect-error capture belongs to the opt-in browser export entry
+import { captureFrame as capture } from "../index.player.js";
+void capture;

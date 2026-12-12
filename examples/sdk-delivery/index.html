@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Open studio tickets</title>
+<style>
+  body { margin: 8vh auto; padding: 0 12px; max-width: 640px; background: #f0efea; color: #182147; font: 16px system-ui }
+  #stage { aspect-ratio: 16/9; position: relative }
+  button { font: inherit; padding: .65em 1.2em; border: 1px solid #182147; border-radius: 50px }
+  [aria-pressed=true] { background: #182147; color: white }
+</style>
+<main>
+  <div id="stage"></div>
+  <p>Choose a time</p>
+  <button id="day" disabled>Matinee</button> <button id="night" disabled>Evening</button>
+</main>
+<script type="module">
+  import { createInteractivePlayer } from "@foxworth/superimg/interactive";
+  import { picker, ticket } from "./show.mts";
+  const view = createInteractivePlayer({ container: "#stage" });
+  const result = await view.load(picker, { data: ticket });
+  if (result.status !== "success") throw new Error(result.message);
+  const buttons = [document.querySelector("#day"), document.querySelector("#night")];
+  function select(index) {
+    buttons.forEach((button, i) => button.setAttribute("aria-pressed", String(index === i)));
+  }
+  select(0);
+  buttons.forEach((button, index) => {
+    button.disabled = false;
+    button.onclick = async () => {
+      await view.setData({ ...ticket, evening: index === 1 });
+      select(index);
+    };
+  });
+  if (import.meta.hot) import.meta.hot.dispose(() => view.dispose());
+</script>
+</html>

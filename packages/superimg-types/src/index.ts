@@ -264,6 +264,7 @@ export {
   type VideoDefinition,
   type ImageDefinition,
   type SvgDefinition,
+  type DataOf,
   type VideoInput,
   type ImageInput,
   type SvgInput,

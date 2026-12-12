@@ -101,6 +101,17 @@ describe("web font resolution", () => {
     await fonts.resolve([googleFont("Fixture:wght@400")], { fetch: webFetcher, format: "web" });
     expect(webFetcher).toHaveBeenCalledTimes(4);
   });
+
+  it("shares uncancelled resolution across separately loaded core copies", async () => {
+    vi.resetModules();
+    const duplicate = await import("../rendering/fonts.js");
+    expect(duplicate.fonts).not.toBe(fonts);
+    const fetcher = vi.fn<typeof fetch>(async (url) => new Response(
+      String(url).startsWith("https://fonts.googleapis.com/") ? faceCss : webFont));
+    await fonts.resolve([googleFont("Duplicate:wght@400")], { fetch: fetcher, format: "web" });
+    await duplicate.fonts.resolve([googleFont("Duplicate:wght@400")], { fetch: fetcher, format: "web" });
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe("font declarations", () => {
@@ -126,6 +137,16 @@ describe("font declarations", () => {
     expect(face?.family).toBe("Packaged");
     expect(face?.weight).toBe(400);
     expect(face?.data.byteLength).toBeGreaterThan(1000);
+  });
+
+  it("keeps relative font directories local to each resolution", async () => {
+    const src = "Inter-400.ttf";
+    const sourceDir = fileURLToPath(new URL("../../assets/fonts/", import.meta.url));
+    const opts = { fetch: vi.fn<typeof fetch>() };
+    await fonts.resolve([{ family: "Fixture", src }], { ...opts, sourceDir });
+    await expect(fonts.resolve([{ family: "Fixture", src }], {
+      ...opts, sourceDir: join(sourceDir, "missing"),
+    })).rejects.toThrow();
   });
 
   it("resolves bundled Inter and JetBrains Mono while fetch throws", async () => {
