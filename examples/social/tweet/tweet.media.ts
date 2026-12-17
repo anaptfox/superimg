@@ -3,21 +3,16 @@
 // director beats with a designed exit, std.text.type/cursor (pure typewriter),
 // responsive editions (16:9 / 1:1 / 9:16), zero-network sample data.
 
-import { define, Html, layoutTimeline, type RenderContext } from "@foxworth/superimg";
+import { define, Fill, Frame, Image, Stack, Text, Vector, vector, svgFragment, layoutTimeline, type RenderContext } from "@foxworth/superimg";
 import {
-  avatarHtml,
-  brandWatermark,
   canvasBackground,
   clamp,
-  css,
   FONT_FAMILY,
+  METRIC_ICONS,
+  METRIC_ORDER,
   formatDate,
-  ghostGlyph,
   heroCharsPerLine,
   heroFontSize,
-  linkify,
-  mediaGrid,
-  metricsRow,
   platformGlyph,
   SOCIAL_FONTS,
   socialTokens,
@@ -130,10 +125,6 @@ export default define<TweetVideoData>({
     fps: 30,
     duration: "6s", // AST fallback; resolve() overrides from content
     fonts: SOCIAL_FONTS,
-    inlineCss: [
-      `* { margin: 0; padding: 0; box-sizing: border-box; }
-       body { font-family: ${FONT_FAMILY}; overflow: hidden; }`,
-    ],
   },
   resolve({ data }) {
     const { totalSeconds, phases } = estimate(data);
@@ -159,10 +150,9 @@ export default define<TweetVideoData>({
     const est = estimate(data);
     const t = ctx.director(est.phases);
     const tk = socialTokens(theme, accent);
-    const r = std.createResponsive(ctx);
 
     // ---- scale & frame ----
-    const s = r({ portrait: 0.72, square: 0.8, default: 1 });
+    const s = isPortrait ? 0.72 : ctx.isSquare ? 0.8 : 1;
     const marginX = Math.round(width * (isPortrait ? 0.085 : 0.073));
     const colWidth = width - marginX * 2;
     const heroSize = Math.round(heroFontSize(text.length) * s);
@@ -180,78 +170,6 @@ export default define<TweetVideoData>({
       : 1;
     const exitP = std.interpolate(t.in("exit"), [0, 1], [0, 1], "easeInCubic");
     const ghostOpacity = std.interpolate(enterP, [0, 1], [0, 1], "easeOutCubic");
-
-    const headerItem = (i: number) => {
-      const p = headerP[i] ?? 1;
-      return css({
-        opacity: p,
-        transform: `translateY(${std.interpolate(p, [0, 1], [-14, 0], "easeOutCubic")}px)`,
-      });
-    };
-
-    // ---- hero text (the billboard) ----
-    const heroStyle = css({
-      fontSize: heroSize,
-      fontWeight: 700,
-      lineHeight: 1.16,
-      letterSpacing: "-0.025em",
-      color: tk.text,
-    });
-    let heroHtml = "";
-    if (est.hasText) {
-      if (reveal === "type") {
-        const rev = std.text.type(text, textP, { by: "char", variance: 0.4 });
-        const showCursor =
-          t.active === "text" && (rev.typing || std.text.cursor(timeline.seconds, 2));
-        const cursor = showCursor ? `<span style="color:${tk.accent}">▍</span>` : "";
-        heroHtml = `<div style="${heroStyle}; white-space:pre-wrap; word-wrap:break-word">${linkify(rev.visible, tk.accent, std)}${cursor}</div>`;
-      } else {
-        const lines = wrapText(text, charsPerLine);
-        const lineP = std.stagger.ms(lines.length, textP, {
-          windowSeconds: est.textSec,
-          eachMs: 60,
-          capMs: 300,
-        });
-        const lineHtml = lines
-          .map((line, i) => {
-            const p = lineP[i] ?? 1;
-            return `<div style="${css({
-              opacity: p,
-              transform: `translateY(${std.interpolate(p, [0, 1], [16, 0], "easeOutCubic")}px)`,
-            })}">${linkify(line, tk.accent, std) || "&nbsp;"}</div>`;
-          })
-          .join("");
-        heroHtml = `<div style="${heroStyle}">${lineHtml}</div>`;
-      }
-    }
-
-    // ---- media + quote (share the media beat) ----
-    const mediaStyle = css({
-      opacity: mediaP,
-      transform: `translateY(${(1 - mediaP) * 16}px)`,
-    });
-    const mediaHtml =
-      media.length > 0
-        ? `<div style="${css({ marginTop: 44 * s, maxWidth: Math.min(colWidth, 1240 * s) })}; ${mediaStyle}">${mediaGrid(media, tk, std, {
-            maxHeight: Math.round((media.length === 1 ? 460 : 380) * s),
-          })}</div>`
-        : "";
-    const quoteHtml = quote
-      ? `<div style="${css({
-          marginTop: 44 * s,
-          paddingLeft: 32 * s,
-          borderLeft: `3px solid ${tk.border}`,
-          maxWidth: Math.min(colWidth, 1240 * s),
-        })}; ${mediaStyle}">
-          <div style="${css({ display: "flex", alignItems: "center", gap: 12 })}">
-            ${avatarHtml(quote.author, Math.round(40 * s), std)}
-            <span style="${css({ fontSize: 26 * s, fontWeight: 700, color: tk.text })}">${std.text.escapeHtml(quote.author.name)}</span>
-            ${verifiedBadge(quote.author.verified ?? "none", Math.round(22 * s), tk.accent)}
-            <span style="${css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted })}">@${std.text.escapeHtml(stripAt(quote.author.handle))}</span>
-          </div>
-          <div style="${css({ fontSize: 34 * s, fontWeight: 500, lineHeight: 1.35, color: tk.muted, marginTop: 14 * s })}">${linkify(quote.text, tk.accent, std)}</div>
-        </div>`
-      : "";
 
     // ---- metrics rail (count-up settles ~0.2s before the beat ends) ----
     const countUp = (key: string, v: number | undefined) =>
@@ -272,68 +190,150 @@ export default define<TweetVideoData>({
       likes: countUp("likes", stats.likes),
       views: countUp("views", stats.views),
     };
-    const metricsHtml = metricsRow(stats, values, metrics, tk, std, {
-      iconSize: Math.round(28 * s),
-      fontSize: Math.round(28 * s),
-      gap: Math.round(56 * s),
-    });
-    const brandHtml = brandWatermark(brand, tk, std, Math.round(24 * s));
-    const footerHtml =
-      metricsHtml || brandHtml
-        ? `<div style="${css({
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            gap: 24,
-            paddingTop: 36 * s,
-            borderTop: `1px solid ${tk.divider}`,
-            opacity: metricsOpacity,
-          })}">${metricsHtml}${brandHtml}</div>`
-        : "";
+    const face = { fontFamily: FONT_FAMILY, color: tk.text };
+    const row = { direction: "row", align: "center" } as const;
+    const icon = (svg: string, size: number) =>
+      svg ? Vector({ width: size, height: size }, ...svgFragment(svg.replace(' style="flex-shrink:0"', ""))) : null;
+    const avatar = (person: Author, size: number) => {
+      const box = { width: size, height: size, radius: size / 2, overflow: "hidden" } as const;
+      if (person.avatar) return Image({ ...box, src: person.avatar, alt: person.name, fit: "cover" });
+      const initials = person.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+      const hash = [...person.name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+      const light = 50 + hash % 10;
+      return Frame(
+        box,
+        Fill({ gradient: { kind: "linear", angle: 135, stops: [
+          `hsl(203,82%,${light}%) 0%`, `hsl(206,74%,${light - 16}%) 100%`,
+        ] } }),
+        Text({ ...face, size: size * 0.4, weight: 700, lineHeight: 2.5, align: "center", color: "#fff" }, initials),
+      );
+    };
+    const name = (person: Author, small = false) => Stack(
+      { ...row, gap: 10 },
+      Text({ ...face, size: (small ? 26 : 34) * s, weight: 700 }, person.name),
+      icon(verifiedBadge(person.verified ?? "none", (small ? 22 : 27) * s, tk.accent), (small ? 22 : 27) * s),
+    );
+    const headerItem = (i: number) => {
+      const opacity = headerP[i] ?? 1;
+      const y = std.interpolate(opacity, [0, 1], [-14, 0], "easeOutCubic");
+      return { opacity, y, style: `opacity:${opacity};transform:translateY(${y}px)` };
+    };
+    const header = Stack(
+      { ...row, width: colWidth, justify: "space-between" },
+      Stack(
+        { ...row, gap: 22 * s },
+        Frame({ width: 72 * s, height: 72 * s, motion: headerItem(0) }, avatar(author, 72 * s)),
+        Stack(
+          { gap: 2, motion: headerItem(1) },
+          name(author),
+          Text({ ...face, size: 24 * s, weight: 500, color: tk.muted },
+            `@${stripAt(author.handle)}${createdAt ? " · " + formatDate(createdAt) : ""}`),
+        ),
+      ),
+      Frame({ width: 34 * s, height: 34 * s, motion: headerItem(1) },
+        icon(platformGlyph(platform, 34 * s, tk.metricIcon), 34 * s)),
+    );
 
-    // ---- author eyebrow ----
-    const date = createdAt ? formatDate(createdAt) : "";
-    const headerHtml = `<div style="${css({ display: "flex", alignItems: "center", gap: 22 * s })}">
-      <div style="${headerItem(0)}">${avatarHtml(author, Math.round(72 * s), std)}</div>
-      <div style="${css({ flex: 1, minWidth: 0 })}; ${headerItem(1)}">
-        <div style="${css({ display: "flex", alignItems: "center", gap: 10 })}">
-          <span style="${css({ fontSize: 34 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
-          ${verifiedBadge(author.verified ?? "none", Math.round(27 * s), tk.accent)}
-        </div>
-        <div style="${css({ fontSize: 24 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}${date ? ` · ${date}` : ""}</div>
-      </div>
-      <div style="${headerItem(1)}">${platformGlyph(platform, Math.round(34 * s), tk.metricIcon)}</div>
-    </div>`;
-
-    // ---- composition: eyebrow / billboard / rail, over the ghost glyph ----
-    const exitStyle = css({
-      opacity: 1 - exitP,
-      transform: `translateY(${exitP * 10}px)`,
+    const linked = (line: string) => line.split(/(\s+)/).map(word =>
+      /^(?:[@#][a-zA-Z0-9_]+|https?:\/\/\S+)$/.test(word) ? { text: word, color: tk.accent } : { text: word });
+    const typed = reveal === "type" ? std.text.type(text, textP, { by: "char", variance: 0.4 }) : null;
+    const cursor = typed && t.active === "text" && (typed.typing || std.text.cursor(timeline.seconds, 2));
+    const lines = est.hasText ? wrapText(typed?.visible ?? text, charsPerLine) : [];
+    const lineP = std.stagger.ms(Math.max(1, lines.length), textP, { windowSeconds: est.textSec, eachMs: 60, capMs: 300 });
+    const hero = lines.map((line, i) => {
+      const opacity = typed ? 1 : lineP[i] ?? 1;
+      const y = std.interpolate(opacity, [0, 1], [16, 0], "easeOutCubic");
+      const runs = linked(line || " ");
+      if (cursor && i === lines.length - 1) runs.push({ text: "▍", color: tk.accent });
+      return Frame(
+        { width: colWidth, height: heroSize * 1.16, motion: { opacity, y, style: `opacity:${opacity};transform:translateY(${y}px)` } },
+        Text({ ...face, runs, size: heroSize, weight: 700, letterSpacing: -0.025 * heroSize, lineHeight: 1.16 }),
+      );
     });
-    return Html({ id: "single-post", width: "fill", height: "fill", html: `<div style="${css({
-      width,
-      height,
-      background: canvasBackground(tk, std, 0),
-      position: "relative",
-      overflow: "hidden",
-    })}">
-      <div style="${css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
-      <div style="${css({
-        position: "absolute",
-        inset: 0,
-        display: "flex",
-        flexDirection: "column",
-        paddingTop: isPortrait ? height * 0.14 : 100 * s,
-        paddingBottom: isPortrait ? height * 0.2 : 100 * s,
-        paddingLeft: marginX,
-        paddingRight: marginX,
-      })}; ${exitStyle}">
-        ${headerHtml}
-        <div style="${css({ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", minHeight: 0, paddingTop: 40 * s, paddingBottom: 40 * s })}">
-          ${heroHtml}${quoteHtml}${mediaHtml}
-        </div>
-        ${footerHtml}
-      </div>
-    </div>` });
+    const mediaWidth = Math.min(colWidth, 1240 * s);
+    const mediaHeight = Math.round((media.length === 1 ? 460 : 380) * s);
+    const mediaY = (1 - mediaP) * 16;
+    const mediaMotion = { opacity: mediaP, y: mediaY, style: `opacity:${mediaP};transform:translateY(${mediaY}px)` };
+    const quoted = quote && Stack(
+      { width: mediaWidth, direction: "row", gap: 32 * s, motion: mediaMotion },
+      Frame({ width: 3, height: "fill", fill: tk.border }),
+      Stack(
+        { width: mediaWidth - 3 - 32 * s, gap: 14 * s },
+        Stack(
+          { ...row, gap: 12 }, avatar(quote.author, 40 * s), name(quote.author, true),
+          Text({ ...face, size: 24 * s, weight: 500, color: tk.muted }, `@${stripAt(quote.author.handle)}`),
+        ),
+        Text({ ...face, size: 34 * s, weight: 500, lineHeight: 1.35, color: tk.muted, runs: linked(quote.text) }),
+      ),
+    );
+    const cells = media.slice(0, 4).map((item, i, all) => {
+      const gap = 14;
+      const three = all.length === 3;
+      const w = (mediaWidth - gap) / (three ? 3 : 2);
+      const h = (mediaHeight - gap) / 2;
+      const x = three ? (i ? 2 * w + gap : 0) : (i % 2) * (w + gap);
+      const y = (three ? i === 2 : i >= 2) ? h + gap : 0;
+      const width = all.length === 1 ? mediaWidth : three && i === 0 ? 2 * w : w;
+      const height = all.length === 4 || (three && i > 0) ? h : mediaHeight;
+      const video = item.kind === "video";
+      return Frame(
+        { x, y, width, height, radius: 20, overflow: "hidden", style: { border: `1px solid ${tk.border}` } },
+        Image({ width, height, fit: "cover", src: video ? item.poster ?? item.src : item.src, alt: item.alt }),
+        video && Vector({ x: width / 2 - 28, y: height / 2 - 28, width: 56, height: 56 },
+          vector.circle({ cx: 28, cy: 28, r: 28, fill: "rgba(0,0,0,0.55)" }),
+          vector.path({ d: "M21 16L41 28L21 40Z", fill: "#fff" })),
+      );
+    });
+
+    const keys = METRIC_ORDER.filter(k => metrics !== "none" && typeof stats[k] === "number");
+    const value = (key: typeof keys[number]) => std.text.formatCompact(values[key]);
+    const count = { ...face, color: tk.muted, size: 28 * s, weight: 600, tabularNums: true };
+    const rail = metrics === "compact"
+      ? Text(count, keys.map(value).join(" · "))
+      : Stack({ ...row, gap: 56 * s }, ...keys.map(key => Stack(
+          { ...row, gap: 12 },
+          Vector({ width: count.size, height: count.size, viewBox: { x: 0, y: 0, width: 24, height: 24 } },
+            vector.path({ d: METRIC_ICONS[key]!, fill: tk.metricIcon })),
+          Text(count, value(key)),
+        )));
+    const watermark = [brand?.handle ? "@" + stripAt(brand.handle) : "", brand?.label].filter(Boolean).join(" · ");
+    const footer = keys.length || watermark ? Stack(
+      { width: colWidth, gap: 36 * s, style: { opacity: metricsOpacity } },
+      Frame({ width: colWidth, height: 1, fill: tk.divider }),
+      Stack(
+        { ...row, width: colWidth, justify: "space-between" },
+        rail,
+        watermark ? Stack(
+          { ...row, gap: 10 },
+          Frame({ width: 8, height: 8, radius: 4, fill: tk.accent }),
+          Text({ ...face, color: tk.muted, size: 24 * s, weight: 500 }, watermark),
+        ) : null,
+      ),
+    ) : null;
+
+    const size = Math.round(Math.max(width, height) * 1.05);
+    const top = isPortrait ? height * 0.14 : 100 * s;
+    const available = height - top - (isPortrait ? height * 0.2 : 100 * s);
+    return Frame(
+      { id: "single-post", width, height, overflow: "hidden", fill: canvasBackground(tk, std, 0) },
+      Vector(
+        { x: width - size * 0.78, y: height - size * 0.7, width: size, height: size, style: { opacity: ghostOpacity } },
+        ...svgFragment(platformGlyph("x", size, tk.ghost).replace(' style="flex-shrink:0"', "")),
+      ),
+      Frame(
+        { x: marginX, y: top + exitP * 10, width: colWidth, height: available, style: { opacity: 1 - exitP } },
+        Stack(
+          { width: colWidth, height: available, justify: "space-between" },
+          header,
+          Stack(
+            { width: colWidth, gap: 44 * s },
+            hero.length ? Stack({ width: colWidth }, ...hero) : null,
+            quoted,
+            cells.length ? Frame({ width: mediaWidth, height: mediaHeight, motion: mediaMotion }, ...cells) : null,
+          ),
+          footer ?? Frame({ height: 0, width: colWidth }),
+        ),
+      ),
+    );
   },
 });

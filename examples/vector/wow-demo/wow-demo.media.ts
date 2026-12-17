@@ -1,4 +1,4 @@
-import { define, Html, googleFont } from "@foxworth/superimg";
+import { define, Frame, Fill, Vector, vector, svgFragment, googleFont } from "@foxworth/superimg";
 
 /**
  * Fourier Series — a chain of rotating circles (epicycles) whose tip traces
@@ -40,24 +40,17 @@ export default define({
     fps: 30,
     duration: "11s",
     fonts: [googleFont("Inter:wght@400;600;800")],
-    inlineCss: [
-      "* { margin: 0; box-sizing: border-box; }",
-      "body { background: #0a0a0f; font-family: Inter, system-ui, sans-serif; overflow: hidden; }",
-    ],
   },
 
   render(ctx) {
     const { std, width, height, timeline } = ctx;
-    const viz = std.viz;
 
-    const t = viz.tracker(timeline.progress, {
-      intro: [0.0, 0.18],
-      grid: [0.08, 0.3],
-      circles: [0.22, 0.42],
-      spin: [0.38, 0.86],
-      reveal: [0.72, 0.92],
-      hold: [0.9, 1.0],
-    });
+    const beat = (start: number, end: number) =>
+      std.interpolate(timeline.progress, [start, end], [0, 1], "easeInOutCubic");
+    const t = {
+      intro: beat(0, 0.18), grid: beat(0.08, 0.3), circles: beat(0.22, 0.42),
+      spin: beat(0.38, 0.86), reveal: beat(0.72, 0.92), hold: beat(0.9, 1),
+    };
 
     // --- Layout: epicycle drawing on the left, wave trace on the right ---
     // Circles are anchored around (cx, cy) in pixel space.
@@ -66,14 +59,12 @@ export default define({
     const unit = height * (150 / 1080); // pixels per amplitude unit
 
     // Coordinate system for the wave on the right half.
-    const coords = viz.createCoords({
-      width,
-      height,
-      xRange: [0, 4 * Math.PI],
-      yRange: [-1.6, 1.6],
-      // Share the circles' pixels-per-unit: equal amplitudes must land on the
-      // same horizontal line at both ends of the tracing connector.
-      padding: { top: cy - unit * 1.6, bottom: cy - unit * 1.6, left: width * 0.45, right: width * 0.047 },
+    const left = width * 0.45;
+    const right = width * 0.953;
+    const top = cy - unit * 1.6;
+    const bottom = cy + unit * 1.6;
+    const toPixel = (x: number, y: number) => ({
+      px: left + (right - left) * x / (4 * Math.PI), py: cy - y * unit,
     });
 
     const hs = harmonics();
@@ -145,13 +136,13 @@ export default define({
       for (let i = 0; i <= samples; i++) {
         const a = (i / samples) * tMax;
         const y = fourier(a);
-        const { px: wx, py: wy } = coords.toPixel(a, y);
+        const { px: wx, py: wy } = toPixel(a, y);
         parts.push(`${i === 0 ? "M" : "L"} ${wx.toFixed(2)} ${wy.toFixed(2)}`);
       }
       waveEl = `<path d="${parts.join(" ")}" fill="none" stroke="${waveColor}" stroke-width="3.5" stroke-linecap="round" opacity="0.95"/>`;
 
       // Connector line from the spinning tip to the current end of the wave.
-      const { px: startX, py: startY } = coords.toPixel(tMax, tipMathY);
+      const { px: startX, py: startY } = toPixel(tMax, tipMathY);
       connectorEl =
         `<line x1="${tipX.toFixed(2)}" y1="${tipY.toFixed(2)}" x2="${startX.toFixed(2)}" y2="${startY.toFixed(2)}" ` +
         `stroke="${std.color.alpha(waveColor, 0.4)}" stroke-width="1.5" stroke-dasharray="4 5"/>`;
@@ -163,18 +154,29 @@ export default define({
     }
 
     // --- Grid + axes (subtle, behind everything on the wave side) ---
-    const piTick = (v: number) => {
-      const k = Math.round(v / Math.PI);
-      if (Math.abs(v - k * Math.PI) < 0.15) return k === 0 ? "0" : k === 1 ? "π" : `${k}π`;
-      return v.toFixed(1);
-    };
-    const gridEl = viz.grid(coords, { color: DIM, ticks: 4, progress: t.grid });
-    const axesEl = viz.axes(coords, {
-      color: "#46506a",
-      ticks: 4,
-      tickFormat: piTick,
-      progress: t.grid,
-    });
+    const axis = "#46506a";
+    const label = { family: "monospace", size: 12, fill: axis, opacity: t.grid };
+    const guide = { stroke: DIM, strokeWidth: 0.5, opacity: t.grid };
+    const grid = [
+      vector.line({ x1: left, y1: cy, x2: left + (right - left) * t.grid, y2: cy, stroke: axis, strokeWidth: 1.5 }),
+      vector.line({ x1: left, y1: top, x2: left, y2: top + (bottom - top) * t.grid, stroke: axis, strokeWidth: 1.5 }),
+      ...[1, 2, 3, 4].flatMap(k => {
+        const x = toPixel(k * Math.PI, 0).px;
+        return [
+          vector.line({ x1: x, x2: x, y1: top, y2: bottom, ...guide }),
+          vector.line({ x1: x, x2: x, y1: cy - 5, y2: cy + 5, stroke: axis, strokeWidth: 1.2 }),
+          vector.text({ x, y: cy + 19, anchor: "middle", ...label }, k === 1 ? "π" : `${k}π`),
+        ];
+      }),
+      ...[-1.5, -1, -0.5, 0.5, 1, 1.5].flatMap(v => {
+        const y = toPixel(0, v).py;
+        return [
+          vector.line({ x1: left, x2: right, y1: y, y2: y, ...guide }),
+          vector.line({ x1: left - 5, x2: left + 5, y1: y, y2: y, stroke: axis, strokeWidth: 1.2 }),
+          vector.text({ x: left - 9, y: y + 4, anchor: "end", ...label }, v.toFixed(1)),
+        ];
+      }),
+    ];
 
     // Faint target square-wave outline (where the trace is heading).
     const ghostParts: string[] = [];
@@ -184,7 +186,7 @@ export default define({
       for (let i = 0; i <= samples; i++) {
         const a = (i / samples) * (4 * Math.PI);
         const y = a % (2 * Math.PI) < Math.PI ? 1 : -1;
-        const { px: gx, py: gy } = coords.toPixel(a, y);
+        const { px: gx, py: gy } = toPixel(a, y);
         ghostParts.push(`${pen ? "L" : "M"} ${gx.toFixed(2)} ${gy.toFixed(2)}`);
         pen = true;
       }
@@ -199,49 +201,42 @@ export default define({
     const titleY = std.interpolate(t.intro, [0, 1], [30, 0], "easeOutCubic");
 
     const eqPulse = 1 + 0.05 * Math.sin(timeline.progress * Math.PI * 2) * t.reveal;
-    const eq = viz.katex.equation(
-      "f(x)=\\frac{4}{\\pi}\\sum_{k=0}^{\\infty}\\frac{\\sin((2k+1)x)}{2k+1}",
-      { displayMode: true, fontSize: 40, color: "#eef2ff", progress: std.math.clamp(t.intro * 1.4, 0, 1) }
-    );
-
-    // Subtle vignette glow that intensifies on hold.
     const glow = 0.15 + 0.25 * t.hold;
+    const center = width / 2;
+    const baseline = height - 120;
+    const math = (value: string, dx: number, dy: number, size = 40) =>
+      vector.text({ x: center + dx, y: baseline + dy, family: "serif", size, fill: "#eef2ff", anchor: "middle" }, value);
+    const title = { family: "Inter", weight: 800, fill: "#f5f7ff", size: 54, x: 90 };
 
-    return Html({ id: "fourier-epicycles", width: "fill", height: "fill", html: `
-      <div style="position:relative;width:${width}px;height:${height}px;background:radial-gradient(circle at 50% 45%, #12182a 0%, #0a0a0f 70%);overflow:hidden;">
-        <div style="position:absolute;inset:0;background:radial-gradient(circle at 27% 52%, ${std.color.alpha(
-          ACCENT,
-          glow
-        )} 0%, transparent 38%);"></div>
-
-        <svg width="${width}" height="${height}" style="position:absolute;inset:0;">
-          ${gridEl}
-          ${axesEl}
-          ${ghostEl}
-          ${waveEl}
-          ${connectorEl}
-          ${circleEls.join("\n")}
-          ${radiusEls.join("\n")}
-          ${penEl}
-        </svg>
-
-        <div style="position:absolute;top:64px;left:90px;opacity:${titleOpacity};transform:translateY(${titleY}px);">
-          <div style="font-size:26px;font-weight:600;letter-spacing:6px;color:${ACCENT};text-transform:uppercase;">Fourier Series</div>
-          <div style="font-size:54px;font-weight:800;color:#f5f7ff;margin-top:6px;line-height:1.05;">Circles that<br/>draw a square wave</div>
-        </div>
-
-        <div style="position:absolute;bottom:70px;left:50%;transform:translateX(-50%) scale(${eqPulse.toFixed(
-          3
-        )});text-align:center;">
-          ${eq}
-        </div>
-
-        <div style="position:absolute;bottom:38px;left:50%;transform:translateX(-50%);font-size:18px;color:#6b7795;letter-spacing:2px;opacity:${(
-          0.8 * t.reveal
-        ).toFixed(3)};">
-          ${HARMONICS} rotating terms &middot; tip traces the partial sum
-        </div>
-      </div>
-    ` });
+    return Frame(
+      { id: "fourier-epicycles", width, height, overflow: "hidden" },
+      Fill({ gradient: { kind: "radial", at: "50% 45%", stops: ["#12182a 0%", "#0a0a0f 70%"] } }),
+      Fill({ gradient: { kind: "radial", at: "27% 52%", stops: [`${std.color.alpha(ACCENT, glow)} 0%`, "rgba(74,158,255,0) 38%"] } }),
+      Vector(
+        { width, height },
+        ...grid,
+        ...svgFragment([ghostEl, waveEl, connectorEl, ...circleEls, ...radiusEls, penEl].join("")),
+        vector.group(
+          { opacity: titleOpacity },
+          vector.text({ ...title, y: 89 + titleY, size: 26, weight: 600, letterSpacing: 6, fill: ACCENT }, "FOURIER SERIES"),
+          vector.text({ ...title, y: 145 + titleY }, "Circles that"),
+          vector.text({ ...title, y: 202 + titleY }, "draw a square wave"),
+        ),
+        // Lay out the fixed Fourier expression as two fractions and a bounded sum.
+        vector.group(
+          { opacity: std.clamp01(t.intro * 1.4), transform: { scale: eqPulse, originX: center, originY: baseline } },
+          math("f(x) =", -191, 12),
+          math("4", -106, -10), math("π", -106, 35),
+          vector.rect({ x: center - 124, y: baseline, width: 36, height: 2, fill: "#eef2ff" }),
+          math("∞", -47, -31, 25), math("∑", -47, 16, 53), math("k=0", -47, 49, 22),
+          math("sin((2k+1)x)", 115, -10), math("2k+1", 115, 37),
+          vector.rect({ x: center - 6, y: baseline, width: 242, height: 2, fill: "#eef2ff" }),
+        ),
+        vector.text(
+          { family: "Inter", x: center, y: height - 40, anchor: "middle", size: 18, fill: "#6b7795", letterSpacing: 2, opacity: 0.8 * t.reveal },
+          `${HARMONICS} rotating terms · tip traces the partial sum`,
+        ),
+      ),
+    );
   },
 });

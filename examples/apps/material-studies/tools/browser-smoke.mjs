@@ -1,7 +1,7 @@
-import { chromium } from 'playwright';
+import { launchWebKit } from "../../../../scripts/webkit-runner.mjs";
 
 const url = process.argv[2] ?? 'http://127.0.0.1:4193/';
-const browser = await chromium.launch({ headless: true });
+const browser = await launchWebKit({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 } });
   const errors = [];

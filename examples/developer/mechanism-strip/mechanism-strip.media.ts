@@ -9,23 +9,23 @@ export default image({
       workRemoved:
         "Opening five packages to learn which stage hands what to the next, and on what evidence",
       evidence: "derived",
-      source: "packages/*/package.json dependencies, read 2026-09-08",
+      source: "Node runtime and encoder source",
       nodes: [
-        { id: "types", label: "types", note: "define() contract" },
+        { id: "types", label: "types", note: "media value" },
         { id: "core", label: "core", note: "Media IR" },
-        { id: "playwright", label: "playwright", note: "rasterize" },
+        { id: "resvg", label: "resvg", note: "rasterize" },
         { id: "node", label: "node", note: "encode" },
         { id: "cli", label: "cli", note: "export bundle" },
       ],
       edges: [
         { from: "types", to: "core", claim: "derived", label: "media value" },
-        { from: "core", to: "playwright", claim: "derived", label: "laid-out tree" },
-        { from: "playwright", to: "node", claim: "derived", label: "frame buffers" },
-        { from: "node", to: "cli", claim: "derived", label: "encoded file" },
+        { from: "core", to: "resvg", claim: "derived", label: "laid-out tree" },
+        { from: "resvg", to: "node", claim: "derived", label: "frame buffers" },
+        { from: "node", to: "cli", claim: "derived", label: "file" },
       ],
       layout: {
         kind: "pipeline",
-        order: ["types", "core", "playwright", "node", "cli"],
+        order: ["types", "core", "resvg", "node", "cli"],
       },
     });
   },

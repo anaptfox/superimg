@@ -1,10 +1,17 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame, Vector, vector } from "@foxworth/superimg";
 
 export default define({
   config: { width: 640, height: 360, fps: 25, duration: "48f" },
   render(ctx) {
     const frame = ctx.timeline.frame;
     const scale = 1 + frame * 0.014;
-    return Html({ id: "detail", width: "fill", height: "fill", html: `<main style="position:relative;width:100%;height:100%;overflow:hidden;background:#f0bc65;color:#182026;font:700 20px system-ui"><div style="position:absolute;left:20px;top:16px;letter-spacing:.1em">DETAIL · PICTURE IN PICTURE</div><div style="position:absolute;left:50%;top:53%;width:84px;height:84px;border:8px solid #182026;border-radius:50%;transform:translate(-50%,-50%) scale(${scale.toFixed(2)})"></div><div style="position:absolute;left:20px;bottom:14px;font-size:13px">FRAME ${frame}</div></main>` });
+    return Frame(
+      { id: "detail", width: 640, height: 360, overflow: "hidden", fill: "#f0bc65" },
+      label("DETAIL · PICTURE IN PICTURE", { x: 20, y: 16, width: 600 }, { size: 20, letterSpacing: 2, color: "#182026" }),
+      Vector({ width: 640, height: 360 },
+        vector.circle({ cx: 320, cy: 190.8, r: 46 * scale, fill: "none", stroke: "#182026", strokeWidth: 8 * scale })),
+      label(`FRAME ${frame}`, { x: 20, y: 330, width: 600 }, { size: 13, color: "#182026" }),
+    );
   },
 });

@@ -1,6 +1,5 @@
-import { video, Frame, NativeSurface, Stack, Text, googleFont } from "@foxworth/superimg";
-import world from "./world.ts?superimg-surface";
-import type { GalaxyFrame } from "./world.ts";
+import { video, Frame, Fill, Stack, Text, googleFont } from "@foxworth/superimg";
+import { galaxy, particleCount } from "./world.js";
 
 /**
  * 14,000 particles placed on a four-arm spiral — positions and colors are
@@ -18,16 +17,16 @@ export default video({
 
     const theta = (t * 2 * Math.PI).toFixed(3);
     const radius = (10.5 - t * 1.2).toFixed(3);
-    const particles = 14000;
+    const particles = particleCount;
 
     const hudOp = std.interpolate(t, [0, 0.08, 0.92, 1], [0, 1, 1, 0]);
     const hudWidth = Math.min(width - 64, 800);
 
     return Frame(
       { id: "stage", width, height, fill: "#020208" },
-      Frame({ width, height, style: { background: "radial-gradient(ellipse 90% 80% at 50% 50%, #0a0e24 0%, #020208 100%)" } },
-        NativeSurface<GalaxyFrame>({ id: "galaxy", module: world, width, height, seconds: timeline.seconds, data: { progress: t } })),
-      Frame({ id: "hud", x: 32, y: height - 238, width: hudWidth, height: 206, fill: "rgba(2,2,8,0.88)", style: { opacity: hudOp } },
+      Fill({ gradient: { kind: "radial", stops: ["#111938 0%", "#020208 100%"] } }),
+      galaxy(width, height, t),
+      Frame({ id: "hud", x: 32, y: height - 238, width: hudWidth, height: 206, fill: "rgba(2,2,8,0.88)", opacity: hudOp },
         Frame({ x: 18, y: 18, width: hudWidth - 36, height: 170 }, Stack({ gap: 12, width: "fill" },
           Text({ id: "label", size: 22, letterSpacing: 3, color: "#5b8cff", weight: 600 }, "PARAMETRIC GALAXY"),
           Text({ id: "count", size: 32, weight: 600, color: "#c8d6ff" }, `Four spiral arms · ${std.text.formatNumber(particles)} particles`),

@@ -2,6 +2,7 @@
 // Film: bone stock, ink type, one terracotta bar, deliberate misregistration.
 // Background stays transparent so this can be composited straight onto video.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import {
   video,
   Frame,
@@ -37,7 +38,6 @@ export default video<LowerThirdData>({
     portrait: { size: { width: 1080, height: 1920 } },
   },
   fonts: [googleFont("Archivo:wght@500;700;800"), googleFont("DM+Mono:wght@400;500")],
-  inlineCss: [`html, body { background: transparent; margin: 0; }`],
   sample: {
     name: "Jane Doe",
     title: "Senior Engineer, Acme Corp",
@@ -80,7 +80,7 @@ export default video<LowerThirdData>({
     // Paper unrolls left→right, then rolls back the same way on exit.
     const unroll = std.interpolate(enter[1]!, [0, 1], [0, 1], "easeOutExpo");
     const reroll = std.interpolate(exit[1]!, [0, 1], [0, 1], "easeInCubic");
-    const paperCut = (1 - Math.max(0, unroll - reroll)) * 100;
+    const paperWidth = slabW * Math.max(0, unroll - reroll);
 
     const nameY = std.interpolate(beat(2), [0, 1], [18, 0], "easeOutCubic");
     const titleY = std.interpolate(beat(3), [0, 1], [12, 0], "easeOutCubic");
@@ -96,93 +96,81 @@ export default video<LowerThirdData>({
         LowerThirdSlab(
           Stack(
             { direction: "row", align: "stretch", height: slabH },
-            Frame({
-              width: barW,
-              height: slabH,
-              fill: accentColor,
-              style: {
-                transformOrigin: "50% 100%",
-                transform: `scaleY(${barScale.toFixed(4)})`,
-              },
-            }),
             Frame(
-              {
-                id: "slab",
-                width: slabW,
-                height: slabH,
-                fill: PAPER,
-                overflow: "hidden",
-                pad: { x: padH, y: padV },
-                style: { clipPath: `inset(0 ${paperCut.toFixed(2)}% 0 0)` },
-              },
-              Frame({
-                x: slabW - padH - 14,
-                y: 0,
-                width: 14,
-                height: 14,
-                fill: accentColor,
-                style: { opacity: beat(1) * 0.85 },
-              }),
-              Stack(
+              { width: barW, height: slabH },
+              Frame({ width: barW, y: slabH * (1 - barScale), height: slabH * barScale, fill: accentColor }),
+            ),
+            Frame(
+              { width: paperWidth, height: slabH, overflow: "hidden" },
+              Frame(
                 {
-                  direction: "column",
-                  align: "start",
-                  justify: "center",
-                  gap: isPortrait ? 8 : 10,
+                  id: "slab",
+                  width: slabW,
+                  height: slabH,
+                  fill: PAPER,
+                  overflow: "hidden",
+                  pad: { x: padH, y: padV },
                 },
-                Frame(
-                  { width: slabW - padH * 2, height: nameSize * 1.15 },
-                  Text(
-                    {
-                      variant: "title",
-                      size: nameSize,
-                      weight: 800,
-                      color: accentColor,
-                      fontFamily: "'Archivo', system-ui, sans-serif",
-                      letterSpacing: -1,
-                      style: {
-                        opacity: beat(2) * 0.55,
-                        transform: `translate(${slip.toFixed(2)}px, ${(nameY + slip * 0.4).toFixed(2)}px)`,
-                      },
-                    },
-                    name,
-                  ),
-                  Text(
-                    {
-                      variant: "title",
-                      size: nameSize,
-                      weight: 800,
-                      color: INK,
-                      fontFamily: "'Archivo', system-ui, sans-serif",
-                      letterSpacing: -1,
-                      style: {
-                        opacity: beat(2),
-                        transform: `translateY(${nameY.toFixed(2)}px)`,
-                      },
-                    },
-                    name,
-                  ),
-                ),
                 Frame({
-                  width: Math.max(1, ruleW),
-                  height: 2,
-                  fill: `${INK}33`,
-                  style: { opacity: ruleW > 1 ? 1 : 0 },
+                  x: slabW - padH - 14,
+                  y: 0,
+                  width: 14,
+                  height: 14,
+                  fill: accentColor,
+                  style: { opacity: beat(1) * 0.85 },
                 }),
-                Text(
+                Stack(
                   {
-                    variant: "caption",
-                    size: titleSize,
-                    weight: 500,
-                    color: `${INK}B8`,
-                    fontFamily: "'DM Mono', ui-monospace, monospace",
-                    letterSpacing: 2,
-                    style: {
-                      opacity: beat(3),
-                      transform: `translateY(${titleY.toFixed(2)}px)`,
-                    },
+                    direction: "column",
+                    align: "start",
+                    justify: "center",
+                    gap: isPortrait ? 8 : 10,
                   },
-                  title.toUpperCase(),
+                  Frame(
+                    { width: slabW - padH * 2, height: nameSize * 1.15 },
+                    Text(
+                      {
+                        variant: "title",
+                        size: nameSize,
+                        weight: 800,
+                        color: accentColor,
+                        fontFamily: "'Archivo', system-ui, sans-serif",
+                        letterSpacing: -1,
+                        motion: mergeMotion({ opacity: beat(2) * 0.55, x: slip, y: nameY + slip * 0.4 }),
+                      },
+                      name,
+                    ),
+                    Text(
+                      {
+                        variant: "title",
+                        size: nameSize,
+                        weight: 800,
+                        color: INK,
+                        fontFamily: "'Archivo', system-ui, sans-serif",
+                        letterSpacing: -1,
+                        motion: mergeMotion({ opacity: beat(2), y: nameY }),
+                      },
+                      name,
+                    ),
+                  ),
+                  Frame({
+                    width: Math.max(1, ruleW),
+                    height: 2,
+                    fill: `${INK}33`,
+                    style: { opacity: ruleW > 1 ? 1 : 0 },
+                  }),
+                  Text(
+                    {
+                      variant: "caption",
+                      size: titleSize,
+                      weight: 500,
+                      color: `${INK}B8`,
+                      fontFamily: "'DM Mono', ui-monospace, monospace",
+                      letterSpacing: 2,
+                      motion: mergeMotion({ opacity: beat(3), y: titleY }),
+                    },
+                    title.toUpperCase(),
+                  ),
                 ),
               ),
             ),

@@ -1,3 +1,4 @@
+import { radial } from "../../radial.js";
 // Stats card — one obsidian trading card that lands, counts itself up, and draws its own tape.
 // Material: black glass, one mint (or rose) accent, tabular mono numerals. No dashboard chrome.
 
@@ -7,7 +8,7 @@ import {
   Stack,
   Text,
   Fill,
-  Html,
+  Vector, svgFragment,
   Spacer,
   type FrameProps,
   type MediaChild,
@@ -69,7 +70,6 @@ export default video({
   duration: "6s",
   poster: "4.4s",
   fonts: [googleFont("IBM+Plex+Mono:wght@400;500;600"), googleFont("Inter:wght@400;500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     symbol: "AAPL",
@@ -205,7 +205,7 @@ export default video({
 
     // ── Day-range rail: where the close sits between low and high ───────────
     const railW = inner;
-    const seat = std.math.clamp((price - low) / (high - low || 1), 0, 1);
+    const seat = std.clamp01((price - low) / (high - low || 1));
     const railP = t.tween(0, 1, { id: "rail", during: "tape", at: "52%", for: "44%", easing: "easeOutCubic" });
     const knobX = seat * railW * railP;
     const railSvg = `<svg width="${railW}" height="16" viewBox="0 0 ${railW} 16" xmlns="http://www.w3.org/2000/svg">
@@ -226,15 +226,15 @@ export default video({
     return Frame(
       { id: "stage", width, height },
       Fill({ color: INK }),
-      Fill({
-        gradient: { kind: "radial", at: "50% 34%", size: "62% 58%", stops: [std.color.alpha(accent, 0.13), "transparent"] },
-      }),
-      Fill({
-        gradient: { kind: "radial", at: "50% 120%", size: "70% 60%", stops: ["rgba(255,255,255,0.05)", "transparent"] },
-      }),
+      radial(width, height, 0.5, 0.34, 0.62, 0.58, [std.color.alpha(accent, 0.13), std.color.alpha(accent, 0)]),
+      radial(width, height, 0.5, 1.2, 0.7, 0.6, ["rgba(255,255,255,0.05)", "rgba(255,255,255,0)"]),
 
       Frame(
         { x: cardX, y: cardY, width: cardW, height: cardH, motion: cardIn },
+        Frame({
+          x: -1, y: -1, width: cardW + 2, height: cardH + 2, radius: 27,
+          style: { border: "1px solid rgba(0,0,0,0.5)" },
+        }),
         Surface(
           {
             id: "quote-card",
@@ -243,18 +243,17 @@ export default video({
             radius: 26,
             pad: 0,
             overflow: "hidden",
-            fill: `linear-gradient(158deg, ${GLASS_TOP}, ${GLASS_BOT})`,
+            fill: "rgba(0,0,0,0)",
             border: "1px solid rgba(255,255,255,0.10)",
-            style: {
-              boxShadow: `0 48px 120px rgba(0,0,0,0.62), 0 0 0 1px rgba(0,0,0,0.5), inset 0 1px 0 rgba(255,255,255,0.09)`,
-            },
+            shadow: { offsetY: 48, blur: 120, color: "rgba(0,0,0,0.62)" },
           },
+          Fill({ gradient: { kind: "linear", angle: 158, stops: [`${GLASS_TOP} 0%`, `${GLASS_BOT} 100%`] } }),
+          Frame({ width: cardW, height: 1, fill: "rgba(255,255,255,0.09)" }),
           // Accent lip along the top edge — wipes in as the card seats.
           Frame({
-            width: cardW,
+            width: cardW * lipP,
             height: 3,
             fill: accent,
-            style: { transform: `scaleX(${lipP.toFixed(4)})`, transformOrigin: "left center" },
           }),
 
           Stack(
@@ -275,7 +274,7 @@ export default video({
                   height: 7,
                   radius: 4,
                   fill: accent,
-                  style: { boxShadow: `0 0 12px ${std.color.alpha(accent, 0.9)}` },
+                  shadow: { blur: 12, color: std.color.alpha(accent, 0.9) },
                 }),
                 Text({ variant: "label", color: MUTED, size: 12, weight: 600, fontFamily: SANS, letterSpacing: 2 }, "MARKET CLOSE"),
               ),
@@ -295,12 +294,9 @@ export default video({
                   weight: 600,
                   fontFamily: MONO,
                   letterSpacing: -2,
-                  style: {
-                    fontVariantNumeric: "tabular-nums",
-                    transform: `scale(${(1 + settle * 0.012).toFixed(4)})`,
-                    transformOrigin: "left bottom",
-                    lineHeight: 1,
-                  },
+                  tabularNums: true,
+                  lineHeight: 1,
+                  motion: { origin: "left bottom", scale: 1 + settle * 0.012, style: `transform-origin:left bottom;transform:scale(${1 + settle * 0.012})` },
                 },
                 `$${shown.toFixed(2)}`,
               ),
@@ -323,7 +319,7 @@ export default video({
             ),
 
             Spacer({ height: 24 }),
-            Html({ id: "tape", width: tapeW, height: tapeH, html: tapeSvg }),
+            Vector({ id: "tape", width: tapeW, height: tapeH }, ...svgFragment(tapeSvg)),
             Spacer(),
 
             // Day range
@@ -334,7 +330,7 @@ export default video({
                 railTick("LOW", low, "left"),
                 railTick("HIGH", high, "right"),
               ),
-              Html({ id: "rail", width: railW, height: 16, html: railSvg }),
+              Vector({ id: "rail", width: railW, height: 16 }, ...svgFragment(railSvg)),
             ),
           ),
         ),

@@ -1,10 +1,16 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame } from "@foxworth/superimg";
 
 export default define({
   config: { width: 640, height: 720, fps: 25, duration: "72f" },
   render(ctx) {
     const frame = ctx.timeline.frame;
     const y = 190 + Math.sin(frame / 8) * 90;
-    return Html({ id: "alternative", width: "fill", height: "fill", html: `<main style="position:relative;width:100%;height:100%;overflow:hidden;background:#272d48;color:#f4f1ea;font:600 25px system-ui"><div style="position:absolute;left:28px;top:24px;letter-spacing:.12em">ALTERNATIVE</div><div style="position:absolute;left:293px;top:${y.toFixed(1)}px;width:56px;height:180px;border-radius:28px;background:#b5a5eb"></div><div style="position:absolute;left:28px;bottom:20px;font-size:15px">FRAME ${frame}</div></main>` });
+    return Frame(
+      { id: "alternative", width: 640, height: 720, overflow: "hidden", fill: "#272d48" },
+      label("ALTERNATIVE", { x: 28, y: 24, width: 584 }, { size: 25, weight: 600, letterSpacing: 3, color: "#f4f1ea" }),
+      Frame({ x: 293, y: Number(y.toFixed(1)), width: 56, height: 180, radius: 28, fill: "#b5a5eb" }),
+      label(`FRAME ${frame}`, { x: 28, y: 682, width: 584 }, { size: 15, weight: 600, color: "#f4f1ea" }),
+    );
   },
 });

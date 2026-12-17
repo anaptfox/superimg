@@ -1,6 +1,7 @@
 // Event Agenda — the conference day as a rail departure board.
 // Split-flap time cells, a drawn rail, and one lit "now" row walking the schedule.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import {
   video,
   Frame,
@@ -109,10 +110,6 @@ export default video<EventAgendaData>({
   fps: 30,
   poster: "9s",
   fonts: [googleFont("Inter:wght@400;500;600;700;800"), googleFont("JetBrains Mono:wght@400;500;700")],
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-  ],
 
   sample: {
     eventName: "DevConf 2025",
@@ -224,11 +221,8 @@ export default video<EventAgendaData>({
             radius: px(8),
             fill: board.flap,
             overflow: "hidden",
-            style: {
-              opacity: p,
-              transform: `translateX(${((1 - p) * -px(26)).toFixed(1)}px)`,
-              boxShadow: `inset 0 0 0 1px ${board.rule}`,
-            },
+            motion: mergeMotion({ opacity: p, x: (1 - p) * -px(26) }),
+            style: { border: `1px solid ${board.rule}` },
           },
           Stack(
             { width: "fill", height: "fill", align: "center", justify: "center" },
@@ -264,7 +258,7 @@ export default video<EventAgendaData>({
           height: px(30),
           radius: px(15),
           fill: `hsl(${hue} 62% ${board.bloom > 0.3 ? 28 : 84}%)`,
-          style: { boxShadow: `inset 0 0 0 1.5px hsl(${hue} 70% ${50 + lit * 14}%)` },
+          style: { border: `1.5px solid hsl(${hue} 70% ${50 + lit * 14}%)` },
         },
         Stack(
           { width: "fill", height: "fill", align: "center", justify: "center" },
@@ -298,11 +292,11 @@ export default video<EventAgendaData>({
             pad: 0,
             overflow: "hidden",
             fill: std.interpolateColor(lit, [0, 1], [board.panel, board.panelLit]),
-            style: {
-              opacity: p,
-              transform: `translateX(${((1 - p) * -px(46)).toFixed(1)}px)`,
-              boxShadow: `inset 0 0 0 1px ${board.rule}, 0 ${px(14)}px ${px(38)}px rgba(0,0,0,${(0.22 + lit * 0.16).toFixed(2)}), 0 0 ${px(30)}px ${std.color.alpha(accent, lit * 0.18 * board.bloom)}`,
-            },
+            motion: mergeMotion({ opacity: p, x: (1 - p) * -px(46) }),
+            style: { border: `1px solid ${board.rule}` },
+            shadow: { offsetX: 0, offsetY: px(14), blur: px(38), color: std.interpolateColor(
+              lit * 0.18 * board.bloom, [0, 1], [`rgba(0,0,0,${0.22 + lit * 0.16})`, accent],
+            ) },
           },
           Frame({
             x: 0,
@@ -364,15 +358,14 @@ export default video<EventAgendaData>({
         gradient: {
           kind: "radial",
           at: "18% 0%",
-          size: "70% 60%",
-          stops: [board.wash, "transparent"],
+          stops: [`${board.wash} 0%`, "#00000000 50%"],
         },
       }),
       Fill({
         gradient: {
           kind: "linear",
           angle: "180deg",
-          stops: ["transparent", "transparent 62%", "rgba(0,0,0,0.28)"],
+          stops: ["#00000000 0%", "#00000000 62%", "rgba(0,0,0,0.28) 100%"],
         },
       }),
       Stack(
@@ -430,7 +423,7 @@ export default video<EventAgendaData>({
                 height: px(44),
                 radius: px(22),
                 fill: std.color.alpha(accent, 0.14),
-                style: { boxShadow: `inset 0 0 0 1px ${std.color.alpha(accent, 0.4)}` },
+                style: { border: `1px solid ${std.color.alpha(accent, 0.4)}` },
               },
               Stack(
                 { width: "fill", height: "fill", align: "center", justify: "center" },
@@ -473,14 +466,10 @@ export default video<EventAgendaData>({
       Frame({
         x: 0,
         y: 0,
-        width,
+        width: width * ctx.timeline.progress,
         height: px(3),
         fill: accent,
-        style: {
-          transformOrigin: "left center",
-          transform: `scaleX(${ctx.timeline.progress.toFixed(4)})`,
-          opacity: 0.7,
-        },
+        style: { opacity: 0.7 },
       }),
     );
   },

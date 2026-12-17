@@ -1,4 +1,5 @@
-import { Html, image } from "@foxworth/superimg";
+import { label } from "../../../labels.js";
+import { Frame, Image, image } from "@foxworth/superimg";
 
 export default image({
   size: { width: 640, height: 360 },
@@ -10,8 +11,11 @@ export default image({
     },
   },
   render(ctx) {
-    return Html({
-      html: `<div style="width:100%;height:100%;display:grid;place-items:center;gap:22px;background:#18223a;color:#fff;font:700 48px system-ui"><img src="${ctx.asset("logo")}" width="144" height="144" alt="red circle logo"><span>first — red circle</span></div>`,
-    });
+    return Frame(
+      { width: 640, height: 360, fill: "#18223a" },
+      Frame({ x: 248, y: 34, width: 144, height: 144 },
+        Image({ src: ctx.asset("logo"), fit: "contain", alt: "red circle logo" })),
+      label("first — red circle", { x: 0, y: 245, width: 640 }, { size: 48, color: "#fff", align: "center" }),
+    );
   },
 });

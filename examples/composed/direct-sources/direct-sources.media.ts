@@ -1,4 +1,5 @@
-import { Html, video } from "@foxworth/superimg";
+import { label } from "../labels.js";
+import { Frame, video } from "@foxworth/superimg";
 import { source, sequence, time, together } from "@foxworth/superimg/compose";
 
 const svgBytes = new TextEncoder().encode(`
@@ -19,7 +20,10 @@ const poster = source.image({
 const caption = video({
   size: { width: 1280, height: 720 }, fps: 30, duration: "1s",
   render(ctx) {
-    return Html({ html: `<div style="width:1280px;height:720px;background:#101827;color:#fff;display:grid;place-items:center;font:700 72px system-ui">Frame ${ctx.timeline.frame}</div>` });
+    return Frame(
+      { width: 1280, height: 720, fill: "#101827" },
+      label(`Frame ${ctx.timeline.frame}`, { x: 0, y: 317, width: 1280 }, { size: 72, color: "#fff", align: "center" }),
+    );
   },
 });
 

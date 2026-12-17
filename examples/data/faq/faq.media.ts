@@ -1,7 +1,8 @@
 // FAQ — myth busting, one claim at a time. The myth is set large, a coral rule strikes
-// through it at real glyph width, and the truth rises underneath.
+// through it at the measured line width, and the truth rises underneath.
 
-import { video, layoutTimeline, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { itemTiming } from "../../_item-timing.js";
+import { video, layoutTimeline, Frame, Stack, Text, Fill, googleFont } from "@foxworth/superimg";
 
 export interface FaqItem {
   question: string;
@@ -39,7 +40,6 @@ function estimateFaqTimeline(data: FaqVideoData) {
 export default video<FaqVideoData>({
   duration: "12.5s", // AST fallback; resolve() owns the real clock
   fonts: [googleFont("Archivo:wght@500;700;800"), googleFont("Inter:wght@400;500"), googleFont("IBM+Plex+Mono:wght@500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     topic: "TypeScript Myths",
@@ -77,17 +77,10 @@ export default video<FaqVideoData>({
     const t = ctx.director(phases);
 
     // ── Which myth is on screen, and how far into its beat are we ───────────
-    const slots = std.stack(items, {
-      id: "myths",
-      itemIds: items.map((_item, i) => `myth-${i}`),
-      during: t.in("items"),
-      weights: items.map(itemWeight),
-      lead: 0,
-      trail: 0,
-    });
-    const pending = items.findIndex((_item, i) => slots.state(i).slot < 1);
+    const slots = itemTiming(items.map(itemWeight), t.in("items"), { lead: 0, trail: 0 });
+    const pending = items.findIndex((_item, i) => slots[i]!.slot < 1);
     const index = pending < 0 ? items.length - 1 : pending;
-    const local = slots.state(index).slot;
+    const local = slots[index]!.slot;
     const item = items[index]!;
 
     // ── Beat choreography (fractions of one myth's slot) ────────────────────
@@ -114,43 +107,37 @@ export default video<FaqVideoData>({
     const outro = t.in("outro");
     const pageOp = 1 - std.interpolate(outro, [0, 1], [0, 1], "easeInCubic");
 
-    // Real glyph width for the strike: the browser sizes the inline box, the
-    // gradient rides it. No measurement heuristic, no overshoot.
-    const mythHtml = `<div style="font-family:${DISPLAY};font-weight:800;font-size:${mythSize}px;line-height:1.16;letter-spacing:-2.2px;color:${skin.ink};opacity:${(1 - strike * 0.56).toFixed(3)}">
-  <span style="background-image:linear-gradient(${accentColor},${accentColor});background-repeat:no-repeat;background-position:0 58%;background-size:${(strike * 100).toFixed(2)}% 8px;-webkit-box-decoration-break:clone;box-decoration-break:clone;">${std.text.escapeHtml(item.question)}</span>
-</div>`;
+    // Use the same line wrapping and metrics as the typed text layout.
+    const mythLines = std.svg.wrapText(item.question, colW, {
+      fontFamily: DISPLAY, fontSize: mythSize, fontWeight: 800, lineHeight: 1.16,
+      letterSpacing: -2.2, ...(ctx.measureText ? { measurer: ctx.measureText } : {}),
+    }).lines;
 
     // ── Beat ticks along the bottom ─────────────────────────────────────────
     const tickW = 46;
     const tickGap = 12;
     const ticksW = items.length * tickW + (items.length - 1) * tickGap;
-    const ticksSvg = `<svg width="${ticksW}" height="6" viewBox="0 0 ${ticksW} 6" xmlns="http://www.w3.org/2000/svg">
-${items
-  .map((_it, i) => {
-    const x = i * (tickW + tickGap);
-    const done = i < index ? 1 : i === index ? local : 0;
-    return `<rect x="${x}" y="2" width="${tickW}" height="2" rx="1" fill="${skin.faint}" opacity="0.4"/>` +
-      `<rect x="${x}" y="1" width="${(tickW * done).toFixed(2)}" height="4" rx="2" fill="${accentColor}"/>`;
-  })
-  .join("\n")}
-</svg>`;
+    const ticks = items.map((_it, i) => {
+      const done = i < index ? 1 : i === index ? local : 0;
+      return Frame(
+        { x: i * (tickW + tickGap), width: tickW, height: 6 },
+        Frame({ y: 2, width: tickW, height: 2, radius: 1, fill: skin.faint, opacity: 0.4 }),
+        done > 0 && Frame({ id: `tick-${i}`, y: 1, width: tickW * done, height: 4, radius: 2, fill: accentColor }),
+      );
+    });
 
     return Frame(
       { id: "stage", width, height },
       Fill({ color: skin.bg }),
-      Fill({
-        gradient: { kind: "radial", at: "18% 8%", size: "70% 62%", stops: [std.color.alpha(skin.wash, 0.85), "transparent"] },
-      }),
-      Fill({
-        gradient: { kind: "radial", at: "86% 92%", size: "58% 52%", stops: [std.color.alpha(accentColor, 0.14), "transparent"] },
-      }),
+      Fill({ gradient: { kind: "radial", at: "18% 8%", stops: [`${std.color.alpha(skin.wash, 0.85)} 0%`, `${std.color.alpha(skin.wash, 0)} 57%`] } }),
+      Fill({ gradient: { kind: "radial", at: "86% 92%", stops: [`${std.color.alpha(accentColor, 0.14)} 0%`, `${std.color.alpha(accentColor, 0)} 46%`] } }),
 
       Frame(
-        { x: 0, y: 0, width, height, style: { opacity: pageOp } },
+        { x: 0, y: 0, width, height, opacity: pageOp },
 
         // ── Persistent chrome ───────────────────────────────────────────
         Frame(
-          { x: colX, y: 108, width: colW, height: 82, style: { opacity: chromeOp } },
+          { x: colX, y: 108, width: colW, height: 82, opacity: chromeOp },
           Stack(
             { width: colW, gap: 16 },
             Stack(
@@ -167,15 +154,15 @@ ${items
           {
             id: "beat",
             x: colX,
-            y: 322,
+            y: 322 + beatY,
             width: colW,
             height: 460,
-            style: { opacity: beatOp, transform: `translateY(${beatY.toFixed(2)}px)` },
+            opacity: beatOp,
           },
 
           // Index counter
           Frame(
-            { x: 0, y: 0, width: colW, height: 26, style: { opacity: labelIn } },
+            { x: 0, y: 0, width: colW, height: 26, opacity: labelIn },
             Stack(
               { direction: "row", height: 26, gap: 14, align: "center" },
               Text({ variant: "label", color: accentColor, size: 15, weight: 600, fontFamily: MONO, letterSpacing: 3 }, String(index + 1).padStart(2, "0")),
@@ -184,35 +171,45 @@ ${items
             ),
           ),
 
-          // The myth, struck at real width
+          // The myth, struck one line at a time
           Frame(
             {
               x: 0,
-              y: 58,
+              y: 58 + (1 - mythIn) * 20,
               width: colW,
               height: mythBoxH,
-              style: { opacity: mythIn, transform: `translateY(${((1 - mythIn) * 20).toFixed(2)}px)` },
+              id: "myth",
+              opacity: mythIn * (1 - strike * 0.56),
             },
-            Html({ id: "myth", width: colW, height: mythBoxH, html: mythHtml }),
+            ...mythLines.map((line, i) => Frame(
+              { y: line.height * i, width: colW, height: line.height },
+              Text({
+                fontFamily: DISPLAY, size: mythSize, weight: 800, lineHeight: 1.16,
+                letterSpacing: -2.2, color: skin.ink,
+              }, line.text),
+              strike > 0 && Frame({
+                id: `strike-${i}`, y: (line.height - 8) * 0.58,
+                width: line.width * strike, height: 8, fill: accentColor,
+              }),
+            )),
           ),
 
           // The truth rises underneath
           Frame(
             {
               x: 0,
-              y: 268,
+              y: 268 + (1 - truthIn) * 26,
               width: colW,
               height: 130,
-              style: { opacity: truthIn, transform: `translateY(${((1 - truthIn) * 26).toFixed(2)}px)` },
+              opacity: truthIn,
             },
             Frame({
               x: 0,
               y: 4,
               width: 5,
-              height: 96,
+              height: 96 * truthIn,
               radius: 3,
               fill: accentColor,
-              style: { transform: `scaleY(${truthIn.toFixed(3)})`, transformOrigin: "center top" },
             }),
             Frame(
               { x: 34, y: 0, width: colW - 34, height: 130 },
@@ -238,8 +235,8 @@ ${items
 
         // ── Beat ticks ──────────────────────────────────────────────────
         Frame(
-          { x: colX, y: 902, width: ticksW, height: 6, style: { opacity: chromeOp } },
-          Html({ id: "ticks", width: ticksW, height: 6, html: ticksSvg }),
+          { id: "ticks", x: colX, y: 902, width: ticksW, height: 6, opacity: chromeOp },
+          ...ticks,
         ),
       ),
     );

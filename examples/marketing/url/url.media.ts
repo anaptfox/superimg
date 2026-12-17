@@ -2,6 +2,7 @@
 // Four structures share one art direction: slip, minimal, wireframe, social.
 // Sample data is fully offline: no image, no favicon, no network at render time.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import { video, Frame, Fill, Image, Stack, Text, type TextProps, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export type UrlCardStyle = "card" | "minimal" | "browser" | "social";
@@ -173,10 +174,7 @@ export default video<UrlVideoData>({
     });
 
     const leave = std.interpolate(t.in("exit"), [0, 1], [0, 1], "easeInCubic");
-    const pageStyle = {
-      opacity: 1 - leave,
-      transform: `translateY(${-Math.round(26 * s) * leave}px)`,
-    };
+    const pageMotion = mergeMotion({ opacity: 1 - leave, y: -Math.round(26 * s) * leave });
 
     // ---- shared pieces ----
     const unit = Math.max(2, Math.round(3 * s));
@@ -196,7 +194,7 @@ export default video<UrlVideoData>({
             Fill({
               width: w * unit,
               height: stripHeight,
-              color: i % 2 === 0 ? tint : "transparent",
+              color: i % 2 === 0 ? tint : "#00000000",
             }),
           ),
         ),
@@ -324,18 +322,19 @@ export default video<UrlVideoData>({
         ),
         Frame(
           {
-            x: cardWidth - Math.round(250 * s),
+            x: cardWidth - Math.round(290 * s),
             y: Math.round(46 * s),
-            width: Math.round(200 * s),
+            width: Math.round(240 * s),
             height: Math.round(86 * s),
-            style: { opacity: sealOpacity, transform: `scale(${sealScale.toFixed(4)})` },
+            motion: mergeMotion({ opacity: sealOpacity, scale: sealScale }),
           },
           Frame(
             {
-              width: Math.round(200 * s),
+              width: Math.round(240 * s),
               height: Math.round(86 * s),
               radius: Math.round(6 * s),
-              style: { border: `${Math.round(4 * s)}px solid ${tk.stamp}`, transform: "rotate(-7deg)" },
+              style: { border: `${Math.round(4 * s)}px solid ${tk.stamp}` },
+              motion: mergeMotion({ rotate: -7 }),
             },
             Stack(
               { width: "fill", height: "fill", align: "center", justify: "center" },
@@ -417,7 +416,7 @@ export default video<UrlVideoData>({
                   radius: 999,
                   style: { border: `1px solid ${tk.line}` },
                 },
-                Fill({ width: Math.round(4 * s), height: Math.round(4 * s), color: "transparent" }),
+                Fill({ width: Math.round(4 * s), height: Math.round(4 * s), color: "#00000000" }),
               ),
             ),
             Frame(
@@ -545,7 +544,7 @@ export default video<UrlVideoData>({
       { id: "stage", width, height },
       Fill({ color: tk.field }),
       Frame(
-        { id: "sheet", x: 0, y: 0, width, height, style: pageStyle },
+        { id: "sheet", x: 0, y: 0, width, height, motion: pageMotion },
         Stack(
           {
             width: "fill",

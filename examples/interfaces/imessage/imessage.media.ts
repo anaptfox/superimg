@@ -1,4 +1,19 @@
-import { define, Html, layoutTimeline, type RenderContext } from "@foxworth/superimg";
+import { itemTiming } from "../../_item-timing.js";
+import {
+  define,
+  Fill,
+  Frame,
+  googleFont,
+  Image,
+  layoutTimeline,
+  Stack,
+  Text,
+  Vector,
+  vector,
+  type MediaMotionValue,
+  type MediaNode,
+  type RenderContext,
+} from "@foxworth/superimg";
 
 export interface Reaction {
   emoji: string;
@@ -22,6 +37,8 @@ export interface iMessageData extends Record<string, unknown> {
   showHeader: boolean;
   showTypingIndicator: boolean;
 }
+
+const FONT = "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif";
 
 function messageWeight(m: Message): number {
   const base = Math.max(1.2, m.text.length / 40);
@@ -55,6 +72,7 @@ export default define<iMessageData>({
     height: 1080,
     fps: 30,
     duration: "11.4s", // AST fallback; resolve() overrides
+    fonts: [googleFont("Inter:wght@400;500;600")],
   },
   resolve({ data }) {
     const { totalSeconds, phases } = estimateIMessageTimeline(data);
@@ -77,118 +95,112 @@ export default define<iMessageData>({
     const { phases } = estimateIMessageTimeline(data);
     const t = ctx.director(phases);
     const weights = messages.map(messageWeight);
-    const stk = std.stack(messages, {
-      during: t.in("messages"),
-      lead: 0.05,
-      trail: 0.05,
-      enter: seqEnter,
-      weights,
-    });
+    const stk = itemTiming(weights, t.in("messages"), { lead: 0.05, trail: 0.05, enter: seqEnter });
 
-    // Colors
-    const THEME = theme === "dark" ? {
-      bg: "#000000",
-      headerBg: "#1C1C1E",
-      userBubble: "linear-gradient(180deg, #007AFF 0%, #0066DD 100%)",
-      userText: "#ffffff",
-      contactBubble: "#3A3A3C",
-      contactText: "#ffffff",
-      headerText: "#ffffff",
-      mutedText: "#8E8E93",
-      footerBg: "#1C1C1E",
-    } : {
-      bg: "#ffffff",
-      headerBg: "#F6F6F6",
-      userBubble: "linear-gradient(180deg, #007AFF 0%, #0066DD 100%)",
-      userText: "#ffffff",
-      contactBubble: "#E9E9EB",
-      contactText: "#000000",
-      headerText: "#000000",
-      mutedText: "#8E8E93",
-      footerBg: "#F6F6F6",
-    };
+    const THEME =
+      theme === "dark"
+        ? {
+            bg: "#000000",
+            headerBg: "#1C1C1E",
+            userTop: "#007AFF",
+            userBottom: "#0066DD",
+            userText: "#ffffff",
+            contactBubble: "#3A3A3C",
+            contactText: "#ffffff",
+            headerText: "#ffffff",
+            mutedText: "#8E8E93",
+            inputBg: "#1C1C1E",
+            inputBorder: "#38383A",
+            sendBtnBg: "#38383A",
+            reactionBg: "#2C2C2E",
+          }
+        : {
+            bg: "#ffffff",
+            headerBg: "#F6F6F6",
+            userTop: "#007AFF",
+            userBottom: "#0066DD",
+            userText: "#ffffff",
+            contactBubble: "#E9E9EB",
+            contactText: "#000000",
+            headerText: "#000000",
+            mutedText: "#8E8E93",
+            inputBg: "#FFFFFF",
+            inputBorder: "#C6C6C8",
+            sendBtnBg: "#E5E5EA",
+            reactionBg: "#ffffff",
+          };
 
-    // Layout calculations
     const baseFontSize = Math.min(width, height) * 0.032;
     const headerHeight = showHeader ? height * 0.08 : 0;
-    const footerHeight = height * 0.055;
+    const footerHeight = height * 0.075;
     const chatPadding = width * 0.04;
     const bubbleMaxWidth = width * 0.75;
+    const bubbleMaxText = Math.max(120, bubbleMaxWidth - baseFontSize * 2);
     const messageGap = baseFontSize * 0.8;
 
-    // Typing indicator HTML
-    function renderTypingIndicator(progress: number): string {
+    function renderTypingIndicator(progress: number): MediaNode {
       const dotSize = baseFontSize * 0.4;
-      const bounceOffset = [0, 0.2, 0.4];
+      const bounceOffsets = [0, 0.2, 0.4];
+      const maxBounce = 5;
 
-      let dotsHtml = "";
-      for (let i = 0; i < 3; i++) {
-        const dotProgress = (progress * 3 + bounceOffset[i]!) % 1;
-        const bounce = Math.sin(dotProgress * Math.PI) * 4;
-        dotsHtml += `<div style="
-          width:${dotSize}px;
-          height:${dotSize}px;
-          background:${THEME.mutedText};
-          border-radius:50%;
-          transform:translateY(${-bounce}px);
-        "></div>`;
-      }
+      const dots = bounceOffsets.map((offset) => {
+        const dotProgress = (progress * 3 + offset) % 1;
+        const bounce = Math.sin(dotProgress * Math.PI) * maxBounce;
+        return Frame(
+          { width: dotSize, height: dotSize + maxBounce },
+          Frame({
+            x: 0,
+            y: maxBounce - bounce,
+            width: dotSize,
+            height: dotSize,
+            radius: dotSize / 2,
+            fill: THEME.mutedText,
+          }),
+        );
+      });
 
-      return `<div style="
-        display:flex;
-        justify-content:flex-start;
-        margin-left:${chatPadding}px;
-      ">
-        <div style="
-          display:inline-flex;
-          align-items:center;
-          gap:${dotSize * 0.5}px;
-          padding:${baseFontSize * 0.8}px ${baseFontSize * 1}px;
-          background:${THEME.contactBubble};
-          border-radius:${baseFontSize}px ${baseFontSize}px ${baseFontSize}px ${baseFontSize * 0.25}px;
-        ">${dotsHtml}</div>
-      </div>`;
+      return Stack(
+        {
+          id: "typing-indicator",
+          direction: "row",
+          width,
+          justify: "start",
+          pad: { left: chatPadding },
+        },
+        Stack(
+          {
+            direction: "row",
+            height: Math.round(baseFontSize * 2.1),
+            align: "center",
+            gap: dotSize * 0.5,
+            fill: THEME.contactBubble,
+            radius: baseFontSize,
+            pad: { x: baseFontSize, y: baseFontSize * 0.6 },
+          },
+          ...dots,
+        ),
+      );
     }
 
-    // Message bubble animation
-    function getBubbleTransform(enterProgress: number): { transform: string; opacity: number } {
+    function bubbleMotion(enterProgress: number): MediaMotionValue {
       const scale = std.interpolate(enterProgress, [0, 1], [0.3, 1], "easeOutBack");
-      const translateY = std.interpolate(enterProgress, [0, 1], [20, 0], "easeOutCubic");
+      const y = std.interpolate(enterProgress, [0, 1], [20, 0], "easeOutCubic");
+      const opacity = std.interpolate(Math.min(enterProgress * 2, 1), [0, 1], [0, 1], "linear");
       return {
-        transform: `scale(${scale}) translateY(${translateY}px)`,
-        opacity: std.interpolate(Math.min(enterProgress * 2, 1), [0, 1], [0, 1], "linear"),
+        y,
+        scale,
+        opacity,
+        phase: "steady",
+        style: `opacity:${opacity};transform:translateY(${y}px) scale(${scale})`,
       };
     }
 
-    // Render reactions
-    function renderReactions(reactions: Reaction[] | undefined, isUser: boolean): string {
-      if (!reactions || reactions.length === 0) return "";
-
-      const reactionSize = baseFontSize * 1.2;
-      const position = isUser ? "left:-8px;" : "right:-8px;";
-
-      return reactions.map((r, i) => `
-        <div style="
-          position:absolute;
-          bottom:-${reactionSize * 0.4}px;
-          ${position}
-          background:${theme === "dark" ? "#2C2C2E" : "#ffffff"};
-          border-radius:${reactionSize}px;
-          padding:${reactionSize * 0.15}px ${reactionSize * 0.25}px;
-          font-size:${reactionSize * 0.8}px;
-          box-shadow:0 1px 3px rgba(0,0,0,0.2);
-          transform:translateX(${i * reactionSize * 0.6}px);
-        ">${std.text.escapeHtml(r.emoji)}</div>
-      `).join("");
-    }
-
-    // Build messages HTML
-    let messagesHtml = "";
-    let currentTypingHtml = "";
+    const messageNodes: MediaNode[] = [];
+    let currentTypingNode: MediaNode | null = null;
 
     for (let i = 0; i < msgCount; i++) {
       const msg = messages[i]!;
-      const item = stk.state(i);
+      const item = stk[i]!;
       if (item.state === "hidden") continue;
 
       const isUser = msg.sender === "user";
@@ -196,172 +208,267 @@ export default define<iMessageData>({
       if (!isUser && showTypingIndicator && item.slot < 0.5) {
         const typingProgress = item.slot * 2;
         if (msg.typingHesitation) {
-          const showTyping = typingProgress < 0.30 || typingProgress > 0.55;
+          const showTyping = typingProgress < 0.3 || typingProgress > 0.55;
           if (showTyping) {
-            const adjustedProgress = typingProgress < 0.30
-              ? typingProgress / 0.30
-              : Math.min((typingProgress - 0.55) / 0.45 * 1.3, 1);
-            currentTypingHtml = renderTypingIndicator(adjustedProgress);
+            const adjustedProgress =
+              typingProgress < 0.3
+                ? typingProgress / 0.3
+                : Math.min(((typingProgress - 0.55) / 0.45) * 1.3, 1);
+            currentTypingNode = renderTypingIndicator(adjustedProgress);
           }
         } else {
-          currentTypingHtml = renderTypingIndicator(typingProgress);
+          currentTypingNode = renderTypingIndicator(typingProgress);
         }
         continue;
       }
 
       // A revealed stack item still has sub-beats left in its slot.
-      const bubbleP = isUser || !showTypingIndicator
-        ? item.enter
-        : std.interpolate(item.slot, [0.5, 0.75], [0, 1]);
+      const bubbleP =
+        isUser || !showTypingIndicator
+          ? item.enter
+          : std.interpolate(item.slot, [0.5, 0.75], [0, 1]);
       if (bubbleP <= 0) continue;
 
-      const { transform, opacity } = getBubbleTransform(bubbleP);
+      const textNode = Text(
+        {
+          fontFamily: FONT,
+          size: baseFontSize,
+          lineHeight: 1.35,
+          color: isUser ? THEME.userText : THEME.contactText,
+          maxWidth: bubbleMaxText,
+        },
+        msg.text,
+      );
 
-      const bubbleStyle = isUser
-        ? `background:${THEME.userBubble};color:${THEME.userText};border-radius:${baseFontSize}px ${baseFontSize}px ${baseFontSize * 0.25}px ${baseFontSize}px;margin-left:auto;margin-right:${chatPadding}px;`
-        : `background:${THEME.contactBubble};color:${THEME.contactText};border-radius:${baseFontSize}px ${baseFontSize}px ${baseFontSize}px ${baseFontSize * 0.25}px;margin-left:${chatPadding}px;`;
+      const bubbleNode = isUser
+        ? Frame(
+            { radius: baseFontSize, overflow: "hidden" },
+            Fill({
+              gradient: {
+                kind: "linear",
+                angle: 180,
+                stops: [`${THEME.userTop} 0%`, `${THEME.userBottom} 100%`],
+              },
+            }),
+            Frame({ pad: { x: baseFontSize, y: baseFontSize * 0.7 } }, textNode),
+          )
+        : Frame(
+            {
+              fill: THEME.contactBubble,
+              radius: baseFontSize,
+              pad: { x: baseFontSize, y: baseFontSize * 0.7 },
+            },
+            textNode,
+          );
 
-      const transformOrigin = isUser ? "bottom right" : "bottom left";
+      const reactionRow =
+        msg.reactions && msg.reactions.length > 0
+          ? Stack(
+              {
+                direction: "row",
+                gap: baseFontSize * 0.25,
+                pad: { top: baseFontSize * 0.15 },
+              },
+              ...msg.reactions.map((r) =>
+                Frame(
+                  {
+                    fill: THEME.reactionBg,
+                    radius: baseFontSize * 0.8,
+                    pad: { x: baseFontSize * 0.35, y: baseFontSize * 0.15 },
+                    shadow: { offsetX: 0, offsetY: 1, blur: 3, color: "rgba(0,0,0,0.2)" },
+                  },
+                  Text(
+                    { fontFamily: FONT, size: baseFontSize * 0.85, color: THEME.contactText },
+                    r.emoji,
+                  ),
+                ),
+              ),
+            )
+          : null;
 
-      messagesHtml += `
-        <div style="
-          position:relative;
-          width:fit-content;
-          max-width:${bubbleMaxWidth}px;
-          padding:${baseFontSize * 0.7}px ${baseFontSize}px;
-          ${bubbleStyle}
-          font-size:${baseFontSize}px;
-          line-height:1.35;
-          transform:${transform};
-          transform-origin:${transformOrigin};
-          opacity:${opacity};
-          margin-bottom:${messageGap}px;
-          word-wrap:break-word;
-        ">
-          ${std.text.escapeHtml(msg.text)}
-          ${renderReactions(msg.reactions, isUser)}
-        </div>
-      `;
+      messageNodes.push(
+        Stack(
+          {
+            id: `msg-${msg.id}`,
+            direction: "row",
+            width,
+            justify: isUser ? "end" : "start",
+            pad: { x: chatPadding, bottom: messageGap },
+          },
+          Stack(
+            {
+              direction: "column",
+              align: "start",
+              motion: bubbleMotion(bubbleP),
+              origin: isUser ? "bottom right" : "bottom left",
+            },
+            bubbleNode,
+            reactionRow,
+          ),
+        ),
+      );
     }
 
-    // Header HTML - minimal: just avatar + name
-    const headerHtml = showHeader ? `
-      <div style="
-        height:${headerHeight}px;
-        background:${THEME.headerBg};
-        display:flex;
-        align-items:center;
-        justify-content:center;
-        gap:${baseFontSize * 0.5}px;
-      ">
-        ${contactAvatar ? `
-          <img src="${std.text.escapeHtml(contactAvatar)}" style="
-            width:${baseFontSize * 2}px;
-            height:${baseFontSize * 2}px;
-            border-radius:50%;
-            object-fit:cover;
-          " />
-        ` : `
-          <div style="
-            width:${baseFontSize * 2}px;
-            height:${baseFontSize * 2}px;
-            border-radius:50%;
-            background:linear-gradient(135deg, #A8A8AA 0%, #8E8E93 100%);
-            display:flex;
-            align-items:center;
-            justify-content:center;
-            color:white;
-            font-size:${baseFontSize * 0.9}px;
-            font-weight:600;
-          ">${std.text.escapeHtml(contactName.charAt(0).toUpperCase())}</div>
-        `}
-        <span style="
-          font-size:${baseFontSize * 0.95}px;
-          font-weight:600;
-          color:${THEME.headerText};
-        ">${std.text.escapeHtml(contactName)}</span>
-      </div>
-    ` : "";
+    const avatarSize = baseFontSize * 2;
+    const avatarNode = contactAvatar
+      ? Frame(
+          { width: avatarSize, height: avatarSize, radius: avatarSize / 2, overflow: "hidden" },
+          Image({ width: avatarSize, height: avatarSize, src: contactAvatar, alt: contactName, fit: "cover" }),
+        )
+      : Frame(
+          { width: avatarSize, height: avatarSize, radius: avatarSize / 2, overflow: "hidden" },
+          Fill({
+            gradient: {
+              kind: "linear",
+              angle: 135,
+              stops: ["#A8A8AA 0%", "#8E8E93 100%"],
+            },
+          }),
+          Stack(
+            { width: avatarSize, height: avatarSize, align: "center", justify: "center" },
+            Text(
+              {
+                fontFamily: FONT,
+                size: baseFontSize * 0.9,
+                weight: 600,
+                color: "#ffffff",
+                align: "center",
+              },
+              contactName.charAt(0).toUpperCase(),
+            ),
+          ),
+        );
 
-    // Footer HTML - authentic iMessage input bar
-    const footerHtml = `
-      <div style="
-        position:absolute;
-        bottom:0;
-        left:0;
-        right:0;
-        height:${footerHeight}px;
-        background:${THEME.bg};
-        display:flex;
-        align-items:center;
-        padding:0 ${baseFontSize * 0.5}px;
-      ">
-        <div style="
-          flex:1;
-          height:${baseFontSize * 2.2}px;
-          background:${theme === "dark" ? "#1C1C1E" : "#FFFFFF"};
-          border:1px solid ${theme === "dark" ? "#38383A" : "#C6C6C8"};
-          border-radius:${baseFontSize * 1.1}px;
-          display:flex;
-          align-items:center;
-          padding:0 ${baseFontSize * 0.7}px;
-          position:relative;
-        ">
-          <span style="
-            color:#8E8E93;
-            font-size:${baseFontSize * 0.95}px;
-          ">iMessage</span>
-          <div style="
-            position:absolute;
-            right:${baseFontSize * 0.4}px;
-            width:${baseFontSize * 1.6}px;
-            height:${baseFontSize * 1.6}px;
-            border-radius:50%;
-            background:${theme === "dark" ? "#38383A" : "#E5E5EA"};
-            display:flex;
-            align-items:center;
-            justify-content:center;
-          ">
-            <span style="
-              color:#8E8E93;
-              font-size:${baseFontSize * 0.9}px;
-              line-height:1;
-              margin-top:-1px;
-            ">↑</span>
-          </div>
-        </div>
-      </div>
-    `;
+    const headerNode = showHeader
+      ? Frame(
+          { id: "header", x: 0, y: 0, width, height: headerHeight, fill: THEME.headerBg },
+          Stack(
+            {
+              direction: "row",
+              width,
+              height: headerHeight,
+              align: "center",
+              justify: "center",
+              gap: baseFontSize * 0.5,
+            },
+            avatarNode,
+            Text(
+              {
+                fontFamily: FONT,
+                size: baseFontSize * 0.95,
+                weight: 600,
+                color: THEME.headerText,
+              },
+              contactName,
+            ),
+          ),
+        )
+      : null;
 
-    return Html({ id: "imessage-conversation", width: "fill", height: "fill", html: `
-      <div style="
-        width:${width}px;
-        height:${height}px;
-        background:${THEME.bg};
-        font-family:-apple-system,BlinkMacSystemFont,'Inter','Segoe UI',Roboto,sans-serif;
-        position:relative;
-        overflow:hidden;
-      ">
-        ${headerHtml}
+    const sendBtnSize = baseFontSize * 1.5;
+    const inputHeight = baseFontSize * 2.1;
+    const sendArrow = Vector(
+      {
+        width: baseFontSize * 0.85,
+        height: baseFontSize * 0.85,
+        viewBox: { x: 0, y: 0, width: 16, height: 16 },
+      },
+      vector.path({
+        d: "M8 12.5V3.5M8 3.5L4.5 7M8 3.5L11.5 7",
+        fill: "none",
+        stroke: THEME.mutedText,
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      }),
+    );
 
-        <div style="
-          position:absolute;
-          top:${headerHeight}px;
-          left:0;
-          right:0;
-          bottom:${footerHeight}px;
-          overflow:hidden;
-          display:flex;
-          flex-direction:column;
-          justify-content:flex-end;
-          padding-bottom:${baseFontSize}px;
-        ">
-          ${messagesHtml}
-          ${currentTypingHtml}
-        </div>
+    const footerNode = Frame(
+      {
+        id: "footer",
+        x: 0,
+        y: height - footerHeight,
+        width,
+        height: footerHeight,
+        fill: THEME.bg,
+      },
+      Stack(
+        {
+          direction: "row",
+          width,
+          height: footerHeight,
+          align: "center",
+          pad: { x: baseFontSize * 0.5 },
+        },
+        Stack(
+          {
+            direction: "row",
+            width: width - baseFontSize,
+            height: inputHeight,
+            align: "center",
+            justify: "space-between",
+            fill: THEME.inputBg,
+            border: `1px solid ${THEME.inputBorder}`,
+            radius: inputHeight / 2,
+            pad: { left: baseFontSize * 0.7, right: baseFontSize * 0.35 },
+          },
+          Text(
+            {
+              fontFamily: FONT,
+              size: baseFontSize * 0.95,
+              color: THEME.mutedText,
+            },
+            "iMessage",
+          ),
+          Frame(
+            {
+              width: sendBtnSize,
+              height: sendBtnSize,
+              radius: sendBtnSize / 2,
+              fill: THEME.sendBtnBg,
+            },
+            Stack(
+              { width: sendBtnSize, height: sendBtnSize, align: "center", justify: "center" },
+              sendArrow,
+            ),
+          ),
+        ),
+      ),
+    );
 
-        ${footerHtml}
-      </div>
-    ` });
+    const messagesAreaH = Math.max(0, height - headerHeight - footerHeight);
+
+    return Frame(
+      {
+        id: "imessage-conversation",
+        width,
+        height,
+        fill: THEME.bg,
+        overflow: "hidden",
+      },
+      headerNode,
+      Frame(
+        {
+          id: "messages-viewport",
+          x: 0,
+          y: headerHeight,
+          width,
+          height: messagesAreaH,
+          overflow: "hidden",
+        },
+        Stack(
+          {
+            direction: "column",
+            width,
+            height: messagesAreaH,
+            justify: "end",
+            pad: { bottom: baseFontSize },
+          },
+          ...messageNodes,
+          currentTypingNode,
+        ),
+      ),
+      footerNode,
+    );
   },
 });

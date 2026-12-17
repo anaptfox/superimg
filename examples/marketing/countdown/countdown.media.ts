@@ -1,8 +1,8 @@
-import { escapeHtml } from "@foxworth/superimg/stdlib";
+import { radial } from "../../radial.js";
 // Countdown — a mechanical split-flap board counting down to a moment.
 // Film: night station wall, bone flaps on ink cards, one vermillion signal.
 
-import { video, Frame, Fill, Stack, Text, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Fill, Stack, Text, Vector, vector, googleFont } from "@foxworth/superimg";
 
 export interface CountdownData extends Record<string, unknown> {
   /** Small line above the board — what we are counting toward. */
@@ -27,7 +27,6 @@ const FLIP_START = 0.34;
 interface FaceOpts {
   width: number;
   height: number;
-  radius: number;
   text: string;
 }
 
@@ -37,17 +36,30 @@ function glyphSize(text: string, width: number, height: number): number {
 }
 
 /** One half of a flap card. `half` picks which slice of the glyph shows. */
-function face(opts: FaceOpts, half: "top" | "bottom", extraStyle: string): string {
-  const { width, height, radius, text } = opts;
+function face(opts: FaceOpts, half: "top" | "bottom", scaleY = 1, shade = 0) {
+  const { width, height, text } = opts;
   const isTop = half === "top";
   const size = glyphSize(text, width, height);
-  const corners = isTop ? `${radius}px ${radius}px 0 0` : `0 0 ${radius}px ${radius}px`;
-  const edge = isTop
-    ? `border-top:1px solid ${CARD_LIP};`
-    : `border-bottom:1px solid ${CARD_LIP};`;
-  return `<div style="position:absolute;left:0;${isTop ? "top:0" : "bottom:0"};width:${width}px;height:${height / 2}px;overflow:hidden;background:${CARD};border-radius:${corners};${edge}${extraStyle}">
-    <div style="position:absolute;left:0;${isTop ? "top:0" : "bottom:0"};width:${width}px;height:${height}px;display:flex;align-items:center;justify-content:center;font-family:'Archivo',-apple-system,Helvetica,sans-serif;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:${text.length > 1 ? "0.02em" : "-0.03em"};font-size:${size.toFixed(1)}px;line-height:1;color:${BONE};">${escapeHtml(text)}</div>
-  </div>`;
+  const h = height / 2 * scaleY;
+  if (h <= 0) return null;
+  const hinge = isTop ? h : 0;
+  return Frame(
+    {
+      width, y: height / 2 - hinge, height: h, overflow: "hidden", fill: CARD,
+      ...(isTop && scaleY < 1 ? { shadow: { offsetY: 12, blur: 24, color: `rgba(0,0,0,${0.35 * (1 - scaleY)})` } } : {}),
+    },
+    Frame({ width, height: 1, y: isTop ? 0 : h - 1, fill: CARD_LIP }),
+    Vector(
+      { width, height: h },
+      vector.text({
+        x: width / 2, y: hinge, anchor: "middle", dominantBaseline: "central",
+        family: "Archivo", weight: 800, size, fill: BONE,
+        letterSpacing: size * (text.length > 1 ? 0.02 : -0.03),
+        transform: { scaleY, originY: hinge },
+      }, text),
+    ),
+    Fill({ color: "#000", style: { opacity: Math.max(0, shade) } }),
+  );
 }
 
 interface FlapOpts {
@@ -60,33 +72,22 @@ interface FlapOpts {
   bottomRise: number;
 }
 
-function flapCard(o: FlapOpts): string {
-  const radius = Math.round(o.width * 0.055);
-  const box = { width: o.width, height: o.height, radius, text: "" };
-  const cur = { ...box, text: o.current };
-  const nxt = { ...box, text: o.next };
-
-  const fallShade = 0.55 * o.topFall;
-  const riseShade = 0.5 * (1 - o.bottomRise);
-
-  return `<div style="position:absolute;inset:0;">
-    ${face(nxt, "top", "")}
-    ${face(cur, "bottom", "")}
-    ${face(
-      cur,
-      "top",
-      `transform-origin:50% 100%;transform:scaleY(${(1 - o.topFall).toFixed(4)});box-shadow:0 12px 24px rgba(0,0,0,${(0.35 * o.topFall).toFixed(3)});`,
-    )}
-    <div style="position:absolute;left:0;top:0;width:${o.width}px;height:${o.height / 2}px;background:#000;opacity:${fallShade.toFixed(3)};border-radius:${radius}px ${radius}px 0 0;transform-origin:50% 100%;transform:scaleY(${(1 - o.topFall).toFixed(4)});pointer-events:none;"></div>
-    ${face(
-      nxt,
-      "bottom",
-      `transform-origin:50% 0%;transform:scaleY(${o.bottomRise.toFixed(4)});`,
-    )}
-    <div style="position:absolute;left:0;bottom:0;width:${o.width}px;height:${o.height / 2}px;background:#000;opacity:${(o.bottomRise > 0 ? riseShade : 0).toFixed(3)};border-radius:0 0 ${radius}px ${radius}px;transform-origin:50% 0%;transform:scaleY(${o.bottomRise.toFixed(4)});pointer-events:none;"></div>
-    <div style="position:absolute;left:0;top:${o.height / 2 - 2}px;width:${o.width}px;height:4px;background:${WALL_LOW};opacity:0.9;"></div>
-    <div style="position:absolute;left:${o.width * 0.5 - 9}px;top:${o.height / 2 - 9}px;width:18px;height:18px;border-radius:50%;background:${WALL_LOW};"></div>
-  </div>`;
+function flapCard(o: FlapOpts, knock: number) {
+  const { width, height, topFall, bottomRise } = o;
+  const cur = { width, height, text: o.current };
+  const nxt = { width, height, text: o.next };
+  return Frame(
+    {
+      id: "flap", x: 28, y: 28, width, height, overflow: "hidden", radius: Math.round(width * 0.055),
+      motion: { scale: knock, style: `transform:scale(${knock})` },
+    },
+    face(nxt, "top"),
+    face(cur, "bottom"),
+    face(cur, "top", 1 - topFall, 0.55 * topFall),
+    face(nxt, "bottom", bottomRise, 0.5 * (1 - bottomRise)),
+    Frame({ y: height / 2 - 2, width, height: 4, fill: WALL_LOW, style: { opacity: 0.9 } }),
+    Frame({ x: width / 2 - 9, y: height / 2 - 9, width: 18, height: 18, radius: 9, fill: WALL_LOW }),
+  );
 }
 
 export default video<CountdownData>({
@@ -164,15 +165,14 @@ export default video<CountdownData>({
 
     return Frame(
       { id: "wall", width: "fill", height: "fill" },
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: "50% 34%",
-          size: "120% 90%",
-          stops: [`${WALL} 0%`, `${WALL_LOW} 100%`],
-        },
-      }),
-      Fill({ id: "grain", style: { background: "repeating-linear-gradient(90deg, rgba(255,255,255,0.020) 0px, rgba(255,255,255,0.020) 1px, transparent 1px, transparent 7px)" } }),
+      Fill({ color: WALL_LOW }),
+      radial(width, height, 0.5, 0.34, 1.2, 0.9, [WALL, WALL_LOW]),
+      Vector(
+        { id: "grain", width, height },
+        ...Array.from({ length: Math.ceil(width / 7) }, (_, i) =>
+          vector.rect({ x: i * 7, y: 0, width: 1, height, fill: "rgba(255,255,255,0.020)" }),
+        ),
+      ),
       Stack(
         {
           id: "board",
@@ -184,7 +184,7 @@ export default video<CountdownData>({
           gap: 46,
         },
         Stack(
-          { id: "caption", width: cardW, height: 54, direction: "column", align: "center", gap: 14, motion: eyebrowMotion },
+          { id: "caption", width: cardW, height: 54, direction: "column", align: "center", gap: 14, motion: landed ? undefined : eyebrowMotion },
           Text(
             {
               variant: "label",
@@ -207,20 +207,11 @@ export default video<CountdownData>({
             fill: "rgba(255,255,255,0.028)",
             style: {
               border: `1px solid rgba(239,231,214,0.10)`,
-              boxShadow: `0 40px 90px rgba(0,0,0,0.55)`,
             },
-            motion: boardMotion,
+            shadow: { offsetY: 40, blur: 90, color: "rgba(0,0,0,0.55)" },
+            motion: landed ? undefined : boardMotion,
           },
-          Html({
-            id: "flap",
-            x: 28,
-            y: 28,
-            width: cardW,
-            height: cardH,
-            html: `<div style="position:absolute;inset:0;transform:scale(${knock.toFixed(4)});">${flapCard(
-              { width: cardW, height: cardH, current, next, topFall, bottomRise },
-            )}</div>`,
-          }),
+          flapCard({ width: cardW, height: cardH, current, next, topFall, bottomRise }, knock),
         ),
         Frame(
           { width: cardW, height: 6 },
@@ -233,8 +224,8 @@ export default video<CountdownData>({
             fill: SIGNAL,
             style: {
               opacity: underline > 0 ? 1 : 0,
-              boxShadow: `0 0 26px rgba(210,71,43,${signalGlow.toFixed(3)})`,
             },
+            shadow: { blur: 26, color: `rgba(210,71,43,${signalGlow.toFixed(3)})` },
           }),
         ),
         Stack(

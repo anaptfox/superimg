@@ -1,4 +1,4 @@
-import { define, Html } from "@foxworth/superimg";
+import { define, Frame, Text } from "@foxworth/superimg";
 import { time, together } from "@foxworth/superimg/compose";
 
 const fps = 10;
@@ -8,12 +8,10 @@ function panel(id: string, color: string, label: string, duration: `${number}f`)
   return define({
     config: { width: 160, height: 180, fps, duration },
     render(ctx) {
-      return Html({
-        id,
-        width: "fill",
-        height: "fill",
-        html: `<div style="width:100%;height:100%;background:${color};color:#fff;font:700 20px system-ui;display:grid;place-items:center">${label}:${ctx.timeline.frame}</div>`,
-      });
+      return Frame(
+        { id, width: "fill", height: "fill", fill: color, align: "center", justify: "center" },
+        Text({ size: 20, weight: 700, color: "#fff" }, `${label}:${ctx.timeline.frame}`),
+      );
     },
   });
 }

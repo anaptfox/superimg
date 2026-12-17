@@ -1,8 +1,7 @@
 // HTTP Trace — the request told as a latency waterfall on an instrument sheet.
 // A playhead sweeps the timeline; the response lands where the wait ends.
 
-import { video, Frame, Stack, Text, Html, type RenderContext, googleFont } from "@foxworth/superimg";
-import type { LangName } from "@foxworth/superimg/code";
+import { video, Frame, Stack, Text, Vector, vector, svgFragment, type RenderContext, googleFont } from "@foxworth/superimg";
 import {
   type HttpMethod,
   METHOD_COLORS,
@@ -67,13 +66,6 @@ function spansOf(data: HttpTraceData): TraceSpan[] {
 export default video<HttpTraceData>({
   duration: "8s",
   fonts: [googleFont("JetBrains+Mono:wght@400;500;700"), googleFont("Inter:wght@400;500;600;700;800")],
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; }",
-    "pre.shiki { margin: 0; padding: 0; background: transparent !important; }",
-    "pre.shiki code { background: transparent !important; }",
-    ".rline { white-space: pre; font-family: 'JetBrains Mono', ui-monospace, monospace; }",
-  ],
   sample: {
     method: "POST",
     endpoint: "/v1/users",
@@ -202,22 +194,19 @@ export default video<HttpTraceData>({
       eachMs: 100,
       capMs: 700,
     });
-    const receiptLines = bodyLines
-      .map((line, i) => {
-        const p = receiptReveal[i]!.progress;
-        let inner: string;
-        try {
-          const html = std.code.highlight(line, {
-            lang: "json" as LangName,
-            theme: "github-light",
-          });
-          inner = html.match(/<code[^>]*>([\s\S]*?)<\/code>/)?.[1]?.replace(/\n$/, "") ?? std.text.escapeHtml(line);
-        } catch {
-          inner = std.text.escapeHtml(line);
-        }
-        return `<div class="rline" style="opacity:${p.toFixed(3)};transform:translateY(${((1 - p) * 6).toFixed(2)}px);">${inner}</div>`;
-      })
-      .join("");
+    const receiptLineH = px(0.024);
+    const receiptLines = bodyLines.map((line, i) => {
+      const p = receiptReveal[i]!.progress;
+      const { tokens } = std.code.tokenize(line, "github-light", "json");
+      return Frame(
+        { y: i * receiptLineH + (1 - p) * 6, width: "fill", height: receiptLineH, style: { opacity: p } },
+        Text({
+          fontFamily: MONO, size: px(0.018), lineHeight: receiptLineH / px(0.018),
+          color: GRAPHITE,
+          runs: tokens.map(({ text, color }) => ({ text: text.replace(/ /g, "\u00a0"), color: color ?? GRAPHITE })),
+        }),
+      );
+    });
 
     const headers = data.showHeaders ? parseHeaders(String(data.requestHeaders ?? "")) : {};
     const headerKeys = Object.keys(headers).slice(0, 2);
@@ -225,7 +214,6 @@ export default video<HttpTraceData>({
     const statusScale = std.spring(0.82, 1, landP, "snappy");
     const statusOp = landed ? std.interpolate(landP, [0, 0.4], [0.15, 1], "easeOutCubic") : 0;
     const page = t.motion({ id: "sheet", during: "slate", y: 16, exit: { y: -14 } });
-    const receiptLineH = px(0.024);
     const receiptH = Math.round(bodyLines.length * receiptLineH + px(0.066));
 
     function chip(label: string, color: string, opts: { solid?: boolean; size?: number } = {}) {
@@ -252,12 +240,15 @@ export default video<HttpTraceData>({
 
     return Frame(
       { id: "sheet", width, height, fill: SHEET, style: { opacity: 1 - outP } },
-      Frame({
-        width,
-        height,
-        fill: `repeating-linear-gradient(0deg, ${HAIR} 0 1px, transparent 1px ${px(0.03)}px), repeating-linear-gradient(90deg, ${HAIR} 0 1px, transparent 1px ${px(0.03)}px)`,
-        style: { opacity: 0.35 },
-      }),
+      Vector(
+        { width, height, style: { opacity: 0.35 } },
+        ...Array.from({ length: Math.ceil(height / px(0.03)) }, (_, i) =>
+          vector.rect({ x: 0, y: height - 1 - i * px(0.03), width, height: 1, fill: HAIR }),
+        ),
+        ...Array.from({ length: Math.ceil(width / px(0.03)) }, (_, i) =>
+          vector.rect({ x: i * px(0.03), y: 0, width: 1, height, fill: HAIR }),
+        ),
+      ),
       Stack(
         {
           id: "page",
@@ -334,7 +325,7 @@ export default video<HttpTraceData>({
           ),
         ),
 
-        Html({ id: "waterfall", width: colW, height: wfH, html: waterfall }),
+        Vector({ id: "waterfall", width: colW, height: wfH }, ...svgFragment(waterfall)),
 
         // Response receipt.
         Frame(
@@ -395,12 +386,10 @@ export default video<HttpTraceData>({
                 ),
               ),
             ),
-            Html({
-              id: "receipt-body",
-              width: colW - px(0.048),
-              height: Math.round(bodyLines.length * receiptLineH),
-              html: `<div style="font-size:${px(0.018)}px;line-height:${receiptLineH}px;color:${GRAPHITE};">${receiptLines}</div>`,
-            }),
+            Frame(
+              { id: "receipt-body", width: colW - px(0.048), height: Math.round(bodyLines.length * receiptLineH) },
+              ...receiptLines,
+            ),
           ),
         ),
       ),

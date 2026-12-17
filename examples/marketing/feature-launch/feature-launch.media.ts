@@ -8,37 +8,35 @@ import {
   Text,
   Spacer,
   Fill,
+  type FillGradient,
   type FrameProps,
   type MediaChild,
   type MediaElement,
   googleFont,
 } from "@foxworth/superimg";
 
-const CSS = [
-  "* { margin: 0; padding: 0; box-sizing: border-box; }",
-  "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-];
-
 const MONO = "'JetBrains Mono', ui-monospace, monospace";
 
-type SurfaceProps = Omit<FrameProps, "style"> & {
-  border?: string;
-  style?: Record<string, string | number | undefined>;
-};
+type SurfaceProps = FrameProps & { border?: string; gradient?: FillGradient };
 
-/** Product-local surface recipe; its visual defaults belong to Relay, not the tree kernel. */
+function linear(angle: number, from: string, to: string): FillGradient {
+  return { kind: "linear", angle, stops: [`${from} 0%`, `${to} 100%`] };
+}
+
+/** Supply the same sampled values to native paint and the DOM player. */
+function lift(opacity: number, y: number, scale = 1): FrameProps["motion"] {
+  return { opacity, y, scale, phase: "steady",
+    style: `opacity:${opacity};transform:translateY(${y}px) scale(${scale})` };
+}
+
 function Surface(props: SurfaceProps, ...children: MediaChild[]): MediaElement {
-  const { border, style, ...frame } = props;
-  return Frame(
-    {
-      radius: 16,
-      pad: 20,
-      fill: "rgba(255,255,255,0.06)",
-      ...frame,
-      style: border ? { ...style, border } : style,
-    },
-    ...children,
-  );
+  const { border, gradient, radius = 16, pad = 20, ...frame } = props;
+  const paint = border ? { style: { border } } : {};
+  return gradient
+    ? Frame({ ...frame, ...paint, radius },
+        Fill({ gradient, radius }),
+        Frame({ pad }, ...children))
+    : Frame({ fill: "rgba(255,255,255,0.06)", ...frame, ...paint, radius, pad }, ...children);
 }
 
 const AGENTS = [
@@ -81,7 +79,6 @@ export default video({
   duration: "14s",
   poster: "1.5s",
   fonts: [googleFont("Inter:wght@400;500;600;700;800"), googleFont("JetBrains+Mono:wght@500;600;700")],
-  inlineCss: CSS,
 
   render(ctx) {
     const { std, width, height, data } = ctx;
@@ -140,7 +137,7 @@ export default video({
           align: "center",
           justify: "center",
           radius: 8,
-          fill: "linear-gradient(145deg,#818cf8,#6366f1)",
+          fill: "#7279f5",
         },
         Text({ variant: "label", color: "#fff", size: compactNav ? 12 : 13, weight: 800 }, "R"),
       );
@@ -191,7 +188,7 @@ export default video({
           pad: compactNav ? { x: 8, y: 12 } : { x: 12, y: 14 },
           gap: compactNav ? 10 : 18,
           fill: "#14141d",
-          style: { borderRight: "1px solid rgba(255,255,255,0.07)" },
+          style: { border: "1px solid rgba(255,255,255,0.07)" },
         },
         compactNav
           ? Stack({ align: "center", width: "fill" }, mark())
@@ -228,8 +225,8 @@ export default video({
                 width: "fill",
                 pad: compactNav ? { x: 6, y: 8 } : { x: 8, y: 8 },
                 radius: 8,
-                fill: on ? "rgba(129,140,248,0.18)" : "transparent",
-                border: on ? "1px solid rgba(129,140,248,0.28)" : "1px solid transparent",
+                fill: on ? "rgba(129,140,248,0.18)" : "rgba(0,0,0,0)",
+                border: on ? "1px solid rgba(129,140,248,0.28)" : "1px solid rgba(0,0,0,0)",
               },
               Stack(
                 {
@@ -288,7 +285,7 @@ export default video({
           justify: "space-between",
           pad: { x: 16 },
           fill: "rgba(255,255,255,0.025)",
-          style: { borderBottom: "1px solid rgba(255,255,255,0.06)" },
+          style: { border: "1px solid rgba(255,255,255,0.06)" },
         },
         Text({ variant: "label", color: "rgba(255,255,255,0.72)", weight: 600, size: 13 }, label),
         right ?? Frame({ width: 1, height: 1 }),
@@ -320,9 +317,7 @@ export default video({
           border: "1px solid rgba(255,255,255,0.14)",
           overflow: "hidden",
           motion,
-          style: {
-            boxShadow: "0 40px 90px rgba(0,0,0,0.58), 0 0 0 1px rgba(0,0,0,0.35)",
-          },
+          shadow: { offsetY: 40, blur: 90, color: "rgba(0,0,0,0.58)" },
         },
         Stack(
           { width: "fill", height: "fill" },
@@ -334,7 +329,7 @@ export default video({
               justify: "space-between",
               pad: { x: 14 },
               fill: "rgba(255,255,255,0.05)",
-              style: { borderBottom: "1px solid rgba(255,255,255,0.07)" },
+              style: { border: "1px solid rgba(255,255,255,0.07)" },
             },
             trafficLights(),
             Text(
@@ -386,8 +381,8 @@ export default video({
       const status = statusFor(opts.col);
       const running = opts.col === "Running";
       const glow = running
-        ? `0 0 0 1px ${std.color.alpha(agent.color, 0.45)}, 0 10px 28px ${std.color.alpha(agent.color, 0.22)}`
-        : "0 8px 20px rgba(0,0,0,0.28)";
+        ? { offsetY: 10, blur: 28, color: std.color.alpha(agent.color, 0.22) }
+        : { offsetY: 8, blur: 20, color: "rgba(0,0,0,0.28)" };
       const barScale = std.math.clamp(opts.progress ?? 0.62, 0.08, 1);
       return Surface(
         {
@@ -396,11 +391,11 @@ export default video({
           radius: 10,
           pad: { x: 12, y: 11 },
           overflow: "hidden",
-          fill: "linear-gradient(145deg, rgba(255,255,255,0.1), rgba(255,255,255,0.035))",
+          gradient: linear(145, "rgba(255,255,255,0.1)", "rgba(255,255,255,0.035)"),
           border: running
             ? `1px solid ${std.color.alpha(agent.color, 0.35)}`
             : "1px solid rgba(255,255,255,0.12)",
-          style: { opacity: opts.opacity, boxShadow: glow },
+          opacity: opts.opacity, shadow: glow,
         },
         Stack(
           { gap: 7 },
@@ -411,7 +406,7 @@ export default video({
               height: 8,
               radius: 4,
               fill: agent.color,
-              style: { boxShadow: `0 0 10px ${std.color.alpha(agent.color, 0.75)}` },
+              shadow: { blur: 10, color: std.color.alpha(agent.color, 0.75) },
             }),
             Text({ variant: "label", color: "#fafafa", weight: 700, size: 13 }, agent.name),
             Spacer(),
@@ -451,11 +446,10 @@ export default video({
                   fill: "rgba(255,255,255,0.08)",
                 },
                 Frame({
-                  width: "fill",
+                  width: Math.max(1, (opts.width - 24) * barScale),
                   height: 3,
                   radius: 2,
                   fill: agent.color,
-                  style: { transform: `scaleX(${barScale})`, transformOrigin: "left center" },
                 }),
               )
             : null,
@@ -579,7 +573,7 @@ export default video({
                   height: 7,
                   radius: 4,
                   fill: "#34d399",
-                  style: { boxShadow: "0 0 10px #34d399" },
+                  shadow: { blur: 10, color: "#34d399" },
                 }),
                 Text(
                   { variant: "caption", color: "rgba(255,255,255,0.62)", size: 12 },
@@ -606,7 +600,7 @@ export default video({
       const p = std.math.clamp((local - start) / dur, 0, 1);
       const op = std.interpolate(p, [0, 1], [0, 1], "easeOutCubic");
       const y = std.interpolate(p, [0, 1], [8, 0], "easeOutCubic");
-      return { opacity: op, transform: `translateY(${y}px)` };
+      return lift(op, y);
     }
 
     function buildHandoffScreen(local: number) {
@@ -653,13 +647,10 @@ export default video({
             width: paneW,
             radius: 14,
             pad: 18,
-            fill: "linear-gradient(160deg, rgba(255,255,255,0.08), rgba(255,255,255,0.03))",
+            gradient: linear(160, "rgba(255,255,255,0.08)", "rgba(255,255,255,0.03)"),
             border: `1px solid ${std.color.alpha(tone, 0.35)}`,
-            style: {
-              opacity,
-              transform: `translateY(${y}px)`,
-              boxShadow: `0 16px 40px ${std.color.alpha(tone, 0.12)}`,
-            },
+            motion: lift(opacity, y),
+            shadow: { offsetY: 16, blur: 40, color: std.color.alpha(tone, 0.12) },
           },
           Stack(
             { gap: 10 },
@@ -680,7 +671,7 @@ export default video({
                 height: 12,
                 radius: 6,
                 fill: tone,
-                style: { boxShadow: `0 0 12px ${std.color.alpha(tone, 0.7)}` },
+                shadow: { blur: 12, color: std.color.alpha(tone, 0.7) },
               }),
               Text({ variant: "title", color: "#fff", size: 22, weight: 700 }, name),
             ),
@@ -755,19 +746,15 @@ export default video({
                   width: portrait ? 16 : beamW,
                   height: portrait ? beamH : 16,
                 },
-                Frame({
+                Fill({
                   x: portrait ? 5 : 0,
                   y: portrait ? 0 : 5,
-                  width: beamW,
-                  height: beamH,
+                  width: beamW * (portrait ? 1 : beamScale),
+                  height: beamH * (portrait ? beamScale : 1),
                   radius: 3,
-                  fill: "linear-gradient(90deg,#a78bfa,#34d399)",
-                  style: {
-                    opacity: Math.max(0.25, beam),
-                    transform: portrait ? `scaleY(${beamScale})` : `scaleX(${beamScale})`,
-                    transformOrigin: portrait ? "center top" : "left center",
-                    boxShadow: "0 0 16px rgba(167,139,250,0.5)",
-                  },
+                  gradient: linear(portrait ? 180 : 90, "#a78bfa", "#34d399"),
+                  opacity: Math.max(0.25, beam),
+                  shadow: { blur: 16, color: "rgba(167,139,250,0.5)" },
                 }),
                 Frame({
                   x: portrait ? 3 : tokenX,
@@ -776,10 +763,8 @@ export default video({
                   height: 10,
                   radius: 5,
                   fill: "#f8fafc",
-                  style: {
-                    opacity: tokenP > 0.02 ? 1 : 0,
-                    boxShadow: "0 0 12px rgba(255,255,255,0.7)",
-                  },
+                  opacity: tokenP > 0.02 ? 1 : 0,
+                  shadow: { blur: 12, color: "rgba(255,255,255,0.7)" },
                 }),
               ),
               agentPane("handoff-to", "#34d399", "TO", "Coder", "Implement OAuth refresh", "running", bOp, bY),
@@ -841,7 +826,7 @@ export default video({
                         align: "center",
                         width: "fill",
                         height: 28,
-                        style: fadeY(local, 0.12 + i * 0.05, 0.14),
+                        motion: fadeY(local, 0.12 + i * 0.05, 0.14),
                       },
                       Text(
                         {
@@ -908,7 +893,7 @@ export default video({
             pad: { x: 16, y: 14 },
             fill: "rgba(255,255,255,0.05)",
             border: "1px solid rgba(255,255,255,0.08)",
-            style: { opacity: op, transform: `translateY(${y}px) scale(${sc})` },
+            motion: lift(op, y, sc),
           },
           Stack(
             { gap: 4 },
@@ -990,14 +975,11 @@ export default video({
               Frame(
                 { width: "fill", height: 8, radius: 4, overflow: "hidden", fill: "rgba(255,255,255,0.07)" },
                 Frame({
-                  width: "fill",
+                  width: Math.max(1, (paneW - 32) * eased),
                   height: 8,
                   radius: 4,
                   fill: bar.color,
-                  style: {
-                    transform: `scaleX(${p > 0 ? eased : 0})`,
-                    transformOrigin: "left center",
-                  },
+                  opacity: p > 0 ? 1 : 0,
                 }),
               ),
             );
@@ -1033,7 +1015,7 @@ export default video({
                 align: "center",
                 width: "fill",
                 height: 26,
-                style: fadeY(local, 0.15 + i * 0.05, 0.16),
+                motion: fadeY(local, 0.15 + i * 0.05, 0.16),
               },
               Text({ variant: "label", color: "#c7d2fe", size: 12, weight: 600 }, row.who),
               Text({ variant: "caption", color: "rgba(255,255,255,0.62)", size: 12 }, row.text),
@@ -1081,8 +1063,7 @@ export default video({
           gradient: {
             kind: "radial",
             at: "20% 15%",
-            size: "80% 55%",
-            stops: ["rgba(99,102,241,0.2)", "transparent"],
+            stops: ["rgba(99,102,241,0.2) 0%", "rgba(0,0,0,0) 80%"],
           },
         }),
         Fill({
@@ -1091,8 +1072,7 @@ export default video({
           gradient: {
             kind: "radial",
             at: "85% 75%",
-            size: "60% 45%",
-            stops: ["rgba(52,211,153,0.08)", "transparent"],
+            stops: ["rgba(52,211,153,0.08) 0%", "rgba(0,0,0,0) 60%"],
           },
         }),
         Fill({
@@ -1101,7 +1081,7 @@ export default video({
           gradient: {
             kind: "linear",
             angle: "165deg",
-            stops: ["#05050a", "#0b0b12 52%", "#07070c"],
+            stops: ["#05050a 0%", "#0b0b12 52%", "#07070c 100%"],
           },
         }),
         ...children,
@@ -1134,10 +1114,7 @@ export default video({
           width: "fill",
           align: "center",
           gap: 6,
-          style: {
-            opacity,
-            transform: y ? `translateY(${y}px)` : undefined,
-          },
+          motion: lift(opacity, y),
         },
         Text({ variant: "label", color: accent, weight: 700, size: 12 }, claim.label),
         Text(
@@ -1182,7 +1159,7 @@ export default video({
           {
             width: bodyW,
             height: contentH,
-            style: { opacity: 1 - swipe, transform: `translateX(${outX}px)` },
+            opacity: 1 - swipe, x: outX,
           },
           outgoing,
         ),
@@ -1190,7 +1167,7 @@ export default video({
           {
             width: bodyW,
             height: contentH,
-            style: { opacity: swipe, transform: `translateX(${inX}px)` },
+            opacity: swipe, x: inX,
           },
           incoming,
         ),
@@ -1369,8 +1346,7 @@ export default video({
         gradient: {
           kind: "radial",
           at: "50% 50%",
-          size: "52% 44%",
-          stops: ["rgba(5,5,10,0.82)", "transparent"],
+          stops: ["rgba(5,5,10,0.82) 0%", "rgba(0,0,0,0) 52%"],
         },
       }),
       Stack(
@@ -1402,9 +1378,9 @@ export default video({
             id: "cta-btn",
             radius: 14,
             pad: { x: 28, y: 14 },
-            fill: `linear-gradient(135deg,${accent},#34d399)`,
+            gradient: linear(135, accent, "#34d399"),
             motion: btnIn,
-            style: { boxShadow: "0 12px 40px rgba(99,102,241,0.35)" },
+            shadow: { offsetY: 12, blur: 40, color: "rgba(99,102,241,0.35)" },
           },
           Text({ variant: "title", color: "#fff", size: 17, weight: 700 }, cta),
         ),

@@ -14,7 +14,9 @@ import {
 
 export const lanternFoxInteractive = defineInteractive<LanternFoxRenderData>({
   size: { width: 1280, height: 720 },
+  inputs: LANTERN_FOX_INPUTS,
   sample: LANTERN_FOX_INPUTS.defaults(),
+  stateMachine: FOX_STATE_MACHINE,
   guide: {
     id: "lantern-fox-guide",
     steps: [

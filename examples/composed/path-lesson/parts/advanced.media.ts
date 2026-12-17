@@ -1,10 +1,19 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame, Vector, vector } from "@foxworth/superimg";
 
 export default define({
   config: { width: 1280, height: 720, fps: 25, duration: "80f" },
   render(ctx) {
     const frame = ctx.timeline.frame;
     const angle = (frame * 4.5) % 360;
-    return Html({ id: "advanced-explanation", width: "fill", height: "fill", html: `<main style="position:relative;width:100%;height:100%;overflow:hidden;background:#17253b;color:#eff3f5;font:600 31px system-ui"><div style="position:absolute;left:96px;top:70px">ADVANCED · PARALLAX FROM A ROTATING REFERENCE FRAME</div><div style="position:absolute;left:50%;top:52%;width:400px;height:250px;border:2px solid #65819c;border-radius:50%;transform:translate(-50%,-50%) rotate(${angle}deg)"></div><div style="position:absolute;left:calc(50% - 18px);top:calc(52% - 18px);width:36px;height:36px;border-radius:50%;background:#f2b35f"></div><div style="position:absolute;left:calc(50% + 166px);top:calc(52% - 18px);width:28px;height:28px;border-radius:50%;background:#86d4bd"></div><div style="position:absolute;left:96px;right:96px;bottom:54px;font-size:20px;color:#b2c1cb">Observed angular motion combines orbital translation, rotation, and the observer's changing line of sight.</div></main>` });
+    return Frame(
+      { id: "advanced-explanation", width: 1280, height: 720, overflow: "hidden", fill: "#17253b" },
+      label("ADVANCED · PARALLAX FROM A ROTATING REFERENCE FRAME", { x: 96, y: 70, width: 1088, height: 84 }, { size: 31, weight: 600, color: "#eff3f5" }),
+      Vector({ width: 1280, height: 720 },
+        vector.ellipse({ cx: 640, cy: 374.4, rx: 201, ry: 126, fill: "none", stroke: "#65819c", strokeWidth: 2, transform: `rotate(${angle} 640 374.4)` }),
+        vector.circle({ cx: 640, cy: 374.4, r: 18, fill: "#f2b35f" }),
+        vector.circle({ cx: 820, cy: 370.4, r: 14, fill: "#86d4bd" })),
+      label("Observed angular motion combines orbital translation, rotation, and the observer's changing line of sight.", { x: 96, y: 642, width: 1088 }, { size: 20, weight: 600, color: "#b2c1cb" }),
+    );
   },
 });

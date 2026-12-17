@@ -69,10 +69,6 @@ function rectPath(x: number, y: number, width: number, height: number): string {
 export default video<KaraokeData>({
   duration: "5s", // AST fallback; resolve() owns the real length
   fonts: [googleFont("Space+Grotesk:wght@500;700"), googleFont("JetBrains+Mono:wght@400;500")],
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; }",
-  ],
   editions: {
     landscape: { size: { width: 1920, height: 1080 } },
     square: { size: { width: 1080, height: 1080 } },
@@ -326,14 +322,10 @@ export default video<KaraokeData>({
           Frame({
             x: 0,
             y: 0,
-            width: measure,
+            width: measure * std.interpolate(settleP, [0, 0.55], [0, 1], "easeOutCubic"),
             height: 3,
             fill: accent,
-            style: {
-              opacity: settleP > 0 ? 1 : 0,
-              transform: `scaleX(${std.interpolate(settleP, [0, 0.55], [0, 1], "easeOutCubic")})`,
-              transformOrigin: "left center",
-            },
+            style: { opacity: settleP > 0 ? 1 : 0 },
           }),
         ),
         stripTree,

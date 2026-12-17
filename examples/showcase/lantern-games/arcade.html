@@ -1,0 +1,13 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lantern arcade</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#192323;color:#fcf2de;font:16px/1.45 "Avenir Next",system-ui,sans-serif}main{max-width:1080px;margin:auto;padding:22px 20px 32px}header,.bar,.toolbar{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}h1{font:500 clamp(1.8rem,4.4vw,3rem)/1.05 Georgia,serif;margin:0}header{border-bottom:1px solid #67716a;padding-bottom:15px;margin-bottom:18px}select,button{font:inherit;color:inherit;background:#243434;border:1px solid #829187;border-radius:5px;padding:.5rem .75rem}select{max-width:100%}button{cursor:pointer}button:disabled{opacity:.5;cursor:default}button:focus-visible,select:focus-visible{outline:3px solid #ffc879;outline-offset:2px}#start,.action{background:#f5c274;color:#142220;border-color:transparent;font-weight:650}h2{margin:0;font:500 clamp(1.3rem,3vw,2rem)/1.15 Georgia,serif}p{margin:.4rem 0 .85rem}.screen{position:relative;width:100%;aspect-ratio:16/9;overflow:hidden;background:#152126;border:1px solid #65706d;border-radius:6px}#stage iframe{pointer-events:none}#stage,#film{position:absolute;inset:0;width:100%;height:100%}.toolbar{margin-top:12px;align-items:flex-start}.group{display:flex;align-items:center;flex-wrap:wrap;gap:8px}#status{min-height:1.45em;font-weight:600}#time{font-variant-numeric:tabular-nums}label{display:flex;align-items:center;gap:.5rem}kbd{font:600 .72em ui-monospace,monospace;opacity:.77;margin-right:6px}[hidden]{display:none!important}@media(max-width:540px){main{padding:12px}header{gap:10px}select{width:100%}label{width:100%}button{padding:.55rem .65rem}.toolbar{gap:8px}}
+</style></head><body><main>
+<header><h1>Lantern arcade</h1><label>Study <select id="study"></select></label></header>
+<div class="bar"><h2 id="title"></h2><button id="mode">Watch short</button></div>
+<p id="instruction"></p>
+<div class="screen"><div id="stage"></div><video id="film" controls playsinline preload="none" hidden></video></div>
+<div class="toolbar" id="tools"><div id="actions" class="group"></div><div class="group"><span id="time">0.0 / 8s</span><button id="pause" hidden>Pause</button><button id="start">Start round</button></div></div>
+<p id="status" role="status"></p>
+</main><script id="movies" type="application/json">MOVIES_HERE</script><script>ARCADE_HERE</script></body></html>

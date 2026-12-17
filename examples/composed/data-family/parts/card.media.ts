@@ -1,4 +1,5 @@
-import { video, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { video, Frame } from "@foxworth/superimg";
 
 export interface CardData extends Record<string, unknown> {
   label: string;
@@ -20,11 +21,11 @@ export default video<CardData>({
   render(ctx) {
     const progress = ctx.timeline.progress;
     const x = 140 + progress * 900;
-    return Html({
-      id: "card",
-      width: "fill",
-      height: "fill",
-      html: `<main style="position:relative;width:100%;height:100%;overflow:hidden;background:#101820;color:#f4f1ea;font:700 72px system-ui"><div style="position:absolute;left:110px;top:90px">${ctx.data.label}</div><div style="position:absolute;left:${x.toFixed(1)}px;top:340px;width:100px;height:100px;border-radius:50%;background:${ctx.data.color}"></div><small style="position:absolute;left:110px;bottom:70px;font:500 24px system-ui">LOCAL FRAME ${ctx.timeline.frame} / ${ctx.data.frames}</small></main>`,
-    });
+    return Frame(
+      { id: "card", width: 1280, height: 720, fill: "#101820", overflow: "hidden" },
+      label(ctx.data.label, { x: 110, y: 90, width: 1060 }, { size: 72, color: "#f4f1ea" }),
+      Frame({ x: Number(x.toFixed(1)), y: 340, width: 100, height: 100, radius: 50, fill: ctx.data.color }),
+      label(`LOCAL FRAME ${ctx.timeline.frame} / ${ctx.data.frames}`, { x: 110, y: 621, width: 1060 }, { size: 24, color: "#f4f1ea", weight: 500 }),
+    );
   },
 });

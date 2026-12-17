@@ -1,7 +1,8 @@
+import { radial } from "../../radial.js";
 // Schedule — the week drafted on a blueprint. Grid lines rule themselves in, blocks are
 // laid down like tape, then a dimension line measures how much of the week is real work.
 
-import { video, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, svgFragment, googleFont } from "@foxworth/superimg";
 
 export interface ScheduleBlock {
   start: number;
@@ -49,7 +50,6 @@ export default video<ScheduleVideoData>({
   duration: "9s",
   poster: "6.4s",
   fonts: [googleFont("IBM+Plex+Mono:wght@400;500;600"), googleFont("Inter:wght@400;500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     schedule: {
@@ -228,10 +228,9 @@ ${blocks}
     return Frame(
       { id: "sheet", width, height },
       Fill({ color: sheet.paper }),
-      Fill({
-        gradient: { kind: "radial", at: "26% 6%", size: "80% 70%", stops: [std.color.alpha(sheet.glow, theme === "light" ? 0.9 : 0.55), "transparent"] },
-      }),
-
+      radial(width, height, 0.26, 0.06, 0.8, 0.7, [
+        std.color.alpha(sheet.glow, theme === "light" ? 0.9 : 0.55), std.color.alpha(sheet.glow, 0),
+      ]),
       Frame(
         { x: 0, y: 0, width, height, style: { opacity: sheetOp } },
 
@@ -254,8 +253,8 @@ ${blocks}
 
         Frame({ x: gridX, y: gridY - 46, width: gridW, height: 30 }, ...dayHeads),
         Frame({ x: margin, y: gridY, width: gutter, height: gridH }, ...hourRows),
-        Frame({ x: gridX, y: gridY, width: gridW, height: gridH }, Html({ id: "grid", width: gridW, height: gridH, html: gridSvg })),
-        Frame({ x: gridX, y: gridY + gridH + 30, width: gridW, height: dimH }, Html({ id: "dim", width: gridW, height: dimH, html: dimSvg })),
+        Frame({ x: gridX, y: gridY, width: gridW, height: gridH }, Vector({ id: "grid", width: gridW, height: gridH }, ...svgFragment(gridSvg))),
+        Frame({ x: gridX, y: gridY + gridH + 30, width: gridW, height: dimH }, Vector({ id: "dim", width: gridW, height: dimH }, ...svgFragment(dimSvg))),
 
         // Title block, bottom-left, like any real drawing
         Frame(

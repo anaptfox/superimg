@@ -1,7 +1,7 @@
 // Recap · scene 3 — the tail: thank the room, name the next one, then end frame.
 
-import { video, Frame, Text, Html, type RenderContext } from "@foxworth/superimg";
-import { chrome, picture, CREAM, PINK, SUN, DISPLAY, MONO, RECAP_CSS, RECAP_FONTS } from "./recap-kit.js";
+import { video, Frame, Text, Vector, svgFragment, type RenderContext } from "@foxworth/superimg";
+import { chrome, picture, FILM, CREAM, PINK, SUN, DISPLAY, MONO, RECAP_FONTS } from "./recap-kit.js";
 
 export interface RecapOutroData extends Record<string, unknown> {
   thanks: string;
@@ -15,7 +15,6 @@ export default video<RecapOutroData>({
   fps: 30,
   poster: "3s",
   fonts: RECAP_FONTS,
-  inlineCss: RECAP_CSS,
   sample: {
     thanks: "Thanks for coming",
     nextLine: "Next: April 15 · Same corner table",
@@ -48,18 +47,15 @@ export default video<RecapOutroData>({
       return Frame(
         {
           x: Math.round(width - px(150) - tileW - i * px(26)),
-          y: Math.round(centerY - tileH / 2 + i * px(34)),
+          y: Math.round(centerY - tileH / 2 + i * px(34)) + (1 - p) * px(40),
           width: tileW,
           height: tileH,
           radius: px(3),
-          style: {
-            opacity: p * 0.9,
-            transformOrigin: "center center",
-            transform: `rotate(${(rot * p).toFixed(2)}deg) translateY(${((1 - p) * px(40)).toFixed(1)}px)`,
-            boxShadow: `0 ${px(18)}px ${px(40)}px rgba(0,0,0,0.42)`,
-          },
+          style: { opacity: p * 0.9 }, fill: FILM,
+          motion: { rotate: rot * p, style: `transform:rotate(${rot * p}deg)` },
+          shadow: { offsetY: px(18), blur: px(40), color: "rgba(0,0,0,0.42)" },
         },
-        Html({ width: tileW, height: tileH, html: picture(`tail-${i}`, tileW, tileH) }),
+        Vector({ width: tileW, height: tileH }, ...svgFragment(picture(`tail-${i}`, tileW, tileH))),
       );
     });
 
@@ -80,10 +76,9 @@ export default video<RecapOutroData>({
       Frame({
         x: px(150),
         y: centerY - px(126),
-        width: px(96),
+        width: px(96) * thanksIn,
         height: px(8),
         fill: PINK,
-        style: { transformOrigin: "left center", transform: `scaleX(${thanksIn.toFixed(3)})` },
       }),
       Frame(
         {
@@ -91,17 +86,16 @@ export default video<RecapOutroData>({
           y: centerY - px(96),
           width: Math.round(width * 0.72),
           height: px(140),
-          style: { overflow: "hidden" },
+          overflow: "hidden",
         },
         Frame(
           {
             x: 0,
-            y: 0,
+            y: (1 - thanksIn) * px(110),
             width: Math.round(width * 0.72),
             height: px(140),
             style: {
               opacity: thanksIn,
-              transform: `translateY(${((1 - thanksIn) * px(110)).toFixed(1)}px)`,
             },
           },
           Text(
@@ -121,10 +115,10 @@ export default video<RecapOutroData>({
       Frame(
         {
           x: px(150),
-          y: centerY + px(62),
+          y: centerY + px(62) + (1 - nextIn) * px(18),
           width: Math.round(width * 0.58),
           height: px(44),
-          style: { opacity: nextIn, transform: `translateY(${((1 - nextIn) * px(18)).toFixed(1)}px)` },
+          style: { opacity: nextIn },
         },
         Text(
           { variant: "title", size: px(34), weight: 500, letterSpacing: px(0.4), color: alpha(CREAM, 0.74) },
@@ -154,9 +148,9 @@ export default video<RecapOutroData>({
           radius: px(4),
           style: {
             opacity: stampIn,
-            boxShadow: `inset 0 0 0 ${px(2)}px ${alpha(CREAM, 0.34)}`,
-            transform: `scale(${std.interpolate(stampIn, [0, 1], [1.08, 1]).toFixed(3)})`,
+            border: `${px(2)}px solid ${alpha(CREAM, 0.34)}`,
           },
+          motion: { scale: 1.08 - stampIn * 0.08, style: `transform:scale(${1.08 - stampIn * 0.08})` },
         },
         Frame(
           { x: px(18), y: px(14), width: px(200), height: px(20) },

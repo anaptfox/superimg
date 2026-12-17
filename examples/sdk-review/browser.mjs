@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../scripts/webkit-runner.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -8,7 +8,7 @@ const server = await createServer({
 let browser;
 try {
   await server.listen();
-  browser = await chromium.launch();
+  browser = await launchWebKit();
   const page = await browser.newPage({ viewport: { width: 1200, height: 1350 } });
   page.setDefaultTimeout(12_000);
   const errors = [];

@@ -74,8 +74,14 @@ export type LanternFoxStateValues = {
 };
 
 export type LanternFoxRenderData = LanternFoxInputs & {
-  /** Optional evaluation injected by `recordPath(..., { stateMachine })`. */
+  /** Optional evaluation injected by `recordPath(..., { stateMachine })` or `createInteractiveSurface()`. */
   readonly stateMachine?: StateMachineEvaluation<string, LanternFoxStateValues>;
+  /** Optional interactive hit-target id currently hovered in a desktop host (e.g. Quark). */
+  readonly hoveredId?: string | null;
+  /** Whether the host pointer is currently inside the widget bounds. */
+  readonly pointerInside?: boolean;
+  /** Force compact desktop widget framing even on larger canvases. */
+  readonly compact?: boolean;
 };
 
 /**
@@ -192,22 +198,462 @@ function resolveStateEvaluation(
   return evaluateStateMachine(FOX_STATE_MACHINE, DEMO_STATE_EVENTS, seconds) as StateMachineEvaluation<string, LanternFoxStateValues>;
 }
 
+const COMPACT_TAIL_SLEEK =
+  "M 166 250 C 122 252 92 224 94 190 C 96 164 116 150 134 162 C 146 172 144 198 166 216 Z";
+const COMPACT_TAIL_PUFFED =
+  "M 166 252 C 102 254 58 212 64 158 C 70 116 112 98 144 126 C 162 144 154 190 168 214 Z";
+const COMPACT_FLAME_CALM =
+  "M 314 156 C 306 168 304 180 314 188 C 324 180 322 168 314 156 Z";
+const COMPACT_FLAME_FLARE =
+  "M 314 146 C 300 164 298 182 314 191 C 330 182 328 164 314 146 Z";
+
+const COMPACT_STARS = [
+  { x: 46, y: 64, r: 1.4, phase: 0.2 },
+  { x: 118, y: 46, r: 1.1, phase: 1.5 },
+  { x: 164, y: 78, r: 1.6, phase: 2.8 },
+  { x: 214, y: 52, r: 1.2, phase: 0.9 },
+  { x: 268, y: 64, r: 1.5, phase: 3.4 },
+  { x: 358, y: 58, r: 1.3, phase: 4.1 },
+  { x: 386, y: 92, r: 1.1, phase: 2.1 },
+  { x: 86, y: 112, r: 1.0, phase: 5.0 },
+  { x: 242, y: 96, r: 1.2, phase: 1.1 },
+] as const;
+
+const COMPACT_EMBERS = [
+  { baseX: 294, baseY: 186, driftX: 12, speed: 0.36, phase: 0.0, r: 2.1 },
+  { baseX: 332, baseY: 178, driftX: -10, speed: 0.29, phase: 0.35, r: 1.8 },
+  { baseX: 308, baseY: 204, driftX: 8, speed: 0.42, phase: 0.68, r: 1.5 },
+  { baseX: 344, baseY: 196, driftX: -14, speed: 0.33, phase: 0.18, r: 1.6 },
+  { baseX: 280, baseY: 198, driftX: 9, speed: 0.26, phase: 0.52, r: 1.4 },
+] as const;
+
+export const LANTERN_FOX_COMPACT_MOODS = [
+  { id: "idle", label: "Idle", trigger: "idle", warmth: 0.72 },
+  { id: "curious", label: "Curious", trigger: "curious", warmth: 0.86 },
+  { id: "puffed", label: "Poke", trigger: "poke", warmth: 0.98 },
+  { id: "cozy", label: "Cozy", trigger: "cozy", warmth: 0.64 },
+] as const;
+
+function renderCompactLanternFox(
+  ctx: RenderContext<LanternFoxRenderData>,
+  data: LanternFoxRenderData,
+  evalState: StateMachineEvaluation<string, LanternFoxStateValues>,
+): MediaElement {
+  const { width, height, timeline, reducedMotion } = ctx;
+  const vbW = 420;
+  const vbH = 336;
+  const t = timeline.seconds;
+  const v = evalState.values;
+  const activeState = evalState.state;
+
+  const warmth = clamp(data.warmth, 0, 1);
+  const wind = clamp(data.wind, 0, 1);
+  const hoveredId = data.hoveredId ?? null;
+  const pointerInside = Boolean(data.pointerInside);
+  const motionScale = reducedMotion ? 0.15 : 1;
+
+  const breathe = Math.sin(t * 2.0) * 0.5 + 0.5;
+  const flicker = Math.sin(t * (4.4 + wind * 4.0)) * 0.5 + 0.5;
+  const lanternSway = Math.sin(t * 1.45 + 0.5) * 2.6 * motionScale;
+
+  const tailPuff = clamp(v.tailPuff ?? 0.12, 0, 1);
+  const earLift = (v.earPerk ?? 0.2) * 9;
+  const headTilt = (v.headTilt ?? 0) * motionScale;
+  const crouchY = (v.crouch ?? 0) * 11;
+  const blink = clamp(v.blink ?? 0, 0, 1);
+  const flameScale = (v.flameScale ?? 0.94) * (0.88 + warmth * 0.28 + flicker * 0.08 * motionScale);
+
+  const tailD = morphPath(COMPACT_TAIL_SLEEK, COMPACT_TAIL_PUFFED, tailPuff);
+  const flameD = morphPath(
+    COMPACT_FLAME_CALM,
+    COMPACT_FLAME_FLARE,
+    clamp(0.2 + wind * 0.45 + flicker * 0.35 * motionScale, 0, 1),
+  );
+
+  const accent = mix(data.accent || "#f59e0b", "#fb923c", clamp((warmth - 0.5) * 1.2, 0, 1));
+  const haloR = 76 + warmth * 36 + breathe * 4 * motionScale;
+  const foxHovered = hoveredId === "fox-hit";
+  const sx = width / vbW;
+  const sy = height / vbH;
+
+  const scene = Vector(
+    {
+      id: "lantern-fox-scene",
+      x: 0,
+      y: 0,
+      width,
+      height,
+      viewBox: { x: 0, y: 0, width: vbW, height: vbH },
+    },
+    vector.defs(
+      vector.linearGradient(
+        { id: "lf-sky", x1: "0%", y1: "0%", x2: "0%", y2: "100%" },
+        vector.stop({ offset: "0%", stopColor: "#0a1022" }),
+        vector.stop({ offset: "48%", stopColor: "#141f3d" }),
+        vector.stop({ offset: "80%", stopColor: "#222949" }),
+        vector.stop({ offset: "100%", stopColor: "#12172b" }),
+      ),
+      vector.radialGradient(
+        { id: "lf-ambient", cx: "50%", cy: "50%", r: "50%" },
+        vector.stop({ offset: "0%", stopColor: "#f59e0b", stopOpacity: 0.26 + warmth * 0.16 }),
+        vector.stop({ offset: "42%", stopColor: "#f59e0b", stopOpacity: 0.1 + warmth * 0.08 }),
+        vector.stop({ offset: "100%", stopColor: "#f59e0b", stopOpacity: 0 }),
+      ),
+      vector.radialGradient(
+        { id: "lf-halo", cx: "50%", cy: "50%", r: "50%" },
+        vector.stop({ offset: "0%", stopColor: "#fef3c7", stopOpacity: 0.56 + warmth * 0.22 }),
+        vector.stop({ offset: "38%", stopColor: "#fbbf24", stopOpacity: 0.28 + warmth * 0.16 }),
+        vector.stop({ offset: "72%", stopColor: "#f59e0b", stopOpacity: 0.08 + warmth * 0.06 }),
+        vector.stop({ offset: "100%", stopColor: "#f59e0b", stopOpacity: 0 }),
+      ),
+      vector.radialGradient(
+        { id: "lf-moon", cx: "50%", cy: "50%", r: "50%" },
+        vector.stop({ offset: "0%", stopColor: "#e2e8f0", stopOpacity: 0.18 }),
+        vector.stop({ offset: "60%", stopColor: "#cbd5e1", stopOpacity: 0.06 }),
+        vector.stop({ offset: "100%", stopColor: "#cbd5e1", stopOpacity: 0 }),
+      ),
+      vector.radialGradient(
+        { id: "lf-ground", cx: "50%", cy: "50%", r: "50%" },
+        vector.stop({ offset: "0%", stopColor: "#f59e0b", stopOpacity: 0.24 + warmth * 0.18 }),
+        vector.stop({ offset: "65%", stopColor: "#f59e0b", stopOpacity: 0.07 + warmth * 0.06 }),
+        vector.stop({ offset: "100%", stopColor: "#f59e0b", stopOpacity: 0 }),
+      ),
+      vector.radialGradient(
+        { id: "lf-shadow", cx: "50%", cy: "50%", r: "50%" },
+        vector.stop({ offset: "0%", stopColor: "#050811", stopOpacity: 0.58 }),
+        vector.stop({ offset: "70%", stopColor: "#050811", stopOpacity: 0.22 }),
+        vector.stop({ offset: "100%", stopColor: "#050811", stopOpacity: 0 }),
+      ),
+      vector.linearGradient(
+        { id: "lf-hill-far", x1: "0%", y1: "0%", x2: "0%", y2: "100%" },
+        vector.stop({ offset: "0%", stopColor: "#1d2747" }),
+        vector.stop({ offset: "100%", stopColor: "#11172d" }),
+      ),
+      vector.linearGradient(
+        { id: "lf-hill-near", x1: "0%", y1: "0%", x2: "100%", y2: "100%" },
+        vector.stop({ offset: "0%", stopColor: "#17203a" }),
+        vector.stop({ offset: "62%", stopColor: "#212842" }),
+        vector.stop({ offset: "100%", stopColor: "#12182d" }),
+      ),
+      vector.linearGradient(
+        { id: "lf-coat", x1: "0%", y1: "0%", x2: "100%", y2: "100%" },
+        vector.stop({ offset: "0%", stopColor: "#cc561e" }),
+        vector.stop({ offset: "54%", stopColor: "#e67830" }),
+        vector.stop({ offset: "100%", stopColor: "#f59d4b" }),
+      ),
+      vector.linearGradient(
+        { id: "lf-tail", x1: "0%", y1: "100%", x2: "100%", y2: "0%" },
+        vector.stop({ offset: "0%", stopColor: "#b44818" }),
+        vector.stop({ offset: "65%", stopColor: "#dc6a26" }),
+        vector.stop({ offset: "100%", stopColor: "#f09040" }),
+      ),
+      vector.linearGradient(
+        { id: "lf-glass", x1: "0%", y1: "0%", x2: "0%", y2: "100%" },
+        vector.stop({ offset: "0%", stopColor: "#fef3c7", stopOpacity: 0.45 }),
+        vector.stop({ offset: "55%", stopColor: "#fbbf24", stopOpacity: 0.25 }),
+        vector.stop({ offset: "100%", stopColor: "#f59e0b", stopOpacity: 0.14 }),
+      ),
+    ),
+    vector.rect({ x: 0, y: 0, width: vbW, height: vbH, fill: "url(#lf-sky)" }),
+    vector.circle({ cx: 314, cy: 176, r: 175 + warmth * 26, fill: "url(#lf-ambient)" }),
+    ...COMPACT_STARS.map((s) => {
+      const tw = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(t * 1.9 * motionScale + s.phase));
+      return vector.circle({ cx: s.x, cy: s.y, r: s.r, fill: "#e2e8f0", opacity: tw * 0.72 });
+    }),
+    vector.circle({ cx: 66, cy: 84, r: 46, fill: "url(#lf-moon)" }),
+    vector.path({ d: "M 74 68 A 18 18 0 1 0 74 100 A 14 14 0 1 1 74 68 Z", fill: "#f8fafc", opacity: 0.88 }),
+    vector.path({ d: "M -4 236 Q 94 202 198 224 T 424 214 L 424 340 L -4 340 Z", fill: "url(#lf-hill-far)" }),
+    vector.path({
+      d: "M 360 280 L 360 112 C 360 92 332 88 320 100 C 314 106 314 114 314 124",
+      fill: "none",
+      stroke: "#475569",
+      strokeWidth: 3.4,
+      strokeLinecap: "round",
+    }),
+    vector.path({
+      d: "M 358.8 278 L 358.8 113 C 358.8 94 333 90 321 101",
+      fill: "none",
+      stroke: "#94a3b8",
+      strokeWidth: 1,
+      opacity: 0.45,
+      strokeLinecap: "round",
+    }),
+    vector.path({
+      d: "M -4 256 C 86 232 214 234 316 248 C 364 254 396 250 424 244 L 424 340 L -4 340 Z",
+      fill: "url(#lf-hill-near)",
+    }),
+    vector.path({
+      d: "M -4 256 C 86 232 214 234 316 248 C 364 254 396 250 424 244",
+      fill: "none",
+      stroke: "#64748b",
+      strokeWidth: 1.2,
+      opacity: 0.32,
+    }),
+    vector.ellipse({ cx: 288, cy: 254, rx: 122 + warmth * 26, ry: 28, fill: "url(#lf-ground)" }),
+    vector.group(
+      { transform: { rotate: reducedMotion ? 12 : (t * (26 + wind * 24)) % 360, originX: 314, originY: 174 } },
+      vector.path({
+        d: "M 356 144 A 52 52 0 0 1 344 217",
+        fill: "none",
+        stroke: "#fde68a",
+        strokeWidth: 1.4,
+        strokeLinecap: "round",
+        opacity: 0.36 + warmth * 0.24,
+      }),
+      vector.circle({ cx: 356, cy: 144, r: 2.2, fill: "#fffbeb", opacity: 0.85 }),
+      vector.path({
+        d: "M 272 204 A 52 52 0 0 1 284 131",
+        fill: "none",
+        stroke: "#fbbf24",
+        strokeWidth: 1.1,
+        strokeLinecap: "round",
+        opacity: 0.2 + warmth * 0.16,
+      }),
+    ),
+    vector.ellipse({ cx: 188, cy: 256, rx: 64, ry: 13, fill: "url(#lf-shadow)" }),
+    vector.group(
+      { id: "fox-group", entity: "fox", transform: { y: crouchY - breathe * 2.2 * motionScale } },
+      vector.path({ d: tailD, fill: "url(#lf-tail)", stroke: "#1d1218", strokeWidth: 2.2, strokeLinejoin: "round" }),
+      vector.ellipse({
+        cx: lerp(108, 84, tailPuff),
+        cy: lerp(180, 144, tailPuff),
+        rx: lerp(14, 23, tailPuff),
+        ry: lerp(10, 16, tailPuff),
+        fill: "#fff7ed",
+        opacity: 0.96,
+      }),
+      vector.path({
+        d: "M 150 254 C 142 220 156 184 188 174 C 218 164 242 186 244 222 C 246 242 238 254 226 256 Z",
+        fill: "url(#lf-coat)",
+        stroke: "#1d1218",
+        strokeWidth: 2.2,
+      }),
+      vector.path({
+        d: "M 220 180 C 236 190 242 214 238 242",
+        fill: "none",
+        stroke: "#fde68a",
+        strokeWidth: 2.2,
+        strokeLinecap: "round",
+        opacity: 0.35 + warmth * 0.35,
+      }),
+      vector.path({
+        d: "M 186 190 C 206 186 226 202 226 230 C 216 242 196 242 184 228 C 178 214 178 198 186 190 Z",
+        fill: "#fff7ed",
+      }),
+      vector.ellipse({ cx: 194, cy: 254, rx: 12, ry: 6.5, fill: "#23171e" }),
+      vector.ellipse({ cx: 222, cy: 254, rx: 12, ry: 6.5, fill: "#23171e" }),
+      vector.group(
+        { id: "fox-head", transform: { rotate: headTilt, originX: 202, originY: 168 } },
+        vector.path({
+          d: `M 168 148 L ${156 - earLift * 0.35} ${102 - earLift} L 194 130 Z`,
+          fill: "#d66024",
+          stroke: "#1d1218",
+          strokeWidth: 2.2,
+          strokeLinejoin: "round",
+        }),
+        vector.path({
+          d: `M ${161 - earLift * 0.2} ${121 - earLift * 0.6} L ${156 - earLift * 0.35} ${102 - earLift} L ${172 - earLift * 0.1} ${114 - earLift * 0.45} Z`,
+          fill: "#261820",
+        }),
+        vector.path({ d: `M 171 142 L ${164 - earLift * 0.22} ${115 - earLift * 0.65} L 187 132 Z`, fill: "#fed7aa" }),
+        vector.path({
+          d: `M 210 130 L ${238 + earLift * 0.35} ${98 - earLift} L 236 148 Z`,
+          fill: "#e57630",
+          stroke: "#1d1218",
+          strokeWidth: 2.2,
+          strokeLinejoin: "round",
+        }),
+        vector.path({
+          d: `M ${226 + earLift * 0.15} ${112 - earLift * 0.55} L ${238 + earLift * 0.35} ${98 - earLift} L ${237 + earLift * 0.2} ${118 - earLift * 0.55} Z`,
+          fill: "#261820",
+        }),
+        vector.path({ d: `M 216 132 L ${231 + earLift * 0.22} ${112 - earLift * 0.65} L 230 142 Z`, fill: "#fed7aa" }),
+        vector.path({
+          d: "M 160 154 C 162 126 186 116 210 120 C 234 124 250 144 248 164 C 246 180 228 192 204 192 C 176 192 158 176 160 154 Z",
+          fill: "url(#lf-coat)",
+          stroke: "#1d1218",
+          strokeWidth: 2.2,
+        }),
+        vector.path({
+          d: "M 164 162 C 178 158 192 168 206 175 C 224 170 238 160 247 162 C 244 180 226 192 204 192 C 178 192 164 178 164 162 Z",
+          fill: "#fff7ed",
+        }),
+        vector.path({
+          d: "M 236 132 C 246 144 248 158 242 172",
+          fill: "none",
+          stroke: "#fde68a",
+          strokeWidth: 2,
+          strokeLinecap: "round",
+          opacity: 0.4 + warmth * 0.35,
+        }),
+        vector.ellipse({ cx: 180, cy: 168, rx: 7, ry: 4, fill: "#fb7185", opacity: blink > 0.5 ? 0.34 : foxHovered ? 0.26 : 0.14 }),
+        vector.ellipse({ cx: 230, cy: 168, rx: 7, ry: 4, fill: "#fb7185", opacity: blink > 0.5 ? 0.34 : foxHovered ? 0.26 : 0.14 }),
+        blink > 0.55
+          ? vector.group(
+              {},
+              vector.path({ d: "M 182 156 Q 190 149 198 156", fill: "none", stroke: "#1c1418", strokeWidth: 2.8, strokeLinecap: "round" }),
+              vector.path({ d: "M 215 156 Q 223 149 231 156", fill: "none", stroke: "#1c1418", strokeWidth: 2.8, strokeLinecap: "round" }),
+            )
+          : vector.group(
+              {},
+              vector.circle({ cx: 190, cy: 155, r: activeState === "puffed" ? 5.8 : 5.0, fill: "#1c1418" }),
+              vector.circle({ cx: 192, cy: 153, r: 1.8, fill: "#fffbeb" }),
+              vector.circle({ cx: 188.5, cy: 157, r: 0.9, fill: "#fbbf24", opacity: 0.65 }),
+              vector.circle({ cx: 222, cy: 155, r: activeState === "puffed" ? 5.8 : 5.0, fill: "#1c1418" }),
+              vector.circle({ cx: 224, cy: 153, r: 1.8, fill: "#fffbeb" }),
+              vector.circle({ cx: 220.5, cy: 157, r: 0.9, fill: "#fbbf24", opacity: 0.65 }),
+            ),
+        vector.ellipse({ cx: 207, cy: 171, rx: 5.4, ry: 3.7, fill: "#1c1418" }),
+        vector.ellipse({ cx: 208.5, cy: 169.8, rx: 1.8, ry: 1, fill: "#ffffff", opacity: 0.45 }),
+        vector.path({ d: "M 201 177 Q 207 181 213 177", fill: "none", stroke: "#432820", strokeWidth: 1.6, strokeLinecap: "round", opacity: 0.72 }),
+      ),
+    ),
+    vector.group(
+      { id: "lantern-group", entity: "lantern", transform: { rotate: lanternSway, originX: 314, originY: 122 } },
+      vector.circle({ cx: 314, cy: 174, r: haloR, fill: "url(#lf-halo)" }),
+      vector.circle({ cx: 314, cy: 128, r: 5.5, fill: "none", stroke: "#cbd5e1", strokeWidth: 2 }),
+      vector.path({
+        d: "M 292 142 Q 314 128 336 142 L 331 150 L 297 150 Z",
+        fill: "#273449",
+        stroke: "#f59e0b",
+        strokeWidth: 1.8,
+        strokeLinejoin: "round",
+      }),
+      vector.rect({ x: 294, y: 150, width: 40, height: 54, rx: 9, fill: "url(#lf-glass)", stroke: "#fcd34d", strokeWidth: 2 }),
+      vector.path({ d: "M 301 157 L 301 196", fill: "none", stroke: "#fffbeb", strokeWidth: 1.6, strokeLinecap: "round", opacity: 0.38 }),
+      vector.group(
+        { transform: { scale: flameScale, originX: 314, originY: 184 } },
+        vector.path({ d: flameD, fill: accent }),
+        vector.circle({ cx: 314, cy: 178, r: 5, fill: "#fffbeb", opacity: 0.95 }),
+      ),
+      vector.rect({ x: 290, y: 204, width: 48, height: 9, rx: 4.5, fill: "#273449", stroke: "#f59e0b", strokeWidth: 1.8 }),
+    ),
+    ...COMPACT_EMBERS.map((e) => {
+      const cycle = reducedMotion ? e.phase : (t * e.speed + e.phase) % 1;
+      const y = e.baseY - cycle * 88;
+      const x = e.baseX + Math.sin(cycle * Math.PI * 2 + e.phase * 4) * e.driftX;
+      const alpha = Math.sin(cycle * Math.PI) * (0.45 + warmth * 0.45);
+      return vector.circle({ cx: x, cy: y, r: e.r, fill: "#fde68a", opacity: alpha });
+    }),
+    vector.rect({
+      x: 1,
+      y: 1,
+      width: vbW - 2,
+      height: vbH - 2,
+      rx: 20,
+      fill: "none",
+      stroke: pointerInside ? "rgba(253, 230, 138, 0.28)" : "rgba(255, 255, 255, 0.14)",
+      strokeWidth: 1.2,
+    }),
+  );
+
+  const dockW = Math.max(200, width - 36);
+  const dockH = 36;
+  const pillGap = 6;
+  const pillW = Math.floor((dockW - 16 - 3 * pillGap) / 4);
+
+  return Frame(
+    { id: "lantern-fox-stage", width, height },
+    scene,
+    Frame({
+      id: "fox-hit",
+      entity: "fox",
+      optional: true,
+      x: Math.round(96 * sx),
+      y: Math.round(102 * sy),
+      width: Math.round(162 * sx),
+      height: Math.round(154 * sy),
+    }),
+    Frame(
+      { id: "header-bar", x: 18, y: 16, width: 200, height: 22 },
+      Vector(
+        { x: 0, y: 5, width: 10, height: 10, viewBox: { x: 0, y: 0, width: 10, height: 10 } },
+        vector.circle({ cx: 5, cy: 5, r: 3.5, fill: accent }),
+      ),
+      Frame(
+        { x: 16, y: 1, width: 160, height: 18 },
+        Text({ size: 12.5, weight: 600, color: "#f8fafc", letterSpacing: 0.2 }, "Lantern Fox"),
+      ),
+    ),
+    Frame(
+      { id: "mood-dock", x: 18, y: height - dockH - 16, width: dockW, height: dockH, radius: 18, fill: "rgba(10, 15, 30, 0.66)" },
+      Vector(
+        { x: 0, y: 0, width: dockW, height: dockH, viewBox: { x: 0, y: 0, width: dockW, height: dockH } },
+        vector.rect({
+          x: 0.6,
+          y: 0.6,
+          width: dockW - 1.2,
+          height: dockH - 1.2,
+          rx: 17.4,
+          fill: "none",
+          stroke: "rgba(255, 255, 255, 0.11)",
+          strokeWidth: 1,
+        }),
+      ),
+      ...LANTERN_FOX_COMPACT_MOODS.map((m, idx) => {
+        const px = 8 + idx * (pillW + pillGap);
+        const isActive = activeState === m.id;
+        const isHov = hoveredId === `btn-${m.id}`;
+        return Frame(
+          {
+            id: `btn-${m.id}`,
+            x: px,
+            y: 5,
+            width: pillW,
+            height: 26,
+            radius: 13,
+            fill: isActive ? "rgba(245, 158, 11, 0.24)" : isHov ? "rgba(255, 255, 255, 0.10)" : "rgba(255, 255, 255, 0.0)",
+          },
+          ...(isActive
+            ? [
+                Vector(
+                  { x: 0, y: 0, width: pillW, height: 26, viewBox: { x: 0, y: 0, width: pillW, height: 26 } },
+                  vector.rect({
+                    x: 0.6,
+                    y: 0.6,
+                    width: pillW - 1.2,
+                    height: 24.8,
+                    rx: 12.4,
+                    fill: "none",
+                    stroke: "rgba(251, 191, 36, 0.55)",
+                    strokeWidth: 1,
+                  }),
+                ),
+              ]
+            : []),
+          Stack(
+            { width: "fill", height: "fill", align: "center", justify: "center" },
+            Text({ size: 11.5, weight: isActive ? 700 : 500, color: isActive ? "#fde68a" : isHov ? "#f8fafc" : "#94a3b8" }, m.label),
+          ),
+        );
+      }),
+    ),
+  );
+}
+
 /**
  * Pure frame renderer shared by `lantern-fox.media.ts` (`video()`),
- * `lantern-fox.interactive.ts` (`defineInteractive()`), and `recordPath()`.
+ * `lantern-fox.interactive.ts` (`defineInteractive()`), `recordPath()`, and `quark.ts`.
  */
 export function renderLanternFox(ctx: RenderContext<LanternFoxRenderData>): MediaElement {
   const { width, height, timeline, reducedMotion } = ctx;
   const defaults = LANTERN_FOX_INPUTS.defaults();
   const data: LanternFoxRenderData = { ...defaults, ...(ctx.data ?? {}) };
   const t = timeline.seconds;
-  const d = ctx.director({
-    enter: "0.7s",
-    showcase: `${Math.max(1.5, timeline.durationSeconds - 1.7)}s`,
-    settle: "1.0s",
-  });
 
   const evalState = resolveStateEvaluation(data, t);
+  if (data.compact === true || (width <= 540 && height <= 460)) {
+    return renderCompactLanternFox(ctx, data, evalState);
+  }
+  const dur = Math.max(0.1, timeline.durationSeconds);
+  const enterSec = Math.min(0.7, dur * 0.22);
+  const settleSec = Math.min(1.0, dur * 0.28);
+  const showcaseSec = Math.max(0.01, dur - enterSec - settleSec);
+  const d = ctx.director({
+    enter: `${enterSec.toFixed(3)}s`,
+    showcase: `${showcaseSec.toFixed(3)}s`,
+    settle: `${settleSec.toFixed(3)}s`,
+  });
   const v = evalState.values;
 
   const warmth = clamp(data.warmth, 0, 1);

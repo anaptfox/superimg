@@ -19,7 +19,7 @@ One Sol artist owns each film from layout through animation. All eight artists w
 
 ## Render and compare
 
-From the repository root, build the renderer and check Chromium once. Substitute a study’s path from the table to check and export it.
+From the repository root, build the renderer and check the native runtime once. Substitute a study’s path from the table to check and export it.
 
 ```sh
 pnpm exec tsc -p examples/showcase/lantern-studies

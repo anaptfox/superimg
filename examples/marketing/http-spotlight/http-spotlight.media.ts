@@ -2,7 +2,7 @@
 // Film: ink field, one citron slab, Swiss grid, tabular numbers.
 // Deliberately not a request/response code diff — see developer/http-trace for that.
 
-import { video, Frame, Fill, Stack, Text, Html, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Fill, Stack, Text, type RenderContext, googleFont } from "@foxworth/superimg";
 import { type HttpMethod } from "../../_http-helpers";
 
 export interface ApiBrand {
@@ -160,23 +160,26 @@ export default video<HttpSpotlightData>({
       Math.min(height * 0.055, (colW * 0.86) / Math.max(1, endpoint.length * 0.56)),
     );
 
-    const chipHtml = resKeys
-      .map((entry, i) => {
-        const p = chipIn[i] ?? 0;
-        const y = std.interpolate(p, [0, 1], [16, 0], "easeOutCubic");
-        return `<div style="display:flex;align-items:baseline;gap:14px;padding:14px 20px;border:1px solid ${CHALK}22;background:${INK_SOFT};opacity:${p.toFixed(3)};transform:translateY(${y.toFixed(2)}px);">
-        <span style="font-family:${mono};font-size:19px;color:${GREY};letter-spacing:1px;">${std.text.escapeHtml(entry.key)}</span>
-        <span style="font-family:${mono};font-size:23px;font-weight:500;color:${CHALK};">${std.text.escapeHtml(std.text.truncate(entry.value, 26, "…"))}</span>
-      </div>`;
-      })
-      .join("");
+    const chips = resKeys.map((entry, i) => {
+      const p = chipIn[i] ?? 0;
+      const y = std.interpolate(p, [0, 1], [16, 0], "easeOutCubic");
+      return Stack(
+        {
+          direction: "row", height: 60, gap: 14, align: "center", pad: { x: 20, y: 14 },
+          fill: INK_SOFT, style: { border: `1px solid ${CHALK}22`, opacity: p },
+          motion: { y, style: `transform:translateY(${y}px)` },
+        },
+        Text({ fontFamily: mono, size: 19, color: GREY, letterSpacing: 1 }, entry.key),
+        Text({ fontFamily: mono, size: 23, weight: 500, color: CHALK }, std.text.truncate(entry.value, 26, "…")),
+      );
+    });
 
     const sendLine = reqKeys.length
       ? `{ ${reqKeys.map((entry) => entry.key).join(", ")} }`
       : "no body";
 
     // Swiss grid: every block owns an explicit box, nothing hugs.
-    const rowH = 64;
+    const rowH = Math.max(64, Math.ceil(endpointSize * 1.2) + 6);
     const claimSize = Math.round(height * 0.105);
     const slabPad = Math.round(slabW * 0.12);
     const slabInner = slabW - slabPad * 2;
@@ -185,7 +188,12 @@ export default video<HttpSpotlightData>({
     return Frame(
       { id: "board", width: "fill", height: "fill" },
       Fill({ color: INK }),
-      Fill({ id: "rules", style: { backgroundImage: `linear-gradient(90deg, ${CHALK}0A 1px, transparent 1px)`, backgroundSize: `${Math.round(width / 12)}px 100%` } }),
+      Frame(
+        { id: "rules", width, height },
+        ...Array.from({ length: 12 }, (_, i) =>
+          Frame({ x: i * Math.round(width / 12), width: 1, height, fill: `${CHALK}0A` }),
+        ),
+      ),
       Frame({ x: slabX, y: 0, width: slabW, height: slabH, fill: accent }),
       Frame({ x: slabX - 2, y: 0, width: 2, height: slabH, fill: `${accent}66` }),
 
@@ -208,13 +216,13 @@ export default video<HttpSpotlightData>({
               color: INK,
               fontFamily: sans,
               align: "center",
-              style: { lineHeight: "52px" },
+              lineHeight: 52 / 28,
             },
             apiBrand.name.charAt(0).toUpperCase(),
           ),
         ),
         Frame(
-          { x: 68, y: 2, width: 440, height: 26 },
+          { x: 68, y: 2, width: 440, height: 27 },
           Text({ variant: "title", size: 22, weight: 700, color: CHALK, fontFamily: sans }, apiBrand.name),
         ),
         Frame(
@@ -230,11 +238,9 @@ export default video<HttpSpotlightData>({
             width: 108,
             height: 48,
             fill: accent,
-            style: {
-              opacity: chipOp,
-              transform: `scale(${chipPop.toFixed(4)})`,
-              transformOrigin: "0% 50%",
-            },
+            origin: "0% 50%",
+            style: { opacity: chipOp },
+            motion: { scale: chipPop, style: `transform:scale(${chipPop})` },
           },
           Text(
             {
@@ -245,13 +251,13 @@ export default video<HttpSpotlightData>({
               fontFamily: mono,
               align: "center",
               letterSpacing: 1,
-              style: { lineHeight: "48px" },
+              lineHeight: 48 / 26,
             },
             method,
           ),
         ),
         Frame(
-          { x: 130, y: 6, width: colW - 130, height: 40 },
+          { x: 130, y: 6, width: colW - 130, height: rowH - 6 },
           Text(
             {
               variant: "title",
@@ -270,13 +276,10 @@ export default video<HttpSpotlightData>({
         {
           id: "claim",
           x: pad,
-          y: Math.round(height * 0.29),
+          y: Math.round(height * 0.29) + claimShift,
           width: colW,
           height: claimSize * 2.3,
-          style: {
-            opacity: claimOp,
-            transform: `translateY(${claimShift.toFixed(2)}px)`,
-          },
+          style: { opacity: claimOp },
         },
         Text(
           {
@@ -326,7 +329,7 @@ export default video<HttpSpotlightData>({
             width: 250,
             height: 44,
             fill: accent,
-            style: { transform: `scale(${statusPop.toFixed(4)})`, transformOrigin: "0% 50%" },
+            origin: "0% 50%", motion: { scale: statusPop, style: `transform:scale(${statusPop})` },
           },
           Text(
             {
@@ -336,7 +339,7 @@ export default video<HttpSpotlightData>({
               color: INK,
               fontFamily: mono,
               align: "center",
-              style: { lineHeight: "44px" },
+              lineHeight: 44 / 22,
             },
             `${responseStatus} ${responseStatusText.toUpperCase()}`,
           ),
@@ -350,14 +353,10 @@ export default video<HttpSpotlightData>({
         ),
       ),
 
-      Html({
-        id: "chips",
-        x: pad,
-        y: Math.round(height * 0.7),
-        width: colW,
-        height: 86,
-        html: `<div style="display:flex;gap:14px;">${chipHtml}</div>`,
-      }),
+      Frame(
+        { id: "chips", x: pad, y: Math.round(height * 0.7), width: colW, height: 86 },
+        Stack({ direction: "row", height: 60, gap: 14 }, ...chips),
+      ),
 
       Frame(
         {
@@ -374,7 +373,7 @@ export default video<HttpSpotlightData>({
             width: ctaW,
             height: 74,
             fill: accent,
-            style: { transform: `translateX(${(-ctaSlide * (ctaW + pad)).toFixed(1)}px)` },
+            x: -ctaSlide * (ctaW + pad),
           },
           Frame(
             { x: 28, y: 20, width: ctaW - 56, height: 36 },
@@ -428,7 +427,7 @@ export default video<HttpSpotlightData>({
               fontFamily: sans,
               letterSpacing: -6,
               lineHeight: 1,
-              style: { fontVariantNumeric: "tabular-nums" },
+              tabularNums: true,
             },
             countUp(metric.value, countEase),
           ),

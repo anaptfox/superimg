@@ -1,7 +1,8 @@
+import { radial } from "../../radial.js";
 // Contributors — an honour board of enamel pins. Every face is drawn deterministically
 // from the login string, so the film renders offline with no avatar CDN in the loop.
 
-import { video, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, vector, svgFragment, googleFont } from "@foxworth/superimg";
 
 export interface ContributorItem {
   login: string;
@@ -86,7 +87,7 @@ function portrait(login: string, discL: number): string {
              </g>`
           : "";
 
-  return `<g clip-path="url(#disc-clip)">
+  return `<g>
   <circle cx="50" cy="50" r="50" fill="${disc}"/>
   <path d="M12,100 Q12,74 50,74 Q88,74 88,100 Z" fill="${cap}" opacity="0.9"/>
   <circle cx="50" cy="46" r="26" fill="${skin}"/>
@@ -103,7 +104,6 @@ export default video<ContributorsVideoData>({
   duration: "9.5s",
   poster: "7.6s",
   fonts: [googleFont("Archivo:wght@600;700;800"), googleFont("IBM+Plex+Mono:wght@400;500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     repo: "vercel/next.js",
@@ -205,8 +205,6 @@ export default video<ContributorsVideoData>({
       const gaugeR = 56;
       const circ = 2 * Math.PI * gaugeR;
       const svg = `<svg width="${size}" height="${size}" viewBox="-8 -8 116 116" xmlns="http://www.w3.org/2000/svg">
-  <defs><clipPath id="disc-clip"><circle cx="50" cy="50" r="${r}"/></clipPath></defs>
-  ${portrait(person.login, board.disc)}
   <circle cx="50" cy="50" r="${r}" fill="none" stroke="${std.color.alpha(accentColor, 0.35 + ringLit * 0.55)}" stroke-width="${(2 + ringLit * 1.6).toFixed(2)}"/>
   <circle cx="50" cy="50" r="${gaugeR}" fill="none" stroke="${std.color.alpha(board.ink, 0.12)}" stroke-width="3"/>
   <circle cx="50" cy="50" r="${gaugeR}" fill="none" stroke="${accentColor}" stroke-width="3" stroke-linecap="round"
@@ -222,9 +220,17 @@ export default video<ContributorsVideoData>({
           y,
           width: size,
           height: cellH,
-          style: { opacity: op, transform: `scale(${scale.toFixed(4)})`, transformOrigin: "center top" },
+          style: { opacity: op }, origin: "center top", motion: { scale, style: `transform:scale(${scale})` },
         },
-        Html({ width: size, height: size, html: svg }),
+        Frame(
+          { x: size * 8 / 116, y: size * 8 / 116, width: size * 100 / 116, height: size * 100 / 116,
+            radius: size * 50 / 116, overflow: "hidden" },
+          Vector(
+            { width: size * 100 / 116, height: size * 100 / 116, viewBox: { x: 0, y: 0, width: 100, height: 100 } },
+            ...svgFragment(portrait(person.login, board.disc)),
+          ),
+        ),
+        Vector({ width: size, height: size }, ...svgFragment(svg)),
         Frame(
           { x: 0, y: size + 16, width: size, height: 60 },
           Stack(
@@ -253,30 +259,24 @@ export default video<ContributorsVideoData>({
     });
 
     // ── Board grain ─────────────────────────────────────────────────────────
-    const grainSvg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <filter id="felt" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.7" numOctaves="4" seed="19" result="n"/>
-      <feColorMatrix in="n" type="saturate" values="0"/>
-    </filter>
-  </defs>
-  <rect width="${width}" height="${height}" filter="url(#felt)" opacity="${theme === "light" ? 0.06 : 0.09}"/>
-</svg>`;
+    // Seeded, short flecks keep the felt texture deterministic across renderers.
+    const speck = picker(19);
+    const grain = Array.from({ length: Math.round(width * height / 420) }, () =>
+      `M${speck(width)} ${speck(height)}l1 1`).join("");
 
     return Frame(
       { id: "board", width, height },
       Fill({ color: board.felt }),
-      Fill({
-        gradient: { kind: "radial", at: "50% 8%", size: "82% 66%", stops: [std.color.alpha(board.grain, 0.95), "transparent"] },
-      }),
-      Html({ id: "grain", width, height, html: grainSvg }),
-
+      radial(width, height, 0.5, 0.08, 0.82, 0.66, [std.color.alpha(board.grain, 0.95), std.color.alpha(board.grain, 0)]),
+      Vector({ id: "grain", width, height },
+        vector.path({ d: grain, stroke: board.ink, strokeWidth: 1, opacity: theme === "light" ? 0.06 : 0.09, fill: "none" }),
+      ),
       Frame(
         { x: 0, y: 0, width, height, style: { opacity: exitOp } },
 
         // Plaque header
         Frame(
-          { x: margin, y: 92, width: width - margin * 2, height: 120, style: { opacity: headOp, transform: `translateY(${headY.toFixed(2)}px)` } },
+          { x: margin, y: 92 + headY, width: width - margin * 2, height: 120, style: { opacity: headOp } },
           Stack(
             { width: width - margin * 2, gap: 14 },
             Stack(
@@ -306,10 +306,9 @@ export default video<ContributorsVideoData>({
         Frame({
           x: margin,
           y: 232,
-          width: width - margin * 2,
+          width: (width - margin * 2) * ruleP,
           height: 1,
           fill: std.color.alpha(board.ink, 0.18),
-          style: { transform: `scaleX(${ruleP.toFixed(3)})`, transformOrigin: "left center" },
         }),
 
         ...pins,

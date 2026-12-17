@@ -1,7 +1,8 @@
+import { radial } from "../../radial.js";
 // GitHub Wrapped — set as a printed annual report, not a streaming recap.
 // Persistent page furniture; the centre column turns like a broadside.
 
-import { video, Frame, Stack, Text, Html, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Vector, svgFragment, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export interface TopLanguage {
   name: string;
@@ -55,11 +56,6 @@ function weekWeight(i: number): number {
 export default video<GitHubWrappedData>({
   duration: "12s",
   fonts: [googleFont("Inter:wght@400;500;600;700;800;900"), googleFont("JetBrains+Mono:wght@400;500;700")],
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; }",
-    ".num { font-variant-numeric: tabular-nums; font-feature-settings: 'tnum' 1; }",
-  ],
   sample: {
     username: "devmaster",
     year: 2025,
@@ -121,19 +117,15 @@ export default video<GitHubWrappedData>({
     const spreadOp = Math.min(turnIn, 1 - turnOut);
     const spreadY = (1 - turnIn) * 16 - turnOut * 12;
 
-    function rule(w: number | "fill", thickness = 2, color = INK, progress = 1) {
+    function rule(w: number, thickness = 2, color = INK, progress = 1) {
       return Frame(
         { width: w, height: thickness },
         Frame({
           x: 0,
           y: 0,
-          width: w,
+          width: w * std.clamp01(progress),
           height: thickness,
           fill: color,
-          style: {
-            transform: `scaleX(${std.math.clamp(progress, 0, 1)})`,
-            transformOrigin: "left center",
-          },
         }),
       );
     }
@@ -197,7 +189,7 @@ export default video<GitHubWrappedData>({
         { gap: px(0.016), width: colW },
         kicker("Where the year went", RED),
         ...languages.map((lang, i) => {
-          const p = std.math.clamp((local - i * 0.07) / 0.34, 0, 1);
+          const p = std.clamp01((local - i * 0.07) / 0.34);
           const grow = std.interpolate(p, [0, 1], [0, 1], "easeOutCubic");
           return Stack(
             { gap: px(0.005), width: colW, style: { opacity: Math.min(1, p * 2.2) } },
@@ -220,10 +212,9 @@ export default video<GitHubWrappedData>({
               Frame({
                 x: 0,
                 y: 0,
-                width: Math.round((colW * lang.percent) / 100),
+                width: Math.round((colW * lang.percent * grow) / 100),
                 height: px(0.011),
                 fill: lang.color,
-                style: { transform: `scaleX(${grow})`, transformOrigin: "left center" },
               }),
             ),
             Frame({ width: colW, height: Math.round(rowH * 0.12) }),
@@ -237,45 +228,46 @@ export default video<GitHubWrappedData>({
         { gap: px(0.02), width: colW },
         kicker("Most starred", RED),
         ...repos.map((repo, i) => {
-          const p = std.math.clamp((local - i * 0.09) / 0.36, 0, 1);
+          const p = std.clamp01((local - i * 0.09) / 0.36);
           const slide = std.interpolate(p, [0, 1], [18, 0], "easeOutCubic");
           return Stack(
-            {
-              direction: "row",
-              width: colW,
-              height: px(0.075),
-              align: "center",
-              justify: "space-between",
-              style: {
-                opacity: Math.min(1, p * 2),
-                transform: `translateX(${slide.toFixed(2)}px)`,
-                borderBottom: `1px solid ${HAIR}`,
-              },
-            },
+            { width: colW },
             Stack(
-              { direction: "row", gap: px(0.018), align: "center", height: px(0.05) },
+              {
+                direction: "row",
+                width: colW,
+                height: px(0.075),
+                align: "center",
+                justify: "space-between",
+                style: { opacity: Math.min(1, p * 2) },
+                motion: { x: slide, style: `transform:translateX(${slide}px)` },
+              },
+              Stack(
+                { direction: "row", gap: px(0.018), align: "center", height: px(0.05) },
+                Text(
+                  {
+                    variant: "title",
+                    color: RED,
+                    size: px(0.022),
+                    weight: 700,
+                    fontFamily: "'JetBrains Mono', ui-monospace, monospace",
+                  },
+                  String(i + 1).padStart(2, "0"),
+                ),
+                Text({ variant: "title", color: INK, size: px(0.038), weight: 700 }, repo.name),
+              ),
               Text(
                 {
                   variant: "title",
-                  color: RED,
-                  size: px(0.022),
-                  weight: 700,
+                  color: INK,
+                  size: px(0.028),
+                  weight: 600,
                   fontFamily: "'JetBrains Mono', ui-monospace, monospace",
                 },
-                String(i + 1).padStart(2, "0"),
+                `★ ${grouped(repo.stars)}`,
               ),
-              Text({ variant: "title", color: INK, size: px(0.038), weight: 700 }, repo.name),
             ),
-            Text(
-              {
-                variant: "title",
-                color: INK,
-                size: px(0.028),
-                weight: 600,
-                fontFamily: "'JetBrains Mono', ui-monospace, monospace",
-              },
-              `★ ${grouped(repo.stars)}`,
-            ),
+            Frame({ width: colW, height: 1, fill: HAIR }),
           );
         }),
       );
@@ -325,12 +317,7 @@ export default video<GitHubWrappedData>({
             Text({ variant: "body", color: SOFT, size: px(0.017) }, "of consecutive commits"),
           ),
         ),
-        Html({
-          id: "streak-strip",
-          width: colW,
-          height: stripH,
-          html: `<svg width="${colW}" height="${stripH}" viewBox="0 0 ${colW} ${stripH}">${squares}</svg>`,
-        }),
+        Vector({ id: "streak-strip", width: colW, height: stripH }, ...svgFragment(squares)),
         Stack(
           { direction: "row", width: colW, height: px(0.024), justify: "space-between", align: "center" },
           Text({ variant: "label", color: SOFT, size: px(0.0125), weight: 600, letterSpacing: 2 }, "JAN"),
@@ -371,22 +358,15 @@ export default video<GitHubWrappedData>({
           {
             id: "spread",
             width: colW,
-            style: {
-              opacity: spreadOp,
-              transform: `translateY(${spreadY.toFixed(2)}px)`,
-            },
+            style: { opacity: spreadOp },
+            motion: { y: spreadY, style: `transform:translateY(${spreadY}px)` },
           },
           spreadBody(activeSpread),
         );
 
     return Frame(
       { id: "page", width, height, fill: PAPER },
-      Frame({
-        width,
-        height,
-        fill: "radial-gradient(120% 100% at 50% 0%, rgba(255,255,255,0.55), transparent 70%)",
-      }),
-
+      radial(width, height, 0.5, 0, 0.84, 0.7, ["rgba(255,255,255,0.55)", "rgba(255,255,255,0)"]),
       // Page furniture — always on, so the spreads read as one document.
       Frame(
         { x: padX, y: padY, width: colW, height: px(0.05) },
@@ -423,7 +403,8 @@ export default video<GitHubWrappedData>({
               align: "center",
               justify: "center",
               gap: px(0.01),
-              style: { opacity: heroOp, transform: `translateY(${heroLift.toFixed(2)}px)` },
+              style: { opacity: heroOp },
+              motion: { y: heroLift, style: `transform:translateY(${heroLift}px)` },
             },
             Text(
               {

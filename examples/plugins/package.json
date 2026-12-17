@@ -1,0 +1,16 @@
+{
+  "name": "superimg-plugin-authoring-example",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check:sealed": "node check-sealed.mjs"
+  },
+  "dependencies": {
+    "@foxworth/sigil": "^0.5.0-rc.2",
+    "@foxworth/superimg-node": "workspace:*"
+  },
+  "devDependencies": {
+    "typescript": "catalog:"
+  }
+}

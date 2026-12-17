@@ -1,4 +1,4 @@
-import { escapeHtml } from "@foxworth/superimg/stdlib";
+import { Fill, Frame, Text, Vector, vector, svgFragment, type MediaElement } from "@foxworth/superimg";
 import type { AudioClip, Duration } from "@foxworth/superimg";
 
 // Shared film stock for "The Persistence of Vision": one palette, one set of
@@ -24,10 +24,10 @@ function noise(n: number): number {
  * Projector gate weave: sub-pixel drift applied to the whole frame. Real prints
  * never sit perfectly still, and the tiny motion keeps static holds alive.
  */
-export function gateWeave(frame: number): string {
+function gateWeave(frame: number) {
   const x = (noise(frame) - 0.5) * 2.2;
   const y = (noise(frame + 97) - 0.5) * 1.6;
-  return `translate(${x.toFixed(2)}px, ${y.toFixed(2)}px)`;
+  return { x, y };
 }
 
 // ---------------------------------------------------------------------------
@@ -127,7 +127,7 @@ export function runner(opts: RunnerOpts): string {
  * Perforations down both edges. `travel` scrolls them, so the film reads as
  * running through a gate; pass a constant to park it.
  */
-export function sprockets(height: number, width: number, travel: number): string {
+function sprockets(height: number, width: number, travel: number) {
   const pitch = 76;
   const inset = 26;
   const holeW = 22;
@@ -144,59 +144,55 @@ export function sprockets(height: number, width: number, travel: number): string
       );
     }
   }
-  return `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="position:absolute;inset:0;pointer-events:none">
+  return `<g>
     <rect x="0" y="0" width="${inset + holeW + 14}" height="${height}" fill="${BONE}" opacity="0.03"/>
     <rect x="${width - inset - holeW - 14}" y="0" width="${inset + holeW + 14}" height="${height}" fill="${BONE}" opacity="0.03"/>
     ${holes.join("")}
-  </svg>`;
+  </g>`;
 }
 
-/** Film grain via feTurbulence — deterministic, no assets, no network. */
-export function grain(width: number, height: number, seed: number): string {
-  return `<svg width="${width}" height="${height}" style="position:absolute;inset:0;pointer-events:none;mix-blend-mode:soft-light;opacity:0.28">
-    <filter id="grain${seed}" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="${seed}" result="n"/>
-      <feColorMatrix in="n" type="saturate" values="0"/>
-    </filter>
-    <rect width="100%" height="100%" filter="url(#grain${seed})"/>
-  </svg>`;
+/** A few hundred deterministic flecks in one path, repeated over five frames. */
+function grain(width: number, height: number, seed: number) {
+  const marks = Array.from({ length: 420 }, (_, i) => {
+    const n = seed * 1000 + i * 2;
+    return `M${Math.floor(noise(n) * width)} ${Math.floor(noise(n + 1) * height)}h2v1h-2Z`;
+  });
+  return Vector({ width, height, opacity: 0.12 }, vector.path({ d: marks.join(""), fill: BONE }));
 }
 
-export function vignette(): string {
-  return `<div style="position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 74% 66% at 50% 46%, rgba(0,0,0,0) 40%, rgba(0,0,0,0.62) 100%)"></div>`;
+export function stock(width: number, height: number, timeline: { frame: number; seconds: number },
+  picture: string, ...titles: (MediaElement | null)[]) {
+  return Frame({ width, height, fill: INK, overflow: "hidden" },
+    Fill({ gradient: { kind: "radial", at: "50% 38%", stops: [`${INK_LIT} 0%`, `${INK} 85%`] } }),
+    Frame({ ...gateWeave(timeline.frame), width, height },
+      Vector({ width, height }, ...svgFragment(sprockets(height, width, timeline.seconds * 1.6) + picture)),
+      ...titles,
+      Fill({ gradient: { kind: "radial", at: "50% 46%", stops: ["rgba(0,0,0,0) 40%", "rgba(0,0,0,0.62) 100%"] } }),
+      grain(width, height, timeline.frame % 5 + 1),
+    ),
+  );
 }
 
-/**
- * Running head and chapter mark, shared by every chapter so the reel keeps one
- * identity. `op` fades the whole apparatus; `ruleP` grows the rule from the left.
- */
-export function slate(opts: {
-  width: number;
-  height: number;
-  chapter: string;
-  year: string;
-  ruleP: number;
-  op: number;
-}): string {
-  const { width, chapter, year, ruleP, op } = opts;
-  if (op <= 0.004) return "";
-  const left = 118;
-  const right = width - 118;
-  const span = (right - left) * Math.max(0, Math.min(1, ruleP));
-
-  return `<div style="position:absolute;inset:0;pointer-events:none;opacity:${op.toFixed(3)};font-family:Inter,system-ui,sans-serif">
-    <div style="position:absolute;left:${left}px;top:74px;display:flex;align-items:baseline;gap:18px">
-      <span style="font-size:17px;font-weight:600;letter-spacing:0.34em;color:${AMBER}">${chapter}</span>
-      <span style="font-size:15px;letter-spacing:0.28em;color:${DUST}">${year}</span>
-    </div>
-    <div style="position:absolute;left:${left}px;top:108px;height:1px;width:${span.toFixed(1)}px;background:${BONE};opacity:0.22"></div>
-    <div style="position:absolute;left:${left}px;bottom:66px;font-size:14px;letter-spacing:0.3em;color:${DUST};opacity:0.75">${FILM_TITLE}</div>
-  </div>`;
+/** The clip window stays fixed while the type rises from its baseline. */
+export function line(x: number, y: number, width: number, text: string, size: number, progress: number,
+  options: { fontFamily?: string; weight?: number; color?: string; tracking?: number; rise?: number; height?: number; opacity?: number; align?: "right" | "left" } = {}) {
+  const height = options.height ?? size * 1.32;
+  const p = clamp(progress);
+  return Frame({ x, y, width, height, overflow: "hidden", opacity: (options.opacity ?? 1) * p },
+    Frame({ width, height, y: (1 - p) * (options.rise ?? height) },
+      Text({ fontFamily: options.fontFamily ?? "Inter", color: options.color ?? BONE, weight: options.weight ?? 400,
+        size, letterSpacing: (options.tracking ?? 0) * size, lineHeight: 1.2, align: options.align ?? "left" }, text)));
 }
 
-/** Warm archival ground shared by every chapter. */
-export function ground(): string {
-  return `radial-gradient(ellipse 88% 74% at 50% 38%, ${INK_LIT} 0%, ${INK} 72%)`;
+export const serif = { fontFamily: "Fraunces", weight: 600, tracking: -0.025 };
+export const mono = { fontFamily: "JetBrains Mono", weight: 500, tracking: 0.2 };
+
+export function slate(width: number, height: number, chapter: string, year: string, progress: number) {
+  return Frame({ width, height, opacity: progress },
+    line(118, 74, 240, chapter, 17, 1, { weight: 600, tracking: 0.34, color: AMBER }),
+    line(333, 76, 710, year, 15, 1, { tracking: 0.28, color: DUST }),
+    Frame({ x: 118, y: 108, width: (width - 236) * progress, height: 1, fill: BONE, opacity: 0.22 }),
+    line(118, height - 84, 920, FILM_TITLE, 14, 1, { tracking: 0.3, color: DUST, opacity: 0.75 }));
 }
 
 export function clamp(n: number): number {
@@ -307,30 +303,21 @@ export function voiceClip(script: Script): AudioClip {
 export function caption(
   words: readonly { text: string; active: boolean }[],
   op: number,
-): string {
-  if (op <= 0.004) return "";
-  const spans = words
-    .map(
-      (w) =>
-        `<span style="color:${w.active ? AMBER : BONE};opacity:${w.active ? "1" : "0.4"}">${escapeHtml(w.text)}</span>`,
-    )
-    .join(" ");
-  return `<div style="position:absolute;left:176px;bottom:126px;width:700px;opacity:${op.toFixed(3)}">
-    <p style="font-family:Inter,system-ui,sans-serif;font-size:31px;font-weight:500;line-height:1.52">${spans}</p>
-  </div>`;
-}
-
-/** Lift into place while fading up — the reel's one entrance for text. */
-export function rise(p: number, dist = 26): string {
-  const k = clamp(p);
-  return `opacity:${k.toFixed(3)};transform:translateY(${((1 - k) * dist).toFixed(2)}px)`;
-}
-
-/**
- * Wrap a line so it rises from behind its own baseline. Used for every title
- * in the film, which is what ties the chapters together typographically.
- */
-export function revealLine(html: string, p: number, dist: number): string {
-  const k = clamp(p);
-  return `<div style="overflow:hidden;padding-bottom:2px"><div style="transform:translateY(${((1 - k) * dist).toFixed(2)}px)">${html}</div></div>`;
+  height: number,
+) {
+  if (op <= 0.004) return null;
+  const lines: (typeof words[number])[][] = [[]];
+  let length = 0;
+  for (const word of words) {
+    if (length && length + word.text.length > 38) {
+      lines.push([]);
+      length = 0;
+    }
+    lines[lines.length - 1]!.push(word);
+    length += word.text.length + 1;
+  }
+  return Frame({ x: 176, y: height - 126 - lines.length * 47, width: 740, height: lines.length * 47, opacity: op },
+    ...lines.map((row, i) => Frame({ width: 740, height: 47, y: i * 47 },
+      Text({ fontFamily: "Inter", size: 31, weight: 500, lineHeight: 1.5,
+        runs: row.map((word, n) => ({ text: (n ? " " : "") + word.text, color: word.active ? AMBER : "rgba(237,227,208,0.46)" })) }))));
 }

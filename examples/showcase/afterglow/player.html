@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <title>Afterglow II · SuperImg</title>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+      body {
+        margin: 0;
+        font: 14px/1.4 system-ui;
+        color: var(--foreground, #25283b);
+      }
+      main {
+        max-width: 960px;
+        margin: auto;
+      }
+      video,
+      canvas {
+        width: 100%;
+        display: block;
+        aspect-ratio: 16/9;
+        border-radius: var(--radius, 8px);
+      }
+      [hidden] {
+        display: none !important;
+      }
+      canvas {
+        image-rendering: pixelated;
+        cursor: crosshair;
+      }
+      nav,
+      #edit {
+        display: flex;
+        gap: 6px;
+        align-items: center;
+        flex-wrap: wrap;
+        margin: 10px 0;
+      }
+      button,
+      input {
+        cursor: pointer;
+        font: inherit;
+        color: inherit;
+        min-height: 34px;
+      }
+      button {
+        border: 1px solid var(--border, #868791);
+        border-radius: 8px;
+        background: none;
+        padding: 6px 11px;
+      }
+      nav button {
+        flex: 1;
+      }
+      button[aria-pressed="true"] {
+        background: var(--foreground, #25283b);
+        color: var(--background, #fff);
+      }
+      input[type="color"] {
+        padding: 1px;
+        border: 0;
+        background: none;
+        width: 38px;
+      }
+      input[type="range"] {
+        margin: 0;
+        width: 100%;
+        accent-color: var(--foreground, #3d3367);
+      }
+      output {
+        margin-right: auto;
+        font: 13px var(--font-mono, monospace);
+      }
+      p {
+        margin: 3px 0 7px;
+      }
+      @media (max-width: 520px) {
+        button {
+          padding: 5px;
+          font-size: 13px;
+        }
+        output {
+          width: 100%;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <video
+        id="film"
+        preload="metadata"
+        controls
+        playsinline
+        poster="POSTER_DATA"
+        src="MOVIE_DATA"
+      ></video>
+      <canvas
+        id="grid"
+        hidden
+        aria-label="The frozen frame. Click a cell to inspect its color."
+      ></canvas>
+      <nav>
+        <button id="watch" aria-pressed="true">Film</button
+        ><button data-time="12.2">Noon</button
+        ><button data-time="13.8">Ember</button
+        ><button data-time="16">Eclipse</button
+        ><button data-time="19.1">Aurora</button>
+      </nav>
+      <input
+        id="hour"
+        aria-label="Palette time on the frozen grid"
+        type="range"
+        min="12.2"
+        max="19.1"
+        step="0.01"
+        value="12.2"
+      />
+      <p>
+        Drag to change the light on one frozen frame. Pick a pixel to see where
+        else its color appears.
+      </p>
+      <div id="edit">
+        <output id="info"></output
+        ><input
+          aria-label="Change selected color"
+          type="color"
+          id="ink"
+        /><button id="solo">Isolate</button
+        ><button id="glint">Find the glint</button>
+      </div>
+    </main>
+    <script type="application/json" id="frame">
+      FRAME_DATA
+    </script>
+    <script>
+      PLAYER_CODE;
+    </script>
+  </body>
+</html>

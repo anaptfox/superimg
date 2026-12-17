@@ -1,7 +1,7 @@
 // Recap · scene 1 — the slate. Establishes the film, the night, and the place.
 
-import { video, Frame, Text, Html, type RenderContext } from "@foxworth/superimg";
-import { chrome, picture, CREAM, PINK, DISPLAY, MONO, RECAP_CSS, RECAP_FONTS } from "./recap-kit.js";
+import { video, Frame, Text, Vector, vector, svgFragment, type RenderContext } from "@foxworth/superimg";
+import { chrome, picture, FILM, CREAM, PINK, DISPLAY, MONO, RECAP_FONTS } from "./recap-kit.js";
 
 export interface RecapIntroData extends Record<string, unknown> {
   kicker: string;
@@ -14,7 +14,6 @@ export default video<RecapIntroData>({
   duration: "3.6s",
   fps: 30,
   fonts: RECAP_FONTS,
-  inlineCss: RECAP_CSS,
   sample: {
     kicker: "TECHLAHOMA · OKLAHOMA CITY",
     eventName: "Coffee & Code",
@@ -48,15 +47,14 @@ export default video<RecapIntroData>({
           radius: px(3),
           style: {
             opacity: 0.16 * reveal,
-            filter: `blur(${px(5)}px)`,
           },
         },
-        Html({ width: tileW, height: tileH, html: picture(`intro-${i}`, tileW, tileH) }),
+        Vector({ width: tileW, height: tileH }, vector.group({ feather: px(5) }, ...svgFragment(picture(`intro-${i}`, tileW, tileH)))),
       ),
     );
 
     const wipe = std.interpolate(slate, [0.1, 0.8], [0, 1], "easeInOutCubic");
-    const lift = (p: number) => `translateY(${((1 - p) * px(120)).toFixed(1)}px)`;
+    const lift = (p: number) => (1 - p) * px(120);
     const l1 = std.interpolate(title, [0, 0.44], [0, 1], "easeOutQuint");
     const l2 = std.interpolate(title, [0.12, 0.58], [0, 1], "easeOutQuint");
     const kick = std.interpolate(slate, [0.35, 0.9], [0, 1], "easeOutCubic");
@@ -82,10 +80,9 @@ export default video<RecapIntroData>({
       Frame({
         x: 0,
         y: centerY - px(122),
-        width,
+        width: width * wipe,
         height: px(250),
         fill: alpha(PINK, 0.14),
-        style: { transformOrigin: "left center", transform: `scaleX(${wipe.toFixed(4)})` },
       }),
       Frame(
         { x: px(150), y: centerY - px(196), width: width - px(300), height: px(30), style: { opacity: kick } },
@@ -96,9 +93,9 @@ export default video<RecapIntroData>({
       ),
       // title — masked lift, one line at a time
       Frame(
-        { x: px(150), y: centerY - px(146), width: width - px(300), height: px(200), style: { overflow: "hidden" } },
+        { x: px(150), y: centerY - px(146), width: width - px(300), height: px(200), overflow: "hidden" },
         Frame(
-          { x: 0, y: 0, width: width - px(300), height: px(200), style: { transform: lift(l1), opacity: l1 } },
+          { x: 0, y: lift(l1), width: width - px(300), height: px(200), style: { opacity: l1 } },
           Text(
             {
               variant: "display",
@@ -114,9 +111,9 @@ export default video<RecapIntroData>({
         ),
       ),
       Frame(
-        { x: px(150), y: centerY + px(72), width: width - px(300), height: px(60), style: { overflow: "hidden" } },
+        { x: px(150), y: centerY + px(72), width: width - px(300), height: px(60), overflow: "hidden" },
         Frame(
-          { x: 0, y: 0, width: width - px(300), height: px(60), style: { transform: lift(l2), opacity: l2 } },
+          { x: 0, y: lift(l2), width: width - px(300), height: px(60), style: { opacity: l2 } },
           Text(
             { variant: "title", size: px(34), weight: 500, letterSpacing: px(1), color: alpha(CREAM, 0.72) },
             data.dateLine,
@@ -134,19 +131,14 @@ export default video<RecapIntroData>({
             opacity: std.interpolate(title, [0.3, 1], [0, 1], "easeOutCubic"),
           },
         },
-        Text(
-          {
-            variant: "display",
-            size: px(112),
-            weight: 400,
-            letterSpacing: px(24),
-            lineHeight: 1,
-            fontFamily: DISPLAY,
-            color: "transparent",
-            style: { WebkitTextStroke: `${px(2)}px ${alpha(CREAM, 0.34)}` },
-          },
-          "RECAP",
-        ),
+        // Offset copies form a narrow outline around the film-colored lettering.
+        ...[[1, 0], [-1, 0], [0, 1], [0, -1], [0, 0]].map(([dx, dy]) => Frame(
+          { x: px(dx!), y: px(dy!), width: width - px(300), height: px(120) },
+          Text({
+            variant: "display", size: px(112), weight: 400, letterSpacing: px(24), lineHeight: 1,
+            fontFamily: DISPLAY, color: dx || dy ? alpha(CREAM, 0.34) : FILM,
+          }, "RECAP"),
+        )),
       ),
     );
   },

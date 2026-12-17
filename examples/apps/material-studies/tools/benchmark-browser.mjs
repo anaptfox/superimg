@@ -1,4 +1,4 @@
-import { chromium } from 'playwright';
+import { launchWebKit } from "../../../../scripts/webkit-runner.mjs";
 import { mkdir, writeFile } from 'node:fs/promises';
 import { cpus, platform, release, totalmem } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -21,7 +21,7 @@ const diagnostic = args.includes('--diagnostic');
 const backgroundNote = value('--background-note', null);
 await mkdir(output, { recursive: true });
 const sourceHashes = id => sourceHashesForRoot(root, id);
-const browser = await chromium.launch({ headless: true });
+const browser = await launchWebKit({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 1100 }, deviceScaleFactor: 1 });
   let activeCase = 'loading';

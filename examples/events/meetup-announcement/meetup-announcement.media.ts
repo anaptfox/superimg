@@ -2,7 +2,7 @@
 // Paper + halftone, a coral slab floods the lower half, the headline knocks in
 // off-register, then the logistics arrive as a torn ticket stub.
 
-import { video, Frame, Stack, Text, Fill, Html, type FrameProps, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, vector, svgFragment, type FrameProps, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export interface MeetupAnnouncementData extends Record<string, unknown> {
   hook: string;
@@ -40,10 +40,6 @@ export default video<MeetupAnnouncementData>({
     fadeOut: "1.5s",
     loop: true,
   },
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-  ],
 
   editions: {
     landscape: { size: { width: 1920, height: 1080 } },
@@ -86,20 +82,23 @@ export default video<MeetupAnnouncementData>({
     const flood = std.interpolate(press, [0.05, 0.95], [0, 1], "easeOutQuint");
     const slabDrop = (1 - flood) * (height - fold + px(40));
     const tilt = px(pick({ portrait: 34, square: 30, wide: 26 }));
-    const inkSvg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" fill="none">
-  <defs>
-    <pattern id="riso-dots" width="${px(12)}" height="${px(12)}" patternUnits="userSpaceOnUse" patternTransform="rotate(24)">
-      <circle cx="${px(3)}" cy="${px(3)}" r="${px(1.8)}" fill="${INK}" opacity="0.09" />
-    </pattern>
-  </defs>
-  <rect width="${width}" height="${height}" fill="url(#riso-dots)" />
+    // Bound the halftone to the inverse-rotated viewport. Expanding offscreen
+    // dashes on a full diagonal square can exhaust the rasterizer.
+    const pitch = Math.max(1, px(12));
+    const angle = 24 * Math.PI / 180;
+    const dx = Math.sin(angle), dy = Math.cos(angle);
+    const startY = -Math.ceil(width * dx / pitch) * pitch;
+    const endY = Math.ceil(height * dy / pitch) * pitch;
+    const run = Math.ceil((width * dy + height * dx) / pitch) * pitch;
+    const dots = Array.from({ length: Math.round((endY - startY) / pitch) + 1 }, (_, i) =>
+      `M${px(3) - pitch} ${px(3) + startY + i * pitch}h${run + 2 * pitch}`).join("");
+    const inkSvg = `
   <g transform="translate(0 ${slabDrop.toFixed(1)})">
     <polygon points="0,${fold + tilt} ${width},${fold - tilt} ${width},${height + tilt} 0,${height + tilt}"
       fill="${coral}" opacity="0.94" />
     <polygon points="0,${fold + tilt} ${width},${fold - tilt} ${width},${fold - tilt + px(8)} 0,${fold + tilt + px(8)}"
       fill="${INK}" opacity="0.2" />
-  </g>
-</svg>`;
+  </g>`;
 
     const markR = px(24);
     const inset = px(48);
@@ -185,8 +184,15 @@ export default video<MeetupAnnouncementData>({
     return Frame(
       { id: "stage", width, height },
       Fill({ color: PAPER }),
-      Html({ width, height, html: inkSvg }),
-      Html({ width, height, html: marksSvg }),
+      Vector(
+        { width, height },
+        vector.path({
+          d: dots, transform: { rotate: 24 }, stroke: INK, strokeWidth: 2 * px(1.8), strokeLinecap: "round",
+          strokeDasharray: `0.01 ${pitch - 0.01}`, opacity: 0.09, fill: "none",
+        }),
+        ...svgFragment(inkSvg),
+      ),
+      Vector({ width, height }, ...svgFragment(marksSvg)),
 
       Frame(
         { x: 0, y: 0, width, height: fold },
@@ -255,7 +261,7 @@ export default video<MeetupAnnouncementData>({
               { variant: "title", size: px(33), weight: 800, align: "center", letterSpacing: px(-0.6), color: INK, lineHeight: 1.15 },
               talkTitle,
             ),
-            Html({ width: perfW, height: perfR * 2, html: perfSvg }),
+            Vector({ width: perfW, height: perfR * 2 }, ...svgFragment(perfSvg)),
             Stack(
               {
                 direction: pick<"row" | "column">({ portrait: "column", square: "column", wide: "row" }),

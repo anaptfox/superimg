@@ -2,7 +2,8 @@
 // Two reveals, both real: `press` prints the wordmark under a sweeping bar,
 // `cut` splits it at the rule and closes the seam. Nothing else is claimed.
 
-import { video, Frame, Fill, Stack, Text, type MediaElement, googleFont } from "@foxworth/superimg";
+import { mergeMotion } from "@foxworth/superimg/stdlib";
+import { video, Frame, Fill, Stack, Text, Vector, vector, type MediaElement, googleFont } from "@foxworth/superimg";
 
 export type RevealStyle = "press" | "cut";
 
@@ -74,8 +75,10 @@ export default video<LogoRevealData>({
       const drop = (1 - open) * glyph * 0.55;
       const seam = Math.round(bandW * std.clamp01(p * 1.6));
       band = Frame({ id: "cut", width: bandW, height: bandH, overflow: "hidden" },
-        Frame({ width: bandW, height: bandH, style: { clipPath: "inset(0 0 50% 0)", transform: `translateY(${-drop}px)` } }, wordmark("mark-top")),
-        Frame({ width: bandW, height: bandH, style: { clipPath: "inset(50% 0 0 0)", transform: `translateY(${drop}px)` } }, wordmark("mark-bottom")),
+        Frame({ y: -drop, width: bandW, height: bandH / 2, overflow: "hidden" },
+          Frame({ width: bandW, height: bandH }, wordmark("mark-top"))),
+        Frame({ y: bandH / 2 + drop, width: bandW, height: bandH / 2, overflow: "hidden" },
+          Frame({ y: -bandH / 2, width: bandW, height: bandH }, wordmark("mark-bottom"))),
         Fill({ id: "seam", x: (bandW - seam) / 2, y: bandH / 2 - 1, width: Math.max(1, seam), height: 2, color: accentColor,
           style: { opacity: seam > 0 ? 1 - std.clamp01((p - 0.7) / 0.3) : 0 } }),
       );
@@ -86,7 +89,8 @@ export default video<LogoRevealData>({
       const printed = Math.max(0, Math.min(bandW, edge));
       const barFade = 1 - std.clamp01((p - 0.86) / 0.14);
       band = Frame({ id: "press", width: bandW, height: bandH, overflow: "hidden" },
-        Frame({ width: bandW, height: bandH, style: { clipPath: `inset(0 ${bandW - printed}px 0 0)` } }, wordmark("mark")),
+        Frame({ width: printed, height: bandH, overflow: "hidden" },
+          Frame({ width: bandW, height: bandH }, wordmark("mark"))),
         Fill({ id: "roller", x: edge, width: barW, height: bandH, color: BONE, style: { opacity: barFade } }),
         Fill({ id: "edge", x: edge + barW, width: 2, height: bandH, color: accentColor, style: { opacity: barFade } }),
       );
@@ -101,14 +105,17 @@ export default video<LogoRevealData>({
         gradient: {
           kind: "radial",
           at: "50% 42%",
-          size: "110% 110%",
           stops: [`${FIELD} 0%`, `${FIELD_DEEP} 100%`],
         },
       }),
-      Fill({
-        id: "press-grain",
-        style: { backgroundImage: "radial-gradient(rgba(241,234,218,0.055) 1.1px, transparent 1.2px)", backgroundSize: "11px 11px" },
-      }),
+      // Round dash caps reproduce the repeating screen dots in one path.
+      Vector({ id: "press-grain", width, height, viewBox: { x: 0, y: 0, width, height } },
+        vector.path({
+          d: Array.from({ length: Math.ceil(height / 11) }, (_, i) => `M5.5,${5.5 + i * 11}H${width}`).join(""),
+          fill: "none", stroke: BONE, strokeWidth: 2.2, strokeLinecap: "round",
+          strokeDasharray: "0.01 10.99", opacity: 0.055,
+        }),
+      ),
       Stack(
         {
           id: "lockup",
@@ -118,10 +125,7 @@ export default video<LogoRevealData>({
           align: "center",
           justify: "center",
           gap: Math.round(glyph * 0.26),
-          style: {
-            opacity: fade,
-            transform: `translateY(${lift.toFixed(2)}px) scale(${lockupScale.toFixed(4)})`,
-          },
+          motion: mergeMotion({ opacity: fade, y: lift, scale: lockupScale }),
         },
         Frame(
           { id: "band", width: bandW, height: bandH, overflow: "hidden" },
@@ -143,10 +147,7 @@ export default video<LogoRevealData>({
                 fontFamily: "'DM Mono', ui-monospace, monospace",
                 letterSpacing: Math.round(glyph * 0.045),
                 align: "center",
-                style: {
-                  opacity: tagP,
-                  transform: `translateY(${tagY.toFixed(2)}px)`,
-                },
+                motion: mergeMotion({ opacity: tagP, y: tagY }),
               },
               tagline.toUpperCase(),
             )

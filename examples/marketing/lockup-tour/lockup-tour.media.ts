@@ -1,5 +1,5 @@
-import { video, Frame, Html, googleFont } from "@foxworth/superimg";
-import { TOUR, geom, paintMark, svgFrame, type PaintName } from "./mark";
+import { video, Vector, googleFont } from "@foxworth/superimg";
+import { TOUR, geom, paintMark, type PaintName } from "./mark";
 
 export default video({
   duration: "8s",
@@ -32,11 +32,9 @@ export default video({
       }
     }
 
-    const inner = `<g transform="translate(${g.cx},${g.cy}) scale(${scale.toFixed(4)}) translate(${-g.cx},${-g.cy})">${paintMark(name, g, { smashShift })}</g>`;
-
-    return Frame(
-      { width: "fill", height: "fill" },
-      Html({ html: svgFrame(width, height, inner) }),
+    return Vector(
+      { width, height, viewBox: { x: 0, y: 0, width, height } },
+      paintMark(name, g, { width, height, smashShift, scale }),
     );
   },
 });

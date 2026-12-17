@@ -17,7 +17,7 @@ just cli export examples/marketing/campaign-library/launch-film.media.ts --for 6
 
 In an installed consumer package, use its package manager's `superimg` executable
 instead of this repository's `just cli`. Run `doctor --json` before native export;
-install Chromium only when it reports `CHROMIUM_MISSING`.
+verify the native renderer and required codecs are available.
 
 The same film can be imported by a browser host and loaded into `Player` without
 exporting it. See [pointer playback](../../apps/lockup-pointer/README.md) and

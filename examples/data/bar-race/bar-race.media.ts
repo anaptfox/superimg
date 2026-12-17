@@ -1,9 +1,10 @@
+import { radial } from "../../radial.js";
 // Bar race — a four-act broadcast segment, not a chart demo.
 //   I. Title card · II. The race · III. The upset (found in the data, played in slow motion)
 //   IV. Final standings with the season delta.
 // Bars are drawn by hand in SVG so the film owns its own easing, ranking, and callouts.
 
-import { video, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, svgFragment, googleFont } from "@foxworth/superimg";
 import {
   AXIS_MAX,
   BRAND,
@@ -35,7 +36,6 @@ export default video({
   duration: "16s",
   poster: "14s",
   fonts: [googleFont("Archivo:wght@600;700;800;900"), googleFont("IBM+Plex+Mono:wght@400;500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     kicker: "US STREAMING",
@@ -134,7 +134,7 @@ export default video({
 </g>`;
     }).join("\n");
 
-    const chartSvg = `<svg width="${plotW + 60}" height="${plotH + 56}" viewBox="0 0 ${plotW + 60} ${plotH + 56}" xmlns="http://www.w3.org/2000/svg" style="overflow:visible">
+    const chartSvg = `
   <defs>
     <linearGradient id="bar-sheen" x1="0" y1="0" x2="0" y2="1">
       <stop offset="0%" stop-color="#fff" stop-opacity="0.18"/>
@@ -143,8 +143,7 @@ export default video({
     </linearGradient>
   </defs>
 ${ticks}
-${bars}
-</svg>`;
+${bars}`;
 
     // ── Quarter clock ───────────────────────────────────────────────────────
     const clockSvg = `<svg width="230" height="8" viewBox="0 0 230 8" xmlns="http://www.w3.org/2000/svg">
@@ -171,10 +170,10 @@ ${[0, 1, 2, 3]
       return Frame(
         {
           x: 0,
-          y: i * 104,
+          y: i * 104 + (1 - p) * 22,
           width: rowW,
           height: 92,
-          style: { opacity: p, transform: `translateY(${((1 - p) * 22).toFixed(2)}px)` },
+          style: { opacity: p },
         },
         Frame({
           width: rowW,
@@ -241,11 +240,12 @@ ${[0, 1, 2, 3]
     const tt = std.interpolate(pTitle, [0.12, 0.5], [0, 1], "easeOutQuint");
     const ts = std.interpolate(pTitle, [0.3, 0.66], [0, 1], "easeOutCubic");
 
+    const lift = (y: number) => ({ y, style: `transform:translateY(${y}px)` });
     return Frame(
       { id: "broadcast", width, height },
       Fill({ color: STUDIO.bg }),
-      Fill({ gradient: { kind: "radial", at: "50% 0%", size: "78% 52%", stops: ["rgba(255,255,255,0.055)", "transparent"] } }),
-      Fill({ gradient: { kind: "linear", angle: "180deg", stops: ["transparent", "rgba(0,0,0,0.55) 100%"] } }),
+      radial(width, height, 0.5, 0, 0.78, 0.52, ["rgba(255,255,255,0.055)", "rgba(255,255,255,0)"]),
+      Fill({ gradient: { kind: "linear", angle: "180deg", stops: ["rgba(0,0,0,0) 0%", "rgba(0,0,0,0.55) 100%"] } }),
 
       Frame(
         { x: 0, y: 0, width, height, style: { opacity: sheetOp } },
@@ -259,7 +259,7 @@ ${[0, 1, 2, 3]
                 Stack(
                   { width: width - 420, gap: 26 },
                   Stack(
-                    { direction: "row", height: 28, gap: 18, align: "center", style: { opacity: tk, transform: `translateY(${((1 - tk) * 12).toFixed(2)}px)` } },
+                    { direction: "row", height: 28, gap: 18, align: "center", style: { opacity: tk }, motion: lift((1 - tk) * 12) },
                     Frame({ width: 44, height: 4, fill: STUDIO.live }),
                     Text({ variant: "label", color: STUDIO.live, size: 17, weight: 600, fontFamily: MONO, letterSpacing: 7 }, kicker.toUpperCase()),
                     Text({ variant: "label", color: STUDIO.faint, size: 17, weight: 500, fontFamily: MONO, letterSpacing: 4 }, season),
@@ -273,11 +273,9 @@ ${[0, 1, 2, 3]
                       fontFamily: DISPLAY,
                       letterSpacing: -4.5,
                       maxWidth: width - 500,
-                      style: {
-                        lineHeight: 1.02,
-                        opacity: tt,
-                        transform: `translateY(${((1 - tt) * 26).toFixed(2)}px)`,
-                      },
+                      lineHeight: 1.02,
+                      style: { opacity: tt },
+                      motion: lift((1 - tt) * 26),
                     },
                     title,
                   ),
@@ -308,7 +306,7 @@ ${[0, 1, 2, 3]
                   { width: 900, gap: 14 },
                   Stack(
                     { direction: "row", height: 24, gap: 16, align: "center" },
-                    Frame({ width: 10, height: 10, radius: 5, fill: STUDIO.live, style: { boxShadow: `0 0 14px ${STUDIO.live}` } }),
+                    Frame({ width: 10, height: 10, radius: 5, fill: STUDIO.live, shadow: { blur: 14, color: STUDIO.live } }),
                     Text({ variant: "label", color: STUDIO.live, size: 15, weight: 600, fontFamily: MONO, letterSpacing: 5 }, kicker.toUpperCase()),
                     Text({ variant: "label", color: STUDIO.faint, size: 15, weight: 500, fontFamily: MONO, letterSpacing: 3 }, unit),
                   ),
@@ -322,7 +320,7 @@ ${[0, 1, 2, 3]
                 Stack(
                   { width: 230, gap: 14 },
                   Text({ variant: "label", color: STUDIO.faint, size: 13, weight: 600, fontFamily: MONO, letterSpacing: 4, align: "right" }, "SEASON"),
-                  Html({ width: 230, height: 8, html: clockSvg }),
+                  Vector({ width: 230, height: 8 }, ...svgFragment(clockSvg)),
                 ),
               ),
 
@@ -331,13 +329,12 @@ ${[0, 1, 2, 3]
                 ? Frame(
                     {
                       id: "callout",
-                      x: plotX,
+                      x: plotX - 26 * (1 - std.interpolate(upset, [0, 1], [0, 1], "easeOutQuint")),
                       y: plotY - 82,
                       width: 760,
                       height: 46,
                       style: {
                         opacity: std.clamp01(upset * 2),
-                        transform: `translateX(${((1 - std.interpolate(upset, [0, 1], [0, 1], "easeOutQuint")) * -26).toFixed(2)}px)`,
                       },
                     },
                     Stack(
@@ -361,9 +358,12 @@ ${[0, 1, 2, 3]
                   y: plotY,
                   width: plotW + 60,
                   height: plotH + 56,
-                  style: { transform: `scale(${(1 + flash * 0.011).toFixed(4)})`, transformOrigin: "0% 50%" },
+                  origin: "0% 50%", motion: { scale: 1 + flash * 0.011, style: `transform:scale(${1 + flash * 0.011})` },
                 },
-                Html({ id: "chart", width: plotW + 60, height: plotH + 56, html: chartSvg }),
+                Vector(
+                  { id: "chart", x: -plotX, width, height: plotH + 56, viewBox: { x: -plotX, y: 0, width, height: plotH + 56 } },
+                  ...svgFragment(chartSvg),
+                ),
               ),
             )
           : null,

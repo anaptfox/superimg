@@ -255,7 +255,7 @@ export default define({
           d: specimen,
           fill: BONE,
           opacity: 0.4,
-          style: { filter: "blur(16px)" },
+          feather: 16,
         }),
         vector.path({ id: "specimen-body", d: specimen, fill: BONE, opacity: 0.94 }),
         ...veins,

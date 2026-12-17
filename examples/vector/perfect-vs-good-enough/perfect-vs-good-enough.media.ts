@@ -22,10 +22,6 @@ export default define({
     fps: 30,
     duration: "9s",
     fonts: [googleFont("Inter:wght@400;600;700;800"), googleFont("Fraunces:wght@600"), googleFont("Kalam:wght@400")],
-    inlineCss: [`
-      * { margin: 0; padding: 0; box-sizing: border-box; }
-      body { background: #ffffff; overflow: hidden; font-family: system-ui, sans-serif; }
-    `],
   },
 
   render(ctx) {

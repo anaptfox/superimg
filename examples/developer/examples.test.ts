@@ -9,6 +9,7 @@ import contributors from "../data/contributors/contributors.media";
 import list from "../data/list/list.media";
 import npmStats from "./npm-stats/npm-stats.media";
 import karaoke from "./karaoke/karaoke.media";
+import { checkNativePortability, lowerDisplayList } from "../../packages/superimg-stdlib/src/tree/index";
 import markdown from "./markdown/markdown.media";
 import diff from "./before-after-code/before-after-code.media";
 import httpTrace from "./http-trace/http-trace.media";
@@ -91,11 +92,17 @@ describe("example content contracts", () => {
   });
 
   it("preserves ordered-list markers and preformatted prose", async () => {
-    const media = await resolved(markdown, { html: "<ol><li>First</li><li>Second</li></ol><pre><code>a\n  b</code></pre>" });
-    const html = media.at(0.8);
-    expect(html).toContain("1.</span>");
-    expect(html).toContain("2.</span>");
-    expect(html).toContain("white-space:pre-wrap");
+    const raw = "1. First\n2. Second\n```\na\n  b\n```\n**Bold** <script>literal</script>";
+    const { template, data } = await applyTemplateResolve(markdown, { data: { raw } });
+    const preparedStdlib = await createPreparedStdlibForTemplate(template);
+    const { tree, html } = renderTemplateFrame({ template, data, progress: 0.8, composite: false, preparedStdlib });
+    expect(checkNativePortability(tree!).portable).toBe(true);
+    const display = lowerDisplayList(tree!, { width: 1920, height: 1080, strict: true });
+    const lines = display.ops.flatMap(op => op.kind === "text" ? op.lines : []);
+    expect(lines.map(l => l.text)).toEqual(expect.arrayContaining(["1.", "2.", "a", "b"]));
+    expect(lines.find(l => l.text === "b")!.x).toBeGreaterThan(lines.find(l => l.text === "a")!.x);
+    expect(lines.some(l => l.runs?.some(r => r.text === "Bold" && r.fontWeight === 600))).toBe(true);
+    expect(html).not.toContain("<script>literal");
   });
 
   it("finishes every added line when a diff grows beyond the sample", async () => {

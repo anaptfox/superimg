@@ -2,6 +2,7 @@
 // No headshot: the badge carries a generated code block and the speaker's initials,
 // so the template ships with nothing to fetch.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import { video, Frame, Stack, Text, Fill, Vector, vector, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export interface SpeakerData extends Record<string, unknown> {
@@ -54,10 +55,6 @@ export default video<SpeakerData>({
     fadeOut: "1.5s",
     loop: true,
   },
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-  ],
 
   editions: {
     landscape: { size: { width: 1920, height: 1080 } },
@@ -185,12 +182,14 @@ export default video<SpeakerData>({
         height: cardH,
         radius: px(14),
         fill: CARD,
-        style: {
-          overflow: "hidden",
-          transformOrigin: "top center",
-          transform: `translateY(${dropY.toFixed(1)}px) rotate(${swing.toFixed(2)}deg)`,
-          boxShadow: `0 ${px(34)}px ${px(90)}px rgba(0,0,0,0.42)`,
-        },
+        overflow: "hidden",
+        // Compensate for the center pivot so the badge swings from its top edge.
+        motion: mergeMotion({
+          x: -Math.sin(swing * Math.PI / 180) * cardH / 2,
+          y: dropY + (Math.cos(swing * Math.PI / 180) - 1) * cardH / 2,
+          rotate: swing,
+        }),
+        shadow: { offsetX: 0, offsetY: px(34), blur: px(90), color: "rgba(0,0,0,0.42)" },
       },
       // header band
       Frame(
@@ -252,10 +251,9 @@ export default video<SpeakerData>({
         Frame({
           x: 0,
           y: 0,
-          width: px(58),
+          width: px(58) * strapReveal,
           height: px(6),
           fill: field,
-          style: { transformOrigin: "left center", transform: `scaleX(${strapReveal.toFixed(3)})` },
         }),
         Frame(
           { x: 0, y: px(26), width: idW, height: px(96) },
@@ -325,7 +323,7 @@ export default video<SpeakerData>({
             y: px(44),
             width: talkW,
             height: titleH,
-            style: { transform: `translateY(${std.interpolate(reveal, [0, 1], [px(20), 0]).toFixed(1)}px)` },
+            motion: mergeMotion({ y: std.interpolate(reveal, [0, 1], [px(20), 0]) }),
           },
           Text(
             {
@@ -343,13 +341,9 @@ export default video<SpeakerData>({
         Frame({
           x: 0,
           y: px(44) + titleH,
-          width: talkW,
+          width: talkW * std.interpolate(book, [0, 0.5], [0, 1], "easeInOutCubic"),
           height: px(3),
           fill: field,
-          style: {
-            transformOrigin: "left center",
-            transform: `scaleX(${std.interpolate(book, [0, 0.5], [0, 1], "easeInOutCubic").toFixed(3)})`,
-          },
         }),
         Frame(
           { x: 0, y: px(44) + titleH + px(30), width: talkW, height: px(40), style: dateIn },
@@ -360,7 +354,7 @@ export default video<SpeakerData>({
             height: px(12),
             radius: px(6),
             fill: ACID,
-            style: { boxShadow: `0 0 0 ${px(3)}px ${std.color.alpha(field, 0.25)}` },
+            style: { border: `${px(3)}px solid ${std.color.alpha(field, 0.25)}` },
           }),
           Frame(
             { x: px(28), y: 0, width: talkW - px(28), height: px(40) },
@@ -387,15 +381,14 @@ export default video<SpeakerData>({
         gradient: {
           kind: "radial",
           at: "50% 22%",
-          size: "120% 90%",
-          stops: ["rgba(255,255,255,0.16)", "rgba(255,255,255,0.02)", "transparent"],
+          stops: ["rgba(255,255,255,0.16) 0%", "rgba(255,255,255,0.02) 36%", "#ffffff00 72%"],
         },
       }),
       Fill({
         gradient: {
           kind: "linear",
           angle: "180deg",
-          stops: ["transparent", "transparent 52%", "rgba(0,0,0,0.4)"],
+          stops: ["#00000000 0%", "#00000000 52%", "rgba(0,0,0,0.4) 100%"],
         },
       }),
       Frame(
@@ -404,24 +397,20 @@ export default video<SpeakerData>({
           y: 0,
           width,
           height: strapTop,
-          style: {
-            opacity: strapReveal * (1 - retract),
-            transform: `translateY(${(-retract * strapTop).toFixed(1)}px)`,
-          },
+          motion: mergeMotion({ opacity: strapReveal * (1 - retract), y: -retract * strapTop }),
         },
         lanyard,
       ),
-      card,
       // floor shadow under the card once it has landed
-      Frame({
+      Fill({
         x: Math.round(cardX + cardW * 0.06),
-        y: cardY + cardH - px(6),
+        y: cardY + cardH - px(28),
         width: Math.round(cardW * 0.88),
-        height: px(40),
-        radius: "50%",
-        fill: "rgba(0,0,0,0.3)",
-        style: { filter: `blur(${px(22)}px)`, opacity: fall * 0.8 },
+        height: px(84),
+        gradient: { kind: "radial", at: "50% 50%", stops: ["#0000004d 0%", "#00000000 71%"] },
+        style: { opacity: fall * 0.8 },
       }),
+      card,
     );
   },
 });

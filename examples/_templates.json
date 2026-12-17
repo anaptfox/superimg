@@ -97,7 +97,7 @@
   "before-after-ui": {
     "title": "Before / After (UI)",
     "category": "marketing",
-    "description": "Compare rendered HTML/CSS components side-by-side"
+    "description": "Compare two typed sign-up forms with a wipe or split view"
   },
   "countdown": {
     "title": "Countdown Timer",
@@ -297,7 +297,7 @@
   "markdown": {
     "title": "Markdown",
     "category": "developer",
-    "description": "Animated prose from markdown \u2014 headings, bullets, quotes"
+    "description": "Animate Markdown headings, lists, quotes, emphasis and code as typed text"
   },
   "npm-stats": {
     "title": "NPM Stats",
@@ -322,7 +322,7 @@
   "explainer-focus": {
     "title": "Derivative of Sine",
     "category": "vector",
-    "description": "Pedagogical: f=sin, peak slope=0, f'=cos \u2014 camera, equationMatch, indicate, dual plots"
+    "description": "Sine and cosine curves with a moving tangent, peak marker and crossfading equation labels"
   },
   "wow-demo": {
     "title": "Fourier Wow",
@@ -342,7 +342,7 @@
   "lottie-logo": {
     "title": "Lottie Logo",
     "category": "vector",
-    "description": "Seek-driven Lottie logo via std.viz.lottie (goToAndStop, autoplay false)"
+    "description": "Typed vector aperture animated from logo keyframes with cubic easing"
   },
   "arch-diagram": {
     "title": "Architecture Diagram",
@@ -352,8 +352,7 @@
   "code-galaxy": {
     "title": "Code Galaxy",
     "category": "marketing",
-    "playground": false,
-    "description": "14k particle logarithmic spiral \u2014 parametric positions/colors from pure math, not filmed footage"
+    "description": "Orbit four spiral arms with 14,000 projected stars in twelve vector paths"
   },
   "perfect-vs-good-enough": {
     "title": "Perfect vs Good Enough",
@@ -391,5 +390,25 @@
     "category": "marketing",
     "directory": "campaign-library",
     "description": "The same campaign artwork as a timed film for live use or multiple video formats"
+  },
+  "superimg-launch": {
+    "title": "SuperImg Launch",
+    "category": "marketing",
+    "description": "One shared scene reused, revised, and printed across posters, social cards, and a launch film"
+  },
+  "arena-bench-split": {
+    "title": "Arena Bench Split",
+    "category": "developer",
+    "description": "Split-pane systems refactor paired with deterministic ANSI benchmark terminal output"
+  },
+  "binary-search-invariant": {
+    "title": "Binary Search Invariant",
+    "category": "developer",
+    "description": "Synchronized code execution trace connected to a live vector array diagram via Scene anchors"
+  },
+  "read-through-cache": {
+    "title": "Read-Through Cache",
+    "category": "developer",
+    "description": "Markdown walkthrough with in-place semantic code folding and spotlight callouts"
   }
 }

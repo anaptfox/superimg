@@ -1,8 +1,9 @@
+import { radial } from "../../radial.js";
 // Member of the Month — a gallery spotlight, not a headshot card.
 // A monogram medallion is hung on a dark wall, lit, labelled, then quoted.
 // The portrait is drawn geometry: rings + initials, so it ships with no photo.
 
-import { video, Frame, Stack, Text, Fill, Html, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, svgFragment, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export interface MemberOfMonthData extends Record<string, unknown> {
   name: string;
@@ -44,10 +45,6 @@ export default video<MemberOfMonthData>({
     fadeOut: "1.5s",
     loop: true,
   },
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-  ],
 
   editions: {
     landscape: { size: { width: 1920, height: 1080 } },
@@ -181,13 +178,10 @@ export default video<MemberOfMonthData>({
         name,
       ),
       Stack(
-        { direction: "row", gap: px(14), align: "center", height: px(26), style: roleIn },
-        Frame({
-          width: px(46),
-          height: px(3),
-          fill: jade,
-          style: { transformOrigin: "left center", transform: `scaleX(${ruleP.toFixed(3)})` },
-        }),
+        { direction: "row", gap: px(14), align: "center", height: px(26), motion: roleIn },
+        Frame({ width: px(46), height: px(3) },
+          Frame({ width: px(46) * ruleP, height: px(3), fill: jade })),
+
         Text(
           { variant: "title", size: px(23), weight: 500, letterSpacing: px(0.6), color: std.color.alpha(PORCELAIN, 0.66) },
           `${role} · ${location}`,
@@ -197,7 +191,7 @@ export default video<MemberOfMonthData>({
         {
           width: "fill",
           height: pick({ portrait: px(250), square: px(215), wide: px(210) }),
-          style: { ...(quoteIn as object), opacity: (quoteIn as { opacity: number }).opacity * quoteDim },
+          motion: quoteIn, style: { opacity: quoteDim },
         },
         Frame(
           { x: wide ? px(-8) : Math.round(copyW / 2) - px(170), y: px(4), width: px(88), height: px(92) },
@@ -232,7 +226,7 @@ export default video<MemberOfMonthData>({
           pad: { x: px(28) },
           radius: px(4),
           fill: std.color.alpha(jade, 0.13),
-          style: { ...(plateIn as object), boxShadow: `inset 0 0 0 ${px(2)}px ${std.color.alpha(jade, 0.6)}` },
+          motion: plateIn, style: { border: `${px(2)}px solid ${std.color.alpha(jade, 0.6)}` },
         },
         Frame({ width: px(10), height: px(10), radius: px(5), fill: jade }),
         Frame(
@@ -250,7 +244,7 @@ export default video<MemberOfMonthData>({
           weight: 500,
           letterSpacing: px(1.4),
           color: std.color.alpha(PORCELAIN, 0.5),
-          style: ctaIn,
+          motion: ctaIn,
         },
         ctaUrl,
       ),
@@ -260,9 +254,9 @@ export default video<MemberOfMonthData>({
       {
         width: medal,
         height: medal,
-        style: {
-          ...(medalIn as object),
-          transform: `${(medalIn as { transform: string }).transform} rotate(${sway.toFixed(2)}deg)`,
+        motion: {
+          ...medalIn, rotate: sway,
+          style: `opacity:${medalIn.opacity};transform:translateY(${medalIn.y}px) scale(${medalIn.scale}) rotate(${sway}deg)`,
         },
       },
       Frame({
@@ -270,10 +264,10 @@ export default video<MemberOfMonthData>({
         y: px(20),
         width: medal - px(20),
         height: medal - px(20),
-        radius: "50%",
-        style: { boxShadow: `0 ${px(40)}px ${px(80)}px rgba(0,0,0,0.55)` },
+        radius: (medal - px(20)) / 2, fill: "rgba(0,0,0,0)",
+        shadow: { offsetY: px(40), blur: px(80), color: "rgba(0,0,0,0.55)" },
       }),
-      Html({ width: medal, height: medal, html: medalSvg }),
+      Vector({ width: medal, height: medal }, ...svgFragment(medalSvg)),
       Frame(
         { x: 0, y: 0, width: medal, height: medal },
         Stack(
@@ -299,36 +293,17 @@ export default video<MemberOfMonthData>({
       { id: "stage", width, height },
       Fill({ color: WALL }),
       // Wide warm wash: the room.
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: `${wide ? 30 : 50}% ${coneY}%`,
-          size: `${coneW * 1.4}% ${coneW * 1.15}%`,
-          stops: [
-            std.color.alpha("#FFE6BE", 0.3 * bloom),
-            std.color.alpha("#FFE6BE", 0.09 * bloom),
-            "transparent",
-          ],
-        },
-      }),
-      // Tight hot spot: the light actually on the piece.
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: `${wide ? 27 : 50}% ${coneY + (wide ? 12 : 4)}%`,
-          size: `${coneW * 0.5}% ${coneW * 0.62}%`,
-          stops: [
-            std.color.alpha("#FFF2DC", 0.34 * bloom),
-            std.color.alpha("#FFF2DC", 0.05 * bloom),
-            "transparent",
-          ],
-        },
-      }),
+      radial(width, height, wide ? 0.3 : 0.5, coneY / 100, coneW * 0.014, coneW * 0.0115, [
+        std.color.alpha("#FFE6BE", 0.3 * bloom), std.color.alpha("#FFE6BE", 0.09 * bloom), "rgba(255,230,190,0)",
+      ]),
+      radial(width, height, wide ? 0.27 : 0.5, (coneY + (wide ? 12 : 4)) / 100, coneW * 0.005, coneW * 0.0062, [
+        std.color.alpha("#FFF2DC", 0.34 * bloom), std.color.alpha("#FFF2DC", 0.05 * bloom), "rgba(255,242,220,0)",
+      ]),
       Fill({
         gradient: {
           kind: "linear",
           angle: "180deg",
-          stops: ["rgba(0,0,0,0.42)", "transparent 30%", "transparent 58%", "rgba(0,0,0,0.58)"],
+          stops: ["rgba(0,0,0,0.42) 0%", "rgba(0,0,0,0) 30%", "rgba(0,0,0,0) 58%", "rgba(0,0,0,0.58) 100%"],
         },
       }),
       Stack(

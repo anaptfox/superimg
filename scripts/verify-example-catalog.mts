@@ -29,8 +29,11 @@ const EXAMPLES_ROOT = path.join(REPO_ROOT, "examples");
 const CATALOG_PATH = path.join(EXAMPLES_ROOT, "_templates.json");
 
 // The public playground hosts deterministic definitions in a passive Player.
-// This standalone lesson is exercised with InteractivePlayer instead.
-const STANDALONE_INTERACTIVE = new Set(["basics/request-journey"]);
+// These standalone interactive lessons/studies are exercised with InteractivePlayer instead.
+const STANDALONE_INTERACTIVE = new Set([
+  "basics/request-journey",
+  "basics/bounce-study",
+]);
 
 const EXAMPLE_CATEGORIES = [
   "basics",

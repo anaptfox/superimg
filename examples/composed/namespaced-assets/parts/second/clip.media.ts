@@ -1,4 +1,5 @@
-import { Html, image } from "@foxworth/superimg";
+import { label } from "../../../labels.js";
+import { Frame, Image, image } from "@foxworth/superimg";
 
 export default image({
   size: { width: 640, height: 360 },
@@ -10,8 +11,11 @@ export default image({
     },
   },
   render(ctx) {
-    return Html({
-      html: `<div style="width:100%;height:100%;display:grid;place-items:center;gap:22px;background:#37213b;color:#fff;font:700 48px system-ui"><img src="${ctx.asset("logo")}" width="144" height="144" alt="cyan square logo"><span>second — cyan square</span></div>`,
-    });
+    return Frame(
+      { width: 640, height: 360, fill: "#37213b" },
+      Frame({ x: 248, y: 34, width: 144, height: 144 },
+        Image({ src: ctx.asset("logo"), fit: "contain", alt: "cyan square logo" })),
+      label("second — cyan square", { x: 0, y: 245, width: 640 }, { size: 48, color: "#fff", align: "center" }),
+    );
   },
 });

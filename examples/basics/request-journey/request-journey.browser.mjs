@@ -1,8 +1,8 @@
 // Start the Vite host from README.md, then run this file from the repo root.
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 
-const browser = await chromium.launch({ headless: true });
+const browser = await launchWebKit({ headless: true });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 960 } });
   const errors = [];

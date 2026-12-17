@@ -1,8 +1,13 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame } from "@foxworth/superimg";
 
 export default define({
   config: { width: 1200, height: 675 },
   render() {
-    return Html({ id: "result", width: "fill", height: "fill", html: `<main style="width:100%;height:100%;background:#f4f1ea;color:#101820;display:grid;place-items:center;font:700 72px system-ui"><div>RESULT<br><span style="font-size:30px;color:#287965">THE SIGNAL ARRIVES</span></div></main>` });
+    return Frame(
+      { id: "result", width: 1200, height: 675, fill: "#f4f1ea" },
+      label("RESULT", { x: 0, y: 276, width: 1200 }, { size: 72, color: "#101820", align: "center" }),
+      label("THE SIGNAL ARRIVES", { x: 0, y: 362, width: 1200 }, { size: 30, color: "#287965", align: "center" }),
+    );
   },
 });

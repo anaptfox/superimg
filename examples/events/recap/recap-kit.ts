@@ -1,3 +1,4 @@
+import { radial } from "../../radial.js";
 // Shared film language for the recap scenes: one palette, one chrome, one
 // picture generator. Every scene draws the same frame so the cuts read as a
 // single film instead of three title cards.
@@ -12,11 +13,6 @@ export const DISPLAY = "'Archivo Black', Impact, sans-serif";
 export const MONO = "'IBM Plex Mono', ui-monospace, monospace";
 
 export const RECAP_FONTS = [googleFont("Archivo Black"), googleFont("Inter:wght@400;500;600;700"), googleFont("IBM Plex Mono:wght@400;500;600")];
-
-export const RECAP_CSS = [
-  "* { margin: 0; padding: 0; box-sizing: border-box; }",
-  "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-];
 
 export function rng(seed: string): () => number {
   let h = 2166136261;
@@ -106,19 +102,14 @@ export function chrome(o: ChromeOpts): MediaElement[] {
   }
   return [
     Fill({ color: FILM }),
-    Fill({
-      gradient: {
-        kind: "radial",
-        at: "50% 42%",
-        size: "110% 110%",
-        stops: ["rgba(255,255,255,0.055)", "rgba(255,255,255,0.012)", "transparent"],
-      },
-    }),
+    radial(width, height, 0.5, 0.42, 1.1, 1.1, [
+      "rgba(255,255,255,0.055)", "rgba(255,255,255,0.012)", "rgba(255,255,255,0)",
+    ]),
     Fill({
       gradient: {
         kind: "linear",
         angle: "180deg",
-        stops: ["rgba(0,0,0,0.3)", "transparent 22%", "transparent 74%", "rgba(0,0,0,0.42)"],
+        stops: ["rgba(0,0,0,0.3) 0%", "rgba(0,0,0,0) 22%", "rgba(0,0,0,0) 74%", "rgba(0,0,0,0.42) 100%"],
       },
     }),
     ...ticks,
@@ -148,7 +139,7 @@ export function chrome(o: ChromeOpts): MediaElement[] {
     Frame({
       x: inset + px(34),
       y: height - inset - px(4),
-      width: width - (inset + px(34)) * 2,
+      width: (width - (inset + px(34)) * 2) * Math.max(0, Math.min(1, progress)),
       height: px(3),
       fill: alpha(CREAM, 0.16),
       style: { opacity: reveal },
@@ -156,13 +147,11 @@ export function chrome(o: ChromeOpts): MediaElement[] {
     Frame({
       x: inset + px(34),
       y: height - inset - px(4),
-      width: width - (inset + px(34)) * 2,
+      width: (width - (inset + px(34)) * 2) * Math.max(0, Math.min(1, progress)),
       height: px(3),
       fill: PINK,
       style: {
         opacity: reveal,
-        transformOrigin: "left center",
-        transform: `scaleX(${Math.max(0, Math.min(1, progress)).toFixed(4)})`,
       },
     }),
   ];

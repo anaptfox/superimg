@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../scripts/webkit-runner.mjs";
 import { createServer } from "vite";
 import { planOutputs } from "@foxworth/superimg/runtime";
 import { film } from "./show.mts";
@@ -9,7 +9,7 @@ assert.throws(() => planOutputs(film, { for: ["400x400.mp4"] }), /square/i);
 const server = await createServer({
   root: import.meta.dirname, configFile: false, server: { host: "127.0.0.1", port: 0 },
 });
-const browser = await chromium.launch();
+const browser = await launchWebKit();
 try {
   await server.listen();
   const page = await browser.newPage();

@@ -1,7 +1,7 @@
 // Recap · scene 2 — the night itself: what it added up to, then what it looked like.
 
-import { video, Frame, Text, Html, type RenderContext } from "@foxworth/superimg";
-import { chrome, picture, CREAM, PINK, SUN, DISPLAY, MONO, RECAP_CSS, RECAP_FONTS } from "./recap-kit.js";
+import { video, Frame, Text, Vector, svgFragment, type RenderContext } from "@foxworth/superimg";
+import { chrome, picture, FILM, CREAM, PINK, SUN, DISPLAY, MONO, RECAP_FONTS } from "./recap-kit.js";
 
 export interface RecapStat {
   value: string;
@@ -25,7 +25,6 @@ export default video<RecapContentData>({
   duration: "8s",
   fps: 30,
   fonts: RECAP_FONTS,
-  inlineCss: RECAP_CSS,
   sample: {
     statsHeading: "The night in numbers",
     stats: [
@@ -73,21 +72,19 @@ export default video<RecapContentData>({
       return Frame(
         {
           x: inset + i * (colW + colGap),
-          y: headY + px(96),
+          y: headY + px(96) + (1 - p) * px(40) + onSheet * px(-60),
           width: colW,
           height: px(320),
           style: {
             opacity: (1 - onSheet) * std.interpolate(p, [0, 0.3], [0, 1], "easeOutCubic"),
-            transform: `translateY(${((1 - p) * px(40) + onSheet * px(-60)).toFixed(1)}px)`,
           },
         },
         Frame({
           x: 0,
           y: 0,
-          width: colW,
+          width: colW * p,
           height: px(4),
           fill: alpha(ink, 0.55),
-          style: { transformOrigin: "left center", transform: `scaleX(${p.toFixed(3)})` },
         }),
         Frame(
           { x: 0, y: px(26), width: colW, height: px(206) },
@@ -147,12 +144,12 @@ export default video<RecapContentData>({
           radius: px(4),
           style: {
             opacity: onSheet * (0.5 + 0.5 * near),
-            transformOrigin: "center center",
-            transform: `scale(${(0.92 + 0.12 * near).toFixed(3)})`,
-            boxShadow: `0 ${px(24)}px ${px(52)}px rgba(0,0,0,${(0.36 * near).toFixed(2)})`,
           },
+          fill: FILM,
+          motion: { scale: 0.92 + 0.12 * near, style: `transform:scale(${0.92 + 0.12 * near})` },
+          shadow: { offsetY: px(24), blur: px(52), color: `rgba(0,0,0,${0.36 * near})` },
         },
-        Html({ width: tileW, height: tileH, html: picture(`moment-${i}-${caption.length}`, tileW, tileH) }),
+        Vector({ width: tileW, height: tileH }, ...svgFragment(picture(`moment-${i}-${caption.length}`, tileW, tileH))),
         Frame({
           x: 0,
           y: 0,
@@ -192,10 +189,10 @@ export default video<RecapContentData>({
       Frame(
         {
           x: inset,
-          y: headY,
+          y: headY + onSheet * px(-40),
           width: Math.round(width * 0.7),
           height: px(70),
-          style: { opacity: 1 - onSheet, transform: `translateY(${(onSheet * px(-40)).toFixed(1)}px)` },
+          style: { opacity: 1 - onSheet },
         },
         Text(
           { variant: "display", size: px(56), weight: 400, letterSpacing: px(-1.6), fontFamily: DISPLAY, color: CREAM },
@@ -205,10 +202,10 @@ export default video<RecapContentData>({
       Frame(
         {
           x: inset,
-          y: Math.round(height * 0.14),
+          y: Math.round(height * 0.14) + (1 - onSheet) * px(30),
           width: Math.round(width * 0.7),
           height: px(70),
-          style: { opacity: onSheet, transform: `translateY(${((1 - onSheet) * px(30)).toFixed(1)}px)` },
+          style: { opacity: onSheet },
         },
         Text(
           { variant: "display", size: px(56), weight: 400, letterSpacing: px(-1.6), fontFamily: DISPLAY, color: CREAM },

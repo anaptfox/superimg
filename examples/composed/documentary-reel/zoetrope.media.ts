@@ -1,24 +1,7 @@
 // Chapter I — the zoetrope. Twelve drawings curled into a drum; the one passing
 // the viewing slot is the only one your eye is given.
-import { video, Html, googleFont } from "@foxworth/superimg";
-import {
-  AMBER,
-  BONE,
-  DUST,
-  caption,
-  clamp,
-  gateWeave,
-  grain,
-  ground,
-  revealLine,
-  rise,
-  runner,
-  slate,
-  SCRIPTS,
-  sprockets,
-  vignette,
-  voiceClip,
-} from "./reel.js";
+import { video, googleFont } from "@foxworth/superimg";
+import { clamp, caption, slate, serif, SCRIPTS, voiceClip, line, stock, runner, BONE, AMBER, DUST } from "./reel.js";
 
 const AXIS = 176;
 const CELLS = 12;
@@ -70,10 +53,6 @@ function drum(cx: number, cy: number, spin: number, build: number, lit: number):
 export default video({
   duration: "10s",
   fonts: [googleFont("Fraunces:wght@400;600"), googleFont("Inter:wght@400;500;600")],
-  inlineCss: [
-    `* { margin: 0; padding: 0; box-sizing: border-box; }
-     body { font-family: Inter, system-ui, sans-serif; overflow: hidden; }`,
-  ],
   // Standalone renders of this chapter carry their own narration; the reel
   // attaches the same clip per scene so it lands on the composed timeline.
   audio: { clips: [voiceClip(SCRIPT)] },
@@ -103,29 +82,11 @@ export default video({
     const words = ctx.track({ id: "ch1-voice", words: data.words }).transcript().all();
     const capOp = std.interpolate(t.in("build"), [0.3, 0.8], [0, 1], "easeOutCubic");
 
-    return Html({ width: "fill", height: "fill", html: `
-<div style="${std.css({ width, height, background: ground(), position: "relative", overflow: "hidden" })}">
-  <div style="position:absolute;inset:0;transform:${gateWeave(timeline.frame)}">
-    ${sprockets(height, width, timeline.seconds * 1.6)}
-    ${slate({ width, height, chapter: data.chapter, year: data.year, ruleP: plateP, op: plateP })}
-
-    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="position:absolute;inset:0">
-      ${drum(1352, 452, spin, built, slotLit)}
-    </svg>
-
-    <div style="position:absolute;left:${AXIS}px;top:250px;width:560px">
-      ${revealLine(
-        `<p style="font-family:Fraunces,Georgia,serif;font-size:88px;font-weight:600;color:${BONE};line-height:1.04;letter-spacing:-0.025em">${std.text.escapeHtml(data.heading)}</p>`,
-        headP,
-        104,
-      )}
-      <p style="margin-top:30px;font-size:28px;line-height:1.58;color:${DUST};${rise(bodyP, 16)}">${std.text.escapeHtml(data.body)}</p>
-    </div>
-
-    ${caption(words, capOp)}
-    ${vignette()}
-    ${grain(width, height, (timeline.frame % 5) + 1)}
-  </div>
-</div>` });
+    const picture = drum(1352, 452, spin, built, slotLit);
+    return stock(width, height, timeline, picture,
+      slate(width, height, data.chapter, data.year, plateP),
+      line(AXIS, 250, 760, data.heading, 88, headP, serif),
+      line(AXIS, 376, 560, data.body, 28, bodyP, { height: 160, color: DUST, rise: 16 }),
+      caption(words, capOp, height));
   },
 });

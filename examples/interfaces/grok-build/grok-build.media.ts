@@ -1,4 +1,17 @@
-import { define, Html, type RenderContext } from "@foxworth/superimg";
+import {
+  define,
+  Frame,
+  googleFont,
+  Spacer,
+  Stack,
+  Text,
+  Vector,
+  vector,
+  type MediaMotionValue,
+  type MediaNode,
+  type RenderContext,
+  type TextRun,
+} from "@foxworth/superimg";
 
 export interface PlanLine {
   num: string;
@@ -29,6 +42,8 @@ export interface GrokBuildData extends Record<string, unknown> {
   modes: { idle: string; afterApprove: string };
 }
 
+const MONO = "'JetBrains Mono', 'SF Mono', ui-monospace, Menlo, Consolas, monospace";
+
 const C = {
   page: "#000000",
   chrome: "#0c0c0c",
@@ -36,20 +51,103 @@ const C = {
   borderSoft: "#1e1e1e",
   text: "#e9e9e9",
   soft: "#9c9c9c",
-  muted: "#6e6e6e",
-  dim: "#3f3f3f",
-  done: "#5f5f5f",
+  muted: "#787878",
+  dim: "#626262",
+  done: "#686868",
   traffic: "#3a3a3a",
 };
 
-const SPIN = ["◐", "◓", "◑", "◒"] as const;
 const BAR_WIDTH = 34;
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;");
+function chevronIcon(size: number, color: string): MediaNode {
+  const s = size * 0.58;
+  return Frame(
+    { width: size * 0.72, height: size * 1.45 },
+    Vector(
+      {
+        x: 0,
+        y: (size * 1.45 - s) / 2,
+        width: s,
+        height: s,
+        viewBox: { x: 0, y: 0, width: 14, height: 14 },
+      },
+      vector.path({
+        d: "M4 2.5L9.5 7L4 11.5",
+        fill: "none",
+        stroke: color,
+        strokeWidth: 2,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      }),
+    ),
+  );
+}
+
+function diamondIcon(size: number, color: string): MediaNode {
+  const s = size * 0.55;
+  return Frame(
+    { width: size * 0.72, height: size * 1.45 },
+    Vector(
+      {
+        x: 0,
+        y: (size * 1.45 - s) / 2,
+        width: s,
+        height: s,
+        viewBox: { x: 0, y: 0, width: 14, height: 14 },
+      },
+      vector.path({ d: "M7 1.5L12.5 7L7 12.5L1.5 7Z", fill: color }),
+    ),
+  );
+}
+
+function checkIcon(size: number, color: string): MediaNode {
+  const s = size * 0.62;
+  return Frame(
+    { width: size * 0.85, height: size * 1.45 },
+    Vector(
+      {
+        x: 0,
+        y: (size * 1.45 - s) / 2,
+        width: s,
+        height: s,
+        viewBox: { x: 0, y: 0, width: 16, height: 16 },
+      },
+      vector.path({
+        d: "M3 8.5L6.5 12L13 4.5",
+        fill: "none",
+        stroke: color,
+        strokeWidth: 1.8,
+        strokeLinecap: "round",
+        strokeLinejoin: "round",
+      }),
+    ),
+  );
+}
+
+function spinnerIcon(size: number, color: string, step: number): MediaNode {
+  const s = size * 0.62;
+  // 4-phase half-filled circle matching ◐ ◓ ◑ ◒
+  const halfPaths = [
+    "M8 2 A6 6 0 0 0 8 14 Z",
+    "M2 8 A6 6 0 0 1 14 8 Z",
+    "M8 2 A6 6 0 0 1 8 14 Z",
+    "M2 8 A6 6 0 0 0 14 8 Z",
+  ];
+  const d = halfPaths[step % 4]!;
+  return Frame(
+    { width: size * 0.85, height: size * 1.45 },
+    Vector(
+      {
+        x: 0,
+        y: (size * 1.45 - s) / 2,
+        width: s,
+        height: s,
+        viewBox: { x: 0, y: 0, width: 16, height: 16 },
+      },
+      vector.circle({ cx: 8, cy: 8, r: 6, fill: "none", stroke: color, strokeWidth: 1.4 }),
+      vector.path({ d, fill: color }),
+    ),
+  );
 }
 
 export default define<GrokBuildData>({
@@ -92,6 +190,7 @@ export default define<GrokBuildData>({
     height: 1080,
     fps: 30,
     duration: "13s",
+    fonts: [googleFont("JetBrains+Mono:wght@400;500;600")],
   },
   render(ctx: RenderContext<GrokBuildData>) {
     const { std, width, height, data, timeline } = ctx;
@@ -108,92 +207,156 @@ export default define<GrokBuildData>({
 
     const fs = 20;
     const small = fs * 0.9;
+    const lineH = Math.round(fs * 1.6);
     const cardW = Math.min(width - 280, 1280);
     const cardH = Math.min(height - 140, 900);
+    const cardX = Math.round((width - cardW) / 2);
+    const cardY = Math.round((height - cardH) / 2);
+    const chromeH = 44;
+    const bodyPadX = 18;
+    const bodyPadY = 14;
+    const innerW = cardW - bodyPadX * 2;
+    const bodyH = cardH - chromeH;
 
-    const enter = (p: number) => {
+    const enter = (p: number): { p: number; motion: MediaMotionValue } => {
       const e = std.interpolate(p, [0, 1], [0, 1], "easeOutCubic");
+      const y = (1 - e) * 10;
       return {
         p: e,
-        style: `opacity:${e};transform:translateY(${(1 - e) * 10}px);`,
+        motion: {
+          y,
+          opacity: e,
+          phase: "steady",
+          style: `opacity:${e};transform:translateY(${y}px)`,
+        },
       };
     };
-    const win = (p: number, start: number, span: number) =>
-      std.clamp01((p - start) / span);
+    const win = (p: number, start: number, span: number) => std.clamp01((p - start) / span);
 
     const intro = t.motion({ during: "boot", y: 20, scale: 0.992, exit: false });
     const blink = std.text.cursor(timeline.seconds, 1 / 1.06) ? 1 : 0;
-    const spinGlyph = SPIN[Math.floor(timeline.seconds / 0.18) % SPIN.length];
+    const spinStep = Math.floor(timeline.seconds / 0.18) % 4;
 
     // ---- prompt typing ------------------------------------------------------
     const promptP = t.in("prompt");
     const typedChars = Math.floor(std.clamp01(promptP / 0.88) * data.prompt.length);
     const promptDone = promptP >= 0.88 || t.in("think") > 0;
-    const promptText = escapeHtml(
-      promptDone ? data.prompt : data.prompt.slice(0, typedChars),
-    );
+    const promptText = promptDone ? data.prompt : data.prompt.slice(0, typedChars);
     const promptVisible = t.in("boot") > 0.4 || promptP > 0;
 
     // ---- think --------------------------------------------------------------
     const thinkP = t.in("think");
     const thinkEnter = enter(win(thinkP, 0, 0.35));
     const thoughtVal =
-      thinkP > 0
-        ? Math.min(data.thoughtSeconds, thinkP * data.thoughtSeconds * 1.15)
-        : 0;
+      thinkP > 0 ? Math.min(data.thoughtSeconds, thinkP * data.thoughtSeconds * 1.15) : 0;
     const thoughtShown =
-      t.in("plan") > 0 || t.in("agents") > 0 || t.in("progress") > 0 || t.in("approve") > 0 || t.in("hold") > 0
+      t.in("plan") > 0 ||
+      t.in("agents") > 0 ||
+      t.in("progress") > 0 ||
+      t.in("approve") > 0 ||
+      t.in("hold") > 0
         ? data.thoughtSeconds
         : thoughtVal;
 
     // ---- plan ---------------------------------------------------------------
     const planP = t.in("plan");
     const planHead = enter(win(planP, 0, 0.18));
-    const planLinesHtml = data.planLines
-      .map((line, i) => {
-        const row = enter(win(planP, 0.12 + i * 0.08, 0.14));
-        if (row.p <= 0) return "";
-        const fg =
-          line.tone === "heading" ? C.text : line.tone === "body" ? C.soft : C.dim;
-        return `<div style="${row.style}"><span style="color:${C.dim};display:inline-block;width:28px;">${escapeHtml(line.num)}</span><span style="color:${fg};">${escapeHtml(line.text)}</span></div>`;
-      })
-      .join("");
+    const planLineNodes: MediaNode[] = [];
+    for (let i = 0; i < data.planLines.length; i++) {
+      const line = data.planLines[i]!;
+      const row = enter(win(planP, 0.12 + i * 0.08, 0.14));
+      if (row.p <= 0) continue;
+      const fg = line.tone === "heading" ? C.text : line.tone === "body" ? C.soft : C.dim;
+      planLineNodes.push(
+        Stack(
+          {
+            direction: "row",
+            width: innerW,
+            height: lineH,
+            align: "center",
+            motion: row.motion,
+          },
+          Frame(
+            { width: 28 },
+            Text({ fontFamily: MONO, size: fs, lineHeight: 1.55, color: C.dim }, line.num),
+          ),
+          line.text.length > 0
+            ? Text({ fontFamily: MONO, size: fs, lineHeight: 1.55, color: fg }, line.text)
+            : Frame({ width: 1, height: lineH }),
+        ),
+      );
+    }
+
     const hotkeysEnter = enter(win(planP, 0.72, 0.2));
     const approveP = t.in("approve");
     const approveActive = approveP > 0.35 || t.in("hold") > 0;
-    const hotkeysHtml = data.hotkeys
-      .map((hk) => {
-        const isApprove = hk.key === "a" && approveActive;
-        const keyColor = isApprove ? C.text : C.text;
-        const labelColor = isApprove ? C.text : C.muted;
-        const bg = isApprove ? "rgba(233,233,233,0.08)" : "transparent";
-        return `<span style="padding:1px 8px 1px 0;border-radius:2px;background:${bg};"><span style="color:${keyColor};">[${escapeHtml(hk.key)}]</span><span style="color:${labelColor};">${escapeHtml(hk.label)}</span></span>`;
-      })
-      .join("");
+    const hotkeyNodes = data.hotkeys.map((hk) => {
+      const isApprove = hk.key === "a" && approveActive;
+      const labelColor = isApprove ? C.text : C.muted;
+      return Frame(
+        {
+          ...(isApprove ? { fill: "rgba(233,233,233,0.08)" } : {}),
+          radius: 2,
+          pad: { left: 2, right: 10, y: 1 },
+        },
+        Text({
+          fontFamily: MONO,
+          size: fs,
+          lineHeight: 1.55,
+          color: labelColor,
+          runs: [
+            { text: `[${hk.key}]`, color: C.text },
+            { text: hk.label, color: labelColor },
+          ],
+        }),
+      );
+    });
 
     // ---- subagents ----------------------------------------------------------
     const agentsP = t.in("agents");
     const agentsHead = enter(win(agentsP, 0, 0.15));
     const runningCount = data.subagents.filter((s) => s.status === "running").length;
     const doneCount = data.subagents.filter((s) => s.status === "done").length;
-    // Flip first two "running" to done mid-agents, keep last two spinning
-    const agentsHtml = data.subagents
-      .map((agent, i) => {
-        const row = enter(win(agentsP, 0.1 + i * 0.07, 0.14));
-        if (row.p <= 0) return "";
-        const flipDone =
-          agent.status === "running" && i < 2 && win(agentsP, 0.55 + i * 0.12, 0.15) >= 1;
-        const isDone = agent.status === "done" || flipDone;
-        const icon = isDone
-          ? `<span style="color:${C.done};">✓</span>`
-          : `<span style="color:${C.text};">${spinGlyph}</span>`;
-        const labelColor = isDone ? C.done : C.soft;
-        return `<div style="${row.style}">${icon} <span style="color:${labelColor};">${escapeHtml(agent.label)}</span> <span style="color:${C.dim};">${escapeHtml(agent.role)}</span></div>`;
-      })
-      .join("");
+
+    const agentNodes: MediaNode[] = [];
+    for (let i = 0; i < data.subagents.length; i++) {
+      const agent = data.subagents[i]!;
+      const row = enter(win(agentsP, 0.1 + i * 0.07, 0.14));
+      if (row.p <= 0) continue;
+      const flipDone =
+        agent.status === "running" && i < 2 && win(agentsP, 0.55 + i * 0.12, 0.15) >= 1;
+      const isDone = agent.status === "done" || flipDone;
+      const labelColor = isDone ? C.done : C.soft;
+
+      agentNodes.push(
+        Stack(
+          {
+            direction: "row",
+            height: Math.round(fs * 1.55),
+            align: "center",
+            gap: 6,
+            motion: row.motion,
+          },
+          isDone ? checkIcon(fs, C.done) : spinnerIcon(fs, C.text, spinStep),
+          Text({
+            fontFamily: MONO,
+            size: fs,
+            lineHeight: 1.45,
+            color: labelColor,
+            runs: [
+              { text: `${agent.label} `, color: labelColor },
+              { text: agent.role, color: C.dim },
+            ],
+          }),
+        ),
+      );
+    }
+
     const liveRunning = Math.max(
       0,
-      runningCount - (win(agentsP, 0.55, 0.15) >= 1 ? 1 : 0) - (win(agentsP, 0.67, 0.15) >= 1 ? 1 : 0),
+      runningCount -
+        (win(agentsP, 0.55, 0.15) >= 1 ? 1 : 0) -
+        (win(agentsP, 0.67, 0.15) >= 1 ? 1 : 0),
     );
     const liveDone = doneCount + (runningCount - liveRunning);
 
@@ -211,10 +374,10 @@ export default define<GrokBuildData>({
     const pct =
       progressLocal <= 0
         ? pctBase
-        : pctBase + (pctEnd - pctBase) * std.interpolate(Math.min(1, progressLocal), [0, 1], [0, 1], "linear");
-    const filled = Math.round((pct / 100) * BAR_WIDTH);
-    const bar =
-      "█".repeat(Math.max(0, filled)) + " ".repeat(Math.max(0, BAR_WIDTH - filled));
+        : pctBase +
+          (pctEnd - pctBase) * std.interpolate(Math.min(1, progressLocal), [0, 1], [0, 1], "linear");
+    const barTrackW = Math.round(BAR_WIDTH * small * 0.6);
+    const barFillW = Math.max(2, Math.round((pct / 100) * barTrackW));
     const turnBase = 12.4;
     const tokBase = 41.2;
     const workClock = Math.max(
@@ -225,39 +388,118 @@ export default define<GrokBuildData>({
     const tokens = tokBase + workClock * 12;
 
     // ---- mode ---------------------------------------------------------------
-    const mode =
-      approveActive || t.in("hold") > 0 ? data.modes.afterApprove : data.modes.idle;
+    const mode = approveActive || t.in("hold") > 0 ? data.modes.afterApprove : data.modes.idle;
 
-    // ---- block visibility ---------------------------------------------------
-    const thoughtHtml =
-      thinkEnter.p > 0 || t.in("plan") > 0
-        ? `<div style="color:${C.muted};margin-bottom:${fs * 0.55}px;${thinkEnter.p > 0 && t.in("plan") <= 0 ? thinkEnter.style : ""}">◆ Thought for ${thoughtShown.toFixed(1)}s</div>`
-        : "";
+    // ---- workspace runs -----------------------------------------------------
+    const workspaceParts = data.workspace.split(" · ");
+    const workspaceRuns: TextRun[] = [];
+    workspaceParts.forEach((part, idx) => {
+      if (idx > 0) workspaceRuns.push({ text: " · ", color: C.dim });
+      workspaceRuns.push({ text: part, color: C.muted });
+    });
 
-    const planHtml =
-      planHead.p > 0 || t.in("agents") > 0 || t.in("progress") > 0 || t.in("approve") > 0 || t.in("hold") > 0
-        ? `
-      <div style="margin-bottom:${fs * 0.55}px;${planHead.p < 1 && t.in("agents") <= 0 ? planHead.style : ""}">
-        <div style="display:flex;align-items:center;color:${C.dim};overflow:hidden;white-space:nowrap;">
-          <span style="flex:1;overflow:hidden;">────────────────────────────────────────────</span>
-          <span style="color:${C.text};padding:0 8px;">${escapeHtml(data.planTitle)}</span>
-          <span style="flex:1;overflow:hidden;text-align:right;">────────────────────────────────────────────</span>
-          <span style="color:${C.muted};padding-left:10px;">×</span>
-        </div>
-        <div style="padding:8px 0 4px;">${planLinesHtml}</div>
-        <div style="color:${C.dim};overflow:hidden;white-space:nowrap;">──────────────────────────────────────────────────────────────────────────────────────────────────</div>
-        <div style="padding-top:6px;${hotkeysEnter.p < 1 && t.in("agents") <= 0 ? hotkeysEnter.style : ""}">${hotkeysHtml}</div>
-      </div>`
-        : "";
+    // ---- blocks -------------------------------------------------------------
+    const thoughtVisible = thinkEnter.p > 0 || t.in("plan") > 0;
+    const thoughtNode = thoughtVisible
+      ? Stack(
+          {
+            direction: "row",
+            width: innerW,
+            height: Math.round(fs * 2.1),
+            align: "center",
+            gap: 6,
+            pad: { bottom: fs * 0.55 },
+            ...(thinkEnter.p > 0 && t.in("plan") <= 0 ? { motion: thinkEnter.motion } : {}),
+          },
+          diamondIcon(fs, C.muted),
+          Text(
+            { fontFamily: MONO, size: fs, lineHeight: 1.55, color: C.muted },
+            `Thought for ${thoughtShown.toFixed(1)}s`,
+          ),
+        )
+      : null;
 
-    const agentsBlock =
-      agentsHead.p > 0 || t.in("progress") > 0 || t.in("approve") > 0 || t.in("hold") > 0
-        ? `
-      <div style="border:0.5px solid ${C.borderSoft};border-radius:3px;padding:8px 12px;margin-bottom:${fs * 0.55}px;${agentsHead.p < 1 && t.in("progress") <= 0 ? agentsHead.style : ""}">
-        <div style="color:${C.muted};margin-bottom:6px;">subagents <span style="color:${C.dim};">— ${liveRunning} running, ${liveDone} done</span></div>
-        <div style="display:grid;grid-template-columns:1fr 1fr;gap:2px 20px;">${agentsHtml}</div>
-      </div>`
-        : "";
+    const planVisible =
+      planHead.p > 0 ||
+      t.in("agents") > 0 ||
+      t.in("progress") > 0 ||
+      t.in("approve") > 0 ||
+      t.in("hold") > 0;
+    const planNode = planVisible
+      ? Stack(
+          {
+            direction: "column",
+            width: innerW,
+            pad: { bottom: fs * 0.55 },
+            ...(planHead.p < 1 && t.in("agents") <= 0 ? { motion: planHead.motion } : {}),
+          },
+          Stack(
+            { direction: "row", width: innerW, height: Math.round(fs * 1.55), align: "center", gap: 10 },
+            Frame({ width: "fill", height: 1, fill: C.dim }),
+            Text({ fontFamily: MONO, size: fs, lineHeight: 1.5, color: C.text }, data.planTitle),
+            Frame({ width: "fill", height: 1, fill: C.dim }),
+            Text({ fontFamily: MONO, size: fs, lineHeight: 1.5, color: C.muted }, "×"),
+          ),
+          Stack(
+            { direction: "column", width: innerW, pad: { top: 8, bottom: 4 } },
+            ...planLineNodes,
+          ),
+          Frame({ width: innerW, height: 1, fill: C.dim }),
+          Stack(
+            {
+              direction: "row",
+              width: innerW,
+              height: Math.round(fs * 1.9),
+              align: "center",
+              gap: 6,
+              pad: { top: 6 },
+              ...(hotkeysEnter.p < 1 && t.in("agents") <= 0 ? { motion: hotkeysEnter.motion } : {}),
+            },
+            ...hotkeyNodes,
+          ),
+        )
+      : null;
+
+    const agentsVisible =
+      agentsHead.p > 0 || t.in("progress") > 0 || t.in("approve") > 0 || t.in("hold") > 0;
+    const agentsNode = agentsVisible
+      ? Stack(
+          {
+            direction: "column",
+            width: innerW,
+            pad: { bottom: fs * 0.55 },
+            ...(agentsHead.p < 1 && t.in("progress") <= 0 ? { motion: agentsHead.motion } : {}),
+          },
+          Stack(
+            {
+              direction: "column",
+              width: innerW,
+              border: `0.5px solid ${C.borderSoft}`,
+              radius: 3,
+              pad: { x: 12, y: 8 },
+              gap: 6,
+            },
+            Text({
+              fontFamily: MONO,
+              size: fs,
+              lineHeight: 1.5,
+              color: C.muted,
+              runs: [
+                { text: "subagents ", color: C.muted },
+                { text: `— ${liveRunning} running, ${liveDone} done`, color: C.dim },
+              ],
+            }),
+            Stack(
+              {
+                columns: 2,
+                width: innerW - 24,
+                gap: 6,
+              },
+              ...agentNodes,
+            ),
+          ),
+        )
+      : null;
 
     const progressOpacity =
       t.in("progress") > 0 || t.in("approve") > 0 || t.in("hold") > 0
@@ -266,86 +508,179 @@ export default define<GrokBuildData>({
           ? win(t.in("agents"), 0.7, 0.3)
           : 0;
 
-    const cursorHtml = `<span style="background:${C.text};width:7px;height:${fs * 0.85}px;display:inline-block;vertical-align:-2px;opacity:${blink};"></span>`;
+    const cursorBlock = () =>
+      Frame({
+        width: 7,
+        height: Math.round(fs * 0.85),
+        fill: C.text,
+        opacity: blink,
+      });
 
-    return Html({ id: "grok-build-terminal", width: "fill", height: "fill", html: `
-      <style>
-        * { box-sizing: border-box; margin: 0; }
-        .mono {
-          font-family: 'SF Mono', ui-monospace, Menlo, Consolas, 'DejaVu Sans Mono', monospace;
-          font-variant-ligatures: none;
-          -webkit-font-smoothing: antialiased;
-        }
-      </style>
-      <div class="mono" style="${std.css({
-        width,
-        height,
-        background: C.page,
-        color: C.text,
-        fontSize: fs,
-        lineHeight: 1.65,
-      }, std.css.center())}">
-        <main style="
-          width:${cardW}px;
-          height:${cardH}px;
-          background:${C.page};
-          border:0.5px solid ${C.border};
-          border-radius:8px;
-          overflow:hidden;
-          display:flex;
-          flex-direction:column;
-          box-shadow:0 28px 80px rgba(0,0,0,0.65);
-          opacity:${intro.opacity};
-          ${intro.style}
-        ">
-          <div style="
-            display:flex;align-items:center;gap:10px;
-            padding:10px 14px;
-            background:${C.chrome};border-bottom:0.5px solid ${C.border};
-            flex:none;
-          ">
-            <span style="width:12px;height:12px;border-radius:50%;background:${C.traffic};"></span>
-            <span style="width:12px;height:12px;border-radius:50%;background:${C.traffic};"></span>
-            <span style="width:12px;height:12px;border-radius:50%;background:${C.traffic};"></span>
-            <span style="margin-left:8px;color:${C.muted};font-size:${small}px;">grok</span>
-          </div>
+    const chromeNode = Frame(
+      { id: "chrome", width: cardW, height: chromeH, fill: C.chrome },
+      Stack(
+        {
+          direction: "row",
+          width: cardW,
+          height: chromeH,
+          align: "center",
+          gap: 10,
+          pad: { x: 14 },
+        },
+        Frame({ width: 12, height: 12, radius: 6, fill: C.traffic }),
+        Frame({ width: 12, height: 12, radius: 6, fill: C.traffic }),
+        Frame({ width: 12, height: 12, radius: 6, fill: C.traffic }),
+        Frame(
+          { pad: { left: 8 } },
+          Text({ fontFamily: MONO, size: small, color: C.muted }, "grok"),
+        ),
+      ),
+      Frame({ x: 0, y: chromeH - 1, width: cardW, height: 1, fill: C.border }),
+    );
 
-          <div style="
-            flex:1;min-height:0;
-            padding:14px 18px;
-            display:flex;flex-direction:column;
-            overflow:hidden;
-          ">
-            <div style="display:flex;justify-content:space-between;color:${C.muted};border-bottom:0.5px solid ${C.borderSoft};padding-bottom:8px;margin-bottom:12px;font-size:${small}px;">
-              <span>${escapeHtml(data.workspace).split(" · ").join(` <span style="color:${C.dim};">·</span> `)}</span>
-              <span>[turn: ${turnSec.toFixed(1)}s, ↓${tokens.toFixed(1)}k] <span style="color:${C.dim};">[×]</span></span>
-            </div>
+    const statusBar = Stack(
+      { direction: "column", width: innerW, pad: { bottom: 12 } },
+      Stack(
+        {
+          direction: "row",
+          width: innerW,
+          height: Math.round(small * 1.9),
+          align: "center",
+          justify: "space-between",
+          pad: { bottom: 8 },
+        },
+        Text({ fontFamily: MONO, size: small, color: C.muted, runs: workspaceRuns }),
+        Text({
+          fontFamily: MONO,
+          size: small,
+          color: C.muted,
+          tabularNums: true,
+          runs: [
+            { text: `[turn: ${turnSec.toFixed(1)}s, ↓${tokens.toFixed(1)}k] `, color: C.muted },
+            { text: "[×]", color: C.dim },
+          ],
+        }),
+      ),
+      Frame({ width: innerW, height: 1, fill: C.borderSoft }),
+    );
 
-            ${
-              promptVisible
-                ? `<div style="margin-bottom:10px;"><span style="color:${C.text};">❯</span> <span style="color:${C.soft};">${promptText}</span>${!promptDone ? cursorHtml : ""}</div>`
-                : ""
-            }
+    const promptRow = promptVisible
+      ? Stack(
+          {
+            direction: "row",
+            width: innerW,
+            height: Math.round(fs * 2.05),
+            align: "center",
+            gap: 6,
+            pad: { bottom: 10 },
+          },
+          chevronIcon(fs, C.text),
+          ...(promptText.length > 0
+            ? [Text({ fontFamily: MONO, size: fs, lineHeight: 1.55, color: C.soft }, promptText)]
+            : []),
+          ...(!promptDone ? [cursorBlock()] : []),
+        )
+      : null;
 
-            ${thoughtHtml}
-            ${planHtml}
-            ${agentsBlock}
+    const progressRow = Stack(
+      {
+        direction: "row",
+        width: innerW,
+        height: Math.round(small * 1.8),
+        align: "center",
+        gap: 2,
+        pad: { bottom: 8 },
+        opacity: progressOpacity,
+      },
+      Text({ fontFamily: MONO, size: small, color: C.muted }, "|"),
+      Frame(
+        { width: barTrackW, height: Math.round(small * 0.9) },
+        Frame({
+          x: 0,
+          y: 0,
+          width: barFillW,
+          height: Math.round(small * 0.9),
+          fill: C.soft,
+        }),
+      ),
+      Text(
+        { fontFamily: MONO, size: small, color: C.muted, tabularNums: true },
+        ` ${pct.toFixed(2)}%|`,
+      ),
+    );
 
-            <div style="flex:1;"></div>
+    const bottomBar = Stack(
+      { direction: "column", width: innerW },
+      Frame({ width: innerW, height: 1, fill: C.borderSoft }),
+      Stack(
+        {
+          direction: "row",
+          width: innerW,
+          height: Math.round(fs * 1.9),
+          align: "center",
+          gap: 8,
+          pad: { top: 8 },
+        },
+        chevronIcon(fs, C.text),
+        cursorBlock(),
+        Spacer(),
+        Text({
+          fontFamily: MONO,
+          size: small,
+          color: C.muted,
+          runs: [
+            { text: data.model, color: C.muted },
+            { text: " · ", color: C.dim },
+            { text: mode, color: C.muted },
+          ],
+        }),
+      ),
+    );
 
-            <div style="display:flex;align-items:center;color:${C.muted};margin-bottom:8px;opacity:${progressOpacity};font-size:${small}px;white-space:pre;">
-              <span>|</span><span style="color:${C.soft};">${bar}</span><span> ${pct.toFixed(2)}%</span><span>|</span>
-            </div>
-
-            <div style="border-top:0.5px solid ${C.borderSoft};padding-top:8px;display:flex;align-items:center;gap:8px;">
-              <span style="color:${C.text};">❯</span>
-              ${cursorHtml}
-              <span style="flex:1;"></span>
-              <span style="color:${C.muted};font-size:${small}px;">${escapeHtml(data.model)} <span style="color:${C.dim};">·</span> ${escapeHtml(mode)}</span>
-            </div>
-          </div>
-        </main>
-      </div>
-    ` });
+    return Frame(
+      { id: "grok-build-terminal", width, height, fill: C.page, overflow: "hidden" },
+      Frame(
+        {
+          id: "terminal-card",
+          x: cardX,
+          y: cardY,
+          width: cardW,
+          height: cardH,
+          fill: C.page,
+          border: `0.5px solid ${C.border}`,
+          radius: 8,
+          overflow: "hidden",
+          shadow: { offsetX: 0, offsetY: 28, blur: 80, color: "rgba(0,0,0,0.65)" },
+          motion: intro,
+        },
+        chromeNode,
+        Frame(
+          {
+            id: "terminal-body",
+            x: 0,
+            y: chromeH,
+            width: cardW,
+            height: bodyH,
+            overflow: "hidden",
+          },
+          Stack(
+            {
+              direction: "column",
+              width: cardW,
+              height: bodyH,
+              pad: { x: bodyPadX, y: bodyPadY },
+            },
+            statusBar,
+            promptRow,
+            thoughtNode,
+            planNode,
+            agentsNode,
+            Spacer(),
+            progressRow,
+            bottomBar,
+          ),
+        ),
+      ),
+    );
   },
 });

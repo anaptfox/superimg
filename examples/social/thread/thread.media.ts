@@ -1,27 +1,24 @@
 // Thread — a post thread as full-bleed typographic slides with a segmented
 // progress rail (one segment per post) and a summary end-card.
-// Demonstrates: std.carousel choreography, resolve() + layoutTimeline
+// Demonstrates: overlapping slide transitions, resolve() + layoutTimeline
 // (duration scales with post count AND reading time), string-shorthand
 // entries and responsive editions (16:9 / 1:1 / 9:16).
 
-import { define, Html, layoutTimeline, type RenderContext } from "@foxworth/superimg";
+import { define, Fill, Frame, Image, Stack, Text, Vector, vector, svgFragment, layoutTimeline, type RenderContext } from "@foxworth/superimg";
 import {
-  avatarHtml,
-  brandWatermark,
   canvasBackground,
   clamp,
-  css,
   FONT_FAMILY,
-  ghostGlyph,
+  METRIC_ICONS,
+  METRIC_ORDER,
   heroFontSize,
-  linkify,
-  mediaGrid,
-  metricsRow,
+  platformGlyph,
   SOCIAL_FONTS,
   socialTokens,
   stripAt,
   verifiedBadge,
   wordCount,
+  wrapText,
   type Author,
   type Brand,
   type Media,
@@ -100,10 +97,6 @@ export default define<ThreadData>({
     fps: 30,
     duration: "9s", // AST fallback; resolve() overrides from content
     fonts: SOCIAL_FONTS,
-    inlineCss: [
-      `* { margin: 0; padding: 0; box-sizing: border-box; }
-       body { font-family: ${FONT_FAMILY}; overflow: hidden; }`,
-    ],
   },
   resolve({ data }) {
     const { totalSeconds, phases } = estimate(data);
@@ -124,165 +117,158 @@ export default define<ThreadData>({
     const est = estimate(data);
     const t = ctx.director(est.phases);
     const tk = socialTokens(theme, accent);
-    const r = std.createResponsive(ctx);
-
-    const s = r({ portrait: 0.72, square: 0.8, default: 1 });
+    const s = isPortrait ? 0.72 : ctx.isSquare ? 0.8 : 1;
     const marginX = Math.round(width * (isPortrait ? 0.085 : 0.073));
     const colWidth = width - marginX * 2;
 
-    const car = std.carousel(tweets, {
-      id: "posts",
-      itemIds: tweets.map((tw, i) => `post-${i + 1}-${tw.text.slice(0, 24)}`),
-      during: t.in("tweets"),
-      enter: 0.26,
-      exit: 0.2,
-      last: "hold",
-    });
     const tweetsP = t.in("tweets");
 
     // ---- persistent header (enters once, holds for the whole video) ----
     const headerIn = t.motion({ id: "header", during: "intro", at: "0s", for: "0.5s", y: -15, easing: "easeOutCubic" });
     const labelIn = t.motion({ id: "label", during: "intro", at: "0.12s", for: "0.45s", y: -10, easing: "easeOutCubic" });
     const ghostOpacity = std.interpolate(t.in("intro"), [0, 1], [0, 1], "easeOutCubic");
-    const headerHtml = `<div style="${css({ display: "flex", alignItems: "center", gap: 20 * s })}">
-      <div style="${headerIn.style}">${avatarHtml(author, Math.round(64 * s), std)}</div>
-      <div style="${headerIn.style}">
-        <div style="${css({ display: "flex", alignItems: "center", gap: 10 })}">
-          <span style="${css({ fontSize: 30 * s, fontWeight: 700, letterSpacing: "-0.01em", color: tk.text })}">${std.text.escapeHtml(author.name)}</span>
-          ${verifiedBadge(author.verified ?? "none", Math.round(24 * s), tk.accent)}
-        </div>
-        <div style="${css({ fontSize: 22 * s, fontWeight: 500, color: tk.muted, marginTop: 2 })}">@${std.text.escapeHtml(stripAt(author.handle))}</div>
-      </div>
-      <div style="${css({ marginLeft: "auto", display: "flex", alignItems: "center", gap: 12 * s })}; ${labelIn.style}">
-        <div style="${css({ width: 9 * s, height: 9 * s, borderRadius: "50%", background: tk.accent })}"></div>
-        <span style="${css({ fontSize: 20 * s, fontWeight: 700, letterSpacing: "0.22em", color: tk.accent, fontVariantNumeric: "tabular-nums" })}">THREAD · ${est.count}</span>
-      </div>
-    </div>`;
+    const face = { fontFamily: FONT_FAMILY, color: tk.text };
+    const row = { direction: "row", align: "center" } as const;
+    const icon = (svg: string, size: number) =>
+      svg ? Vector({ width: size, height: size }, ...svgFragment(svg.replace(' style="flex-shrink:0"', ""))) : null;
+    const avatar = (person: Author, size: number) => {
+      const box = { width: size, height: size, radius: size / 2, overflow: "hidden" } as const;
+      if (person.avatar) return Image({ ...box, src: person.avatar, alt: person.name, fit: "cover" });
+      const initials = person.name.split(/\s+/).filter(Boolean).slice(0, 2).map(w => w[0]).join("").toUpperCase();
+      const hash = [...person.name].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);
+      const light = 50 + hash % 10;
+      return Frame(
+        box,
+        Fill({ gradient: { kind: "linear", angle: 135, stops: [
+          `hsl(203,82%,${light}%) 0%`, `hsl(206,74%,${light - 16}%) 100%`,
+        ] } }),
+        Text({ ...face, size: size * 0.4, weight: 700, lineHeight: 2.5, align: "center", color: "#fff" }, initials),
+      );
+    };
+    const badgeSize = Math.round(24 * s);
+    const header = Stack(
+      { ...row, width: colWidth, justify: "space-between" },
+      Stack({ ...row, gap: 20 * s, motion: headerIn },
+        avatar(author, Math.round(64 * s)),
+        Stack({ gap: 4 * s },
+          Stack({ ...row, height: 36 * s, gap: 10 },
+            Text({ ...face, size: 30 * s, weight: 700 }, author.name),
+            icon(verifiedBadge(author.verified ?? "none", badgeSize, tk.accent), badgeSize)),
+          Text({ ...face, size: 22 * s, weight: 500, color: tk.muted }, "@" + stripAt(author.handle)))),
+      Stack({ ...row, gap: 12 * s, motion: labelIn },
+        Frame({ width: 9 * s, height: 9 * s, radius: 5 * s, fill: tk.accent }),
+        Text({ ...face, color: tk.accent, size: 20 * s, weight: 700, letterSpacing: 4.4 * s }, `THREAD · ${est.count}`)),
+    );
 
-    // ---- segmented progress rail: one segment per post, fills in sequence ----
-    const railHtml =
-      position === "dots"
-        ? `<div style="${css({ display: "flex", gap: 10 * s, marginTop: 30 * s, opacity: headerIn.enter })}">${tweets
-            .map((_, i) => {
-              const fill = clamp(tweetsP * est.count - i, 0, 1);
-              return `<div style="${css({
-                flex: 1,
-                height: 6,
-                borderRadius: 3,
-                background: std.color.alpha(tk.muted, 0.2),
-                position: "relative",
-                overflow: "hidden",
-              })}"><div style="${css({
-                position: "absolute",
-                inset: 0,
-                width: `${fill * 100}%`,
-                background: tk.accent,
-                borderRadius: 3,
-              })}"></div></div>`;
-            })
-            .join("")}</div>`
-        : "";
+    const top = isPortrait ? height * 0.14 : 90 * s;
+    const bottom = isPortrait ? height * 0.2 : 90 * s;
+    const railTop = top + 94 * s;
+    const slideTop = railTop + 26 * s;
+    const available = height - bottom - slideTop;
+    const segment = colWidth / Math.max(1, tweets.length);
+    const rail = position === "dots" && Frame(
+      { id: "progress", x: marginX, y: railTop, width: colWidth, height: 6, opacity: headerIn.enter },
+      ...tweets.map((_, i) => {
+        const width = segment - Math.min(segment * 0.25, 10 * s);
+        const fill = clamp(tweetsP * est.count - i, 0, 1);
+        return Frame({ x: i * segment, width, height: 6, radius: 3, fill: std.color.alpha(tk.muted, 0.2) },
+          width * fill >= 1 && Frame({ width: width * fill, height: 6, fill: tk.accent, radius: 3 }));
+      }),
+    );
 
-    // ---- per-slide transition (carousel enter/exit are pre-eased) ----
-    function slideTransform(phase: string, enter: number, exit: number) {
-      let transform = "";
-      let opacity = 1;
-      let extra = "";
-      if (transition === "slide") {
-        // Short travel: full-frame slides strobe at 30fps with no motion blur
-        if (phase === "entering") {
-          transform = `translateX(${(1 - enter) * 6}%)`;
-          opacity = enter;
-        } else if (phase === "exiting") {
-          transform = `translateX(${-exit * 6}%)`;
-          opacity = 1 - exit;
-        }
-      } else if (transition === "stack") {
-        if (phase === "entering") {
-          transform = `translateY(${(1 - enter) * 28}px) scale(${0.96 + enter * 0.04})`;
-          opacity = enter;
-        } else if (phase === "exiting") {
-          transform = `translateY(${-exit * 16}px) scale(${1 - exit * 0.02})`;
-          opacity = 1 - exit;
-        }
-      } else if (transition === "flip") {
-        // cap at 70°: past ~75° the block is edge-on and reads as a strobe flash
-        extra = "backface-visibility:hidden;";
-        if (phase === "entering") {
-          transform = `perspective(1200px) rotateY(${(1 - enter) * 70}deg)`;
-          opacity = enter;
-        } else if (phase === "exiting") {
-          transform = `perspective(1200px) rotateY(${exit * -70}deg)`;
-          opacity = 1 - exit;
-        }
-      }
-      return { transform, opacity, extra };
+    // Flip uses the projected scale of a turning card on a flat native canvas.
+    function slideMotion(phase: string, enter: number, exit: number) {
+      const offset = phase === "entering" ? 1 - enter : phase === "exiting" ? -exit : 0;
+      const opacity = 1 - Math.abs(offset);
+      const x = transition === "slide" ? offset * 0.06 * colWidth : 0;
+      const y = transition === "stack" ? offset * (offset < 0 ? 16 : 28) : 0;
+      const scale = transition === "flip" ? Math.cos(offset * 70 * Math.PI / 180)
+        : transition === "stack" ? 1 - Math.abs(offset) * (offset < 0 ? 0.02 : 0.04) : 1;
+      return { x, y, scale, opacity, style: `opacity:${opacity};transform:translate(${x}px,${y}px) scale(${scale})` };
     }
 
+    // Keep unstyled words in one shaping run so spaces and kerning stay intact.
+    function linked(line: string) {
+      const runs: { text: string; color: string }[] = [];
+      for (const word of line.split(/(\s+)/)) {
+        const color = /^(?:[@#][a-zA-Z0-9_]+|https?:\/\/\S+)$/.test(word) ? tk.accent : tk.text;
+        const prev = runs[runs.length - 1];
+        if (prev && prev.color === color) prev.text += word;
+        else runs.push({ text: word, color });
+      }
+      return runs;
+    }
+
+    // Reserve 5% at either end and overlap adjacent slides by the exit window.
+    const slot = 0.9 / Math.max(1, tweets.length);
+    const exitFraction = 0.2;
+    const enterFraction = 0.26;
     // ---- slides ----
-    let slidesHtml = "";
+    const slides = [];
     for (let i = 0; i < tweets.length; i++) {
-      const item = car.state(i);
-      if (item.state === "hidden" || item.state === "gone") continue;
+      const local = (tweetsP - 0.05) / slot - i * (1 - exitFraction);
+      const last = i === tweets.length - 1;
+      if (local < 0 || (!last && local >= 1)) continue;
+      const phase = local < enterFraction ? "entering" :
+        !last && local >= 1 - exitFraction ? "exiting" : "hold";
+      const enter = std.interpolate(local, [0, enterFraction], [0, 1], "easeOutCubic");
+      const exit = std.interpolate(local, [1 - exitFraction, 1], [0, 1], "easeInCubic");
       const tw = tweets[i]!;
-      const { transform, opacity, extra } = slideTransform(item.state, item.enter, item.exit);
-
-      // The hook reads as a cover; the numbered posts read as body. Same font,
-      // two ranks — that hierarchy is what stops a thread looking like slides.
+      const motion = slideMotion(phase, enter, exit);
       const isHook = i === 0;
-      const bodySize = Math.round(Math.min(heroFontSize(tw.text.length), isHook ? 108 : 80) * s);
-      const statsHtml = tw.stats
-        ? `<div style="${css({ marginTop: 40 * s })}">${metricsRow(
-            tw.stats,
-            { replies: tw.stats.replies ?? 0, reposts: tw.stats.reposts ?? 0, likes: tw.stats.likes ?? 0, views: tw.stats.views ?? 0 },
-            "full",
-            tk,
-            std,
-            { iconSize: Math.round(26 * s), fontSize: Math.round(26 * s), gap: Math.round(44 * s) },
-          )}</div>`
-        : "";
-      const mediaHtml = tw.media?.length
-        ? `<div style="${css({ marginTop: 40 * s, maxWidth: Math.min(colWidth, 1240 * s) })}">${mediaGrid(tw.media, tk, std, { maxHeight: Math.round(340 * s) })}</div>`
-        : "";
-      const counterHtml =
-        position === "counter"
-          ? `<div style="${css({
-              position: "absolute",
-              top: 0,
-              right: 0,
-              fontSize: 24 * s,
-              fontWeight: 700,
-              color: tk.accent,
-              fontVariantNumeric: "tabular-nums",
-              letterSpacing: "0.04em",
-            })}">${i + 1} / ${est.count}</div>`
-          : "";
-
-      slidesHtml += `<div style="${css({
-        position: "absolute",
-        inset: 0,
-        display: "flex",
-        flexDirection: "column",
-        justifyContent: "center",
-        zIndex: item.state === "entering" ? 2 : 1,
-        opacity,
-      })}; transform:${transform || "none"}; ${extra}">
-        ${counterHtml}
-        <div style="${css({
-          fontSize: bodySize,
-          fontWeight: isHook ? 800 : 600,
-          lineHeight: isHook ? 1.06 : 1.2,
-          letterSpacing: isHook ? "-0.035em" : "-0.018em",
-          color: tk.text,
-          maxWidth: isHook ? Math.round(colWidth * 0.92) : colWidth,
-        })}">${linkify(tw.text, tk.accent, std)}</div>
-        ${mediaHtml}
-        ${statsHtml}
-      </div>`;
+      const media = tw.media ?? [];
+      const stats = tw.stats ?? {};
+      const keys = METRIC_ORDER.filter(key => typeof stats[key] === "number");
+      const mediaWidth = Math.min(colWidth, 1240 * s);
+      const mediaHeight = Math.min(Math.round(340 * s), available * 0.4);
+      const cells = media.slice(0, 4).map((item, i, all) => {
+        const gap = 14;
+        const three = all.length === 3;
+        const w = (mediaWidth - gap) / (three ? 3 : 2);
+        const h = (mediaHeight - gap) / 2;
+        const x = three ? (i ? 2 * w + gap : 0) : (i % 2) * (w + gap);
+        const y = (three ? i === 2 : i >= 2) ? h + gap : 0;
+        const width = all.length === 1 ? mediaWidth : three && i === 0 ? 2 * w : w;
+        const height = all.length === 4 || (three && i > 0) ? h : mediaHeight;
+        const video = item.kind === "video";
+        return Frame(
+          { x, y, width, height, radius: 20, overflow: "hidden", style: { border: `1px solid ${tk.border}` } },
+          Image({ width, height, fit: "cover", src: video ? item.poster ?? item.src : item.src, alt: item.alt }),
+          video && Vector({ x: width / 2 - 28, y: height / 2 - 28, width: 56, height: 56 },
+            vector.circle({ cx: 28, cy: 28, r: 28, fill: "rgba(0,0,0,0.55)" }),
+            vector.path({ d: "M21 16L41 28L21 40Z", fill: "#fff" })),
+        );
+      });
+      const bodyWidth = colWidth * (isHook ? 0.92 : 1);
+      const textHeight = available - (media.length ? mediaHeight + 40 * s : 0) - (keys.length ? 76 * s : 0);
+      const leading = isHook ? 1.06 : 1.2;
+      let bodySize = Math.round(Math.min(heroFontSize(tw.text.length), isHook ? 108 : 80) * s);
+      const wrap = () => wrapText(tw.text, Math.max(8, Math.floor(bodyWidth / (bodySize * 0.55))));
+      let lines = wrap();
+      while (bodySize > 18 && lines.length * leading * bodySize > textHeight) {
+        bodySize -= 2;
+        lines = wrap();
+      }
+      const count = { ...face, color: tk.muted, size: 26 * s, weight: 600, tabularNums: true };
+      slides.push(Frame({ id: "post-" + i, width: colWidth, height: available, motion },
+        position === "counter" && Text({ ...count, align: "right", color: tk.accent }, `${i + 1} / ${est.count}`),
+        Stack({ width: colWidth, height: available, justify: "center", gap: 40 * s },
+          Stack({ width: bodyWidth }, ...lines.map(line => Text({
+            ...face, size: bodySize, weight: isHook ? 800 : 600, lineHeight: leading,
+            letterSpacing: bodySize * (isHook ? -0.035 : -0.018),
+            runs: linked(line),
+          }))),
+          cells.length > 0 && Frame({ width: mediaWidth, height: mediaHeight }, ...cells),
+          keys.length > 0 && Stack({ ...row, gap: 44 * s }, ...keys.map(key => Stack({ ...row, gap: 12 },
+            Vector({ width: count.size, height: count.size, viewBox: { x: 0, y: 0, width: 24, height: 24 } },
+              vector.path({ d: METRIC_ICONS[key]!, fill: tk.metricIcon })),
+            Text(count, std.text.formatCompact(stats[key]!))))),
+        ),
+      ));
     }
 
     // ---- summary end-card (the payoff beat) ----
-    let summaryHtml = "";
+    let summary = null;
     if (est.hasCount && t.in("count") > 0) {
       const shown = Math.max(
         1,
@@ -290,28 +276,15 @@ export default define<ThreadData>({
       );
       const numberIn = t.motion({ id: "count.number", during: "count", at: "0s", for: "0.45s", scale: 0.92, easing: "easeOutCubic" });
       const caption = t.motion({ id: "count.caption", during: "count", at: "0.15s", for: "0.4s", y: 12, easing: "easeOutCubic" });
-      summaryHtml = `<div style="${css({
-        position: "absolute",
-        inset: 0,
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        textAlign: "center",
-        zIndex: 3,
-      })}">
-        <div style="${css({
-          fontSize: 220 * s,
-          fontWeight: 900,
-          letterSpacing: "-0.04em",
-          lineHeight: 1,
-          color: tk.text,
-          fontVariantNumeric: "tabular-nums",
-        })}; ${numberIn.style}">${shown}</div>
-        <div style="${css({ width: 120 * s, height: 6, borderRadius: 3, background: tk.accent, marginTop: 26 * s })}; ${caption.style}"></div>
-        <div style="${css({ fontSize: 32 * s, fontWeight: 600, letterSpacing: "-0.01em", color: tk.muted, marginTop: 24 * s })}; ${caption.style}">posts in this thread by @${std.text.escapeHtml(stripAt(author.handle))}</div>
-        ${brand ? `<div style="${css({ display: "flex", justifyContent: "center", marginTop: 36 * s })}; ${caption.style}">${brandWatermark(brand, tk, std, Math.round(24 * s))}</div>` : ""}
-      </div>`;
+      const watermark = [brand?.handle ? "@" + stripAt(brand.handle) : "", brand?.label].filter(Boolean).join(" · ");
+      summary = Stack(
+        { id: "summary", width: colWidth, height: available, align: "center", justify: "center", gap: 26 * s },
+        Text({ ...face, size: 220 * s, lineHeight: 1, letterSpacing: -8 * s, weight: 900, motion: numberIn }, String(shown)),
+        Frame({ width: 120 * s, height: 6, radius: 3, fill: tk.accent, motion: caption }),
+        Text({ ...face, size: 32 * s, weight: 600, color: tk.muted, motion: caption },
+          "posts in this thread by @" + stripAt(author.handle)),
+        watermark && Text({ ...face, size: 24 * s, weight: 500, color: tk.muted, motion: caption }, watermark),
+      );
     }
     // Held last slide crossfades out under the incoming summary (no pop-out).
     const slidesFade =
@@ -322,32 +295,15 @@ export default define<ThreadData>({
     // ---- outro: exits accelerate out ----
     const globalOpacity = 1 - std.interpolate(t.in("outro"), [0, 1], [0, 1], "easeInCubic");
 
-    return Html({ id: "post-thread", width: "fill", height: "fill", html: `<div style="${css({
-      width,
-      height,
-      background: canvasBackground(tk, std, 0),
-      position: "relative",
-      overflow: "hidden",
-      opacity: globalOpacity,
-    })}">
-      <div style="${css({ opacity: ghostOpacity })}">${ghostGlyph(tk, Math.round(Math.max(width, height) * 1.05))}</div>
-      <div style="${css({
-        position: "absolute",
-        inset: 0,
-        display: "flex",
-        flexDirection: "column",
-        paddingTop: isPortrait ? height * 0.14 : 90 * s,
-        paddingBottom: isPortrait ? height * 0.2 : 90 * s,
-        paddingLeft: marginX,
-        paddingRight: marginX,
-      })}">
-        ${headerHtml}
-        ${railHtml}
-        <div style="${css({ flex: 1, position: "relative", minHeight: 0, marginTop: 20 * s })}">
-          ${slidesFade > 0 ? `<div style="${css({ position: "absolute", inset: 0, opacity: slidesFade })}">${slidesHtml}</div>` : ""}
-          ${summaryHtml}
-        </div>
-      </div>
-    </div>` });
+    const size = Math.round(Math.max(width, height) * 1.05);
+    return Frame({ id: "post-thread", width, height, overflow: "hidden", fill: canvasBackground(tk, std, 0), opacity: globalOpacity },
+      Vector({ x: width - size * 0.78, y: height - size * 0.7, width: size, height: size, style: { opacity: ghostOpacity } },
+        ...svgFragment(platformGlyph("x", size, tk.ghost).replace(' style="flex-shrink:0"', ""))),
+      Frame({ x: marginX, y: top, width: colWidth, height: 80 * s }, header),
+      rail,
+      Frame({ x: marginX, y: slideTop, width: colWidth, height: available },
+        slidesFade > 0 && Frame({ width: colWidth, height: available, opacity: slidesFade }, ...slides),
+        summary),
+    );
   },
 });

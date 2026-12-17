@@ -1,7 +1,8 @@
 // Testimonial Split — a magazine spread: oat panel, forest field, coral pull.
 // The portrait is drawn, not photographed, so this runs with no network at all.
 
-import { video, Frame, Fill, Text, Html, Image, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Text, Image, Vector, vector, type RenderContext, googleFont } from "@foxworth/superimg";
+import { radial } from "../../radial.js";
 import { portrait } from "./portrait";
 
 export interface QuoteChunk {
@@ -24,7 +25,6 @@ export interface TestimonialData extends Record<string, unknown> {
 const FOREST = "#122019";
 const FOREST_DEEP = "#0A130E";
 const OAT = "#EDE4D3";
-const CORAL = "#E2705A";
 
 export default video<TestimonialData>({
   duration: "18s",
@@ -88,11 +88,8 @@ export default video<TestimonialData>({
     // The spread lifts and dims as a single object rather than piece by piece.
     const spreadOut = std.interpolate(exitP, [0, 1], [0, 1], "easeInCubic");
 
-    const wipe = std.reveal.wipe({
-      progress: std.clamp01(introP / 0.55),
-      direction: "diagonal",
-      color: brandColor,
-    });
+    const wipeP = std.clamp01(introP / 0.55);
+    const edge = width * std.interpolate(1 - wipeP, [0, 1], [-0.5, 1], "easeInOutCubic");
 
     // Panel geometry: a column beside the quote, or a band above it.
     const panelW = stacked ? width : Math.round(width * 0.37);
@@ -141,26 +138,66 @@ export default video<TestimonialData>({
     const eyebrowOp = std.clamp01((opened ? 1 : (introP - 0.5) * 3)) * (1 - closeOp);
     const ruleW = Math.round(colW * 0.18 * eyebrowOp);
 
-    const highlighted = (text: string, marks: string[]): string => {
-      let out = std.text.escapeHtml(text);
-      for (const rawMark of marks.filter(Boolean)) {
-        const mark = std.text.escapeHtml(rawMark);
-        out = out.replace(
-          mark,
-          `<span style="color:${brandColor};position:relative;white-space:nowrap;">${mark}<span style="position:absolute;left:0;bottom:-0.14em;height:0.09em;width:${(markDraw * 100).toFixed(1)}%;background:${brandColor};opacity:0.75;"></span></span>`,
-        );
-      }
-      return out;
+    // Keep multi-word highlights on a single line. The same measured offsets
+    // position each colored text run and its animated underline.
+    const closing = outroP > 0;
+    const fontSize = closing ? Math.round(quoteSize * 1.32) : quoteSize;
+    const fontWeight = closing ? 700 : 600;
+    const letterSpacing = closing ? 0 : -0.01 * fontSize;
+    const lineHeight = closing ? 1.24 : 1.42;
+    const fontFamily = "Fraunces, Georgia, serif";
+    const metrics = {
+      fontSize, fontWeight, lineHeight, letterSpacing, fontFamily,
+      measurer: {
+        measure(text: string) {
+          const measured = ctx.measureText?.measure(text, { fontFamily, fontSize, fontWeight, letterSpacing });
+          if (measured?.exact) return measured;
+          // A host without Fraunces metrics still needs room for wide capitals.
+          const em = Array.from(text).reduce((total, c) => total +
+            (/\s/.test(c) ? 0.29 : /[il.,:;!']/.test(c) ? 0.3 : /[MW]/.test(c) ? 1 : /[A-Zmw]/.test(c) ? 0.76 : 0.56), 0);
+          return { width: em * fontSize + text.length * letterSpacing,
+            ascent: fontSize * 0.8, descent: fontSize * 0.2, exact: false };
+        },
+      },
     };
+    const marks = (closing ? [] : chunk.highlights)
+      .filter(Boolean).map(text => text.replaceAll(" ", "\u00a0"));
+    const copy = closing ? closingQuote : chunk.highlights.reduce(
+      (text, mark) => mark ? text.replace(mark, () => mark.replaceAll(" ", "\u00a0")) : text,
+      chunk.text,
+    );
+    const quoteLines = std.svg.wrapText(copy, colW, metrics).lines.map((line, row) => {
+      const spans = [];
+      let start = 0;
+      while (start < line.text.length) {
+        const next = marks
+          .map(mark => ({ mark, index: line.text.indexOf(mark, start) }))
+          .filter(hit => hit.index >= 0).sort((a, b) => a.index - b.index)[0];
+        const accented = next?.index === start;
+        const end = accented ? start + next.mark.length : next?.index ?? line.text.length;
+        const run = line.text.slice(start, end);
+        const x = std.svg.measureText(line.text.slice(0, start), metrics).width;
+        const runWidth = std.svg.measureText(run, metrics).width;
+        spans.push(Frame(
+          { x, width: Math.max(runWidth, colW - x), height: line.height },
+          Text({ fontFamily, size: fontSize, weight: fontWeight, lineHeight, letterSpacing,
+            color: accented ? brandColor : OAT }, run),
+          accented && markDraw > 0 && Frame({
+            id: `underline-${row}-${start}`, width: runWidth * markDraw,
+            y: line.height - fontSize * 0.1, height: fontSize * 0.09, fill: brandColor, opacity: 0.75,
+          }),
+        ));
+        start = end;
+      }
+      return Frame({ y: row * line.height, width: colW, height: line.height }, ...spans);
+    });
 
-    const quoteHtml = `<div style="font-family:'Fraunces',Georgia,serif;font-weight:600;font-size:${quoteSize}px;line-height:1.42;color:${OAT};letter-spacing:-0.01em;opacity:${chunkOp.toFixed(3)};transform:translateY(${chunkY.toFixed(2)}px);">${highlighted(chunk.text, chunk.highlights)}</div>`;
-
-    const closingHtml = `<div style="font-family:'Fraunces',Georgia,serif;font-weight:700;font-size:${Math.round(quoteSize * 1.32)}px;line-height:1.24;color:${OAT};opacity:${closeOp.toFixed(3)};transform:translateY(${closeY.toFixed(2)}px);">${std.text.escapeHtml(closingQuote)}</div>`;
-
-    const ticks = Array.from({ length: chunkCount }, (_, i) => {
-      const on = outroP > 0 ? 1 : i <= index ? 1 : 0;
-      return `<div style="width:${Math.round(colW * 0.06)}px;height:4px;background:${i === index && outroP === 0 ? brandColor : OAT};opacity:${on ? (i === index ? 1 : 0.3) : 0.12};"></div>`;
-    }).join("");
+    const tickWidth = Math.max(1, Math.min(Math.round(colW * 0.06), colW / chunkCount - 10));
+    const ticks = Array.from({ length: chunkCount }, (_, i) => Frame({
+      x: i * (tickWidth + 10), width: tickWidth, height: 4,
+      fill: i === index && !closing ? brandColor : OAT,
+      opacity: i === index ? 1 : closing || i < index ? 0.3 : 0.12,
+    }));
 
     const footH = Math.round(height * (stacked ? 0.085 : 0.1));
 
@@ -169,20 +206,12 @@ export default video<TestimonialData>({
         id: "spread",
         width: "fill",
         height: "fill",
-        style: {
-          opacity: 1 - spreadOut,
-          transform: `scale(${(1 - spreadOut * 0.02).toFixed(4)})`,
-          transformOrigin: "50% 50%",
+        motion: {
+          opacity: 1 - spreadOut, scale: 1 - spreadOut * 0.02, phase: "steady",
+          style: `opacity:${1 - spreadOut};transform:scale(${1 - spreadOut * 0.02})`,
         },
       },
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: stacked ? "50% 78%" : "72% 40%",
-          size: "120% 120%",
-          stops: [`${FOREST} 0%`, `${FOREST_DEEP} 100%`],
-        },
-      }),
+      radial(width, height, stacked ? 0.5 : 0.72, stacked ? 0.78 : 0.4, 1.2, 1.2, [FOREST, FOREST_DEEP]),
 
       Frame(
         {
@@ -194,8 +223,9 @@ export default video<TestimonialData>({
           fill: OAT,
         },
         Image({
-          id: "portrait", x: faceX, y: faceY, width: faceSize, height: faceSize,
-          src: photoUrl, fit: "contain", style: { transform: `scale(${faceIn})`, transformOrigin: "50% 50%" },
+          id: "portrait", src: photoUrl, fit: "contain",
+          x: faceX + faceSize * (1 - faceIn) / 2, y: faceY + faceSize * (1 - faceIn) / 2,
+          width: faceSize * faceIn, height: faceSize * faceIn,
         }),
         Frame(
           {
@@ -271,23 +301,22 @@ export default video<TestimonialData>({
         style: { opacity: ruleW > 1 ? 1 : 0 },
       }),
 
-      Html({
+      Frame({
         id: "quote",
         x: colX,
-        y: colY + Math.round(height * 0.1),
+        y: colY + Math.round(height * 0.1) + (closing ? closeY : chunkY),
         width: colW,
         height: quoteBoxH,
-        html: outroP > 0 ? closingHtml : quoteHtml,
-      }),
+        opacity: closing ? closeOp : chunkOp,
+      }, ...quoteLines),
 
-      Html({
+      Frame({
         id: "ticks",
         x: colX,
         y: colY + Math.round(height * 0.1) + quoteBoxH,
         width: colW,
         height: 20,
-        html: `<div style="display:flex;gap:10px;">${ticks}</div>`,
-      }),
+      }, ...ticks),
 
       Frame(
         {
@@ -339,10 +368,10 @@ export default video<TestimonialData>({
         ),
       ),
 
-      wipe.active
-        ? Frame(
-            { id: "wipe", width: "fill", height: "fill" },
-            Html({ html: wipe.html }),
+      wipeP < 1
+        ? Vector(
+            { id: "wipe", width, height, viewBox: { x: 0, y: 0, width, height } },
+            vector.path({ d: `M0 0 H${edge + width / 2} L${edge} ${height} H0 Z`, fill: brandColor }),
           )
         : null,
     );

@@ -1,8 +1,14 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame } from "@foxworth/superimg";
 
 export default define({
   config: { width: 1280, height: 720 },
   render() {
-    return Html({ id: "question", width: "fill", height: "fill", html: `<main style="width:100%;height:100%;display:grid;place-items:center;background:#142328;color:#f2eee5;font:700 62px/1.15 system-ui;text-align:center"><div>WHY DOES THE SHADOW<br><span style="color:#f2b35f">MOVE BEFORE THE SUN?</span><small style="display:block;margin-top:28px;font-size:20px;letter-spacing:.18em;color:#9aafa9">CHOOSE YOUR EXPLANATION</small></div></main>` });
+    return Frame(
+      { id: "question", width: 1280, height: 720, fill: "#142328" },
+      label("WHY DOES THE SHADOW", { x: 0, y: 263, width: 1280 }, { size: 62, color: "#f2eee5", align: "center" }),
+      label("MOVE BEFORE THE SUN?", { x: 0, y: 334, width: 1280 }, { size: 62, color: "#f2b35f", align: "center" }),
+      label("CHOOSE YOUR EXPLANATION", { x: 0, y: 433, width: 1280 }, { size: 20, letterSpacing: 3.6, color: "#9aafa9", align: "center" }),
+    );
   },
 });

@@ -2,6 +2,7 @@
 // UTC calendar arithmetic derives weekdays from the month and year, including
 // empty months and Gregorian leap years; event labels never shift the grid.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import { video, Frame, Stack, Text, Fill, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export interface MonthlyEvent {
@@ -69,10 +70,6 @@ export default video<MonthlyEventsData>({
     fadeOut: "1.5s",
     loop: true,
   },
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; font-family: Inter, system-ui, sans-serif; }",
-  ],
 
   editions: {
     landscape: { size: { width: 1920, height: 1080 } },
@@ -174,13 +171,9 @@ export default video<MonthlyEventsData>({
       Frame({
         x: 0,
         y: pick({ portrait: px(118), square: px(96), wide: px(118) }),
-        width: gridW,
+        width: gridW * std.interpolate(open, [0.12, 0.7], [0, 1], "easeInOutCubic"),
         height: px(4),
         fill: ESPRESSO,
-        style: {
-          transformOrigin: "left center",
-          transform: `scaleX(${std.interpolate(open, [0.12, 0.7], [0, 1], "easeInOutCubic").toFixed(3)})`,
-        },
       }),
       Frame(
         {
@@ -245,16 +238,14 @@ export default video<MonthlyEventsData>({
             height: cellH,
             radius: px(5),
             fill: bg,
+            motion: mergeMotion({ opacity: cellIn, y: (1 - cellIn) * px(10), scale: 1 + 0.05 * near }),
             style: {
-              opacity: cellIn,
-              transformOrigin: "center center",
-              transform: `translateY(${((1 - cellIn) * px(10)).toFixed(1)}px) scale(${(1 + 0.05 * near).toFixed(3)})`,
-              boxShadow:
-                ei === undefined
-                  ? `inset 0 0 0 1px ${std.color.alpha(ESPRESSO, 0.07 * cellIn)}`
-                  : `inset 0 0 0 ${px(2)}px ${std.color.alpha(color, 0.45 + 0.45 * lit)}, 0 ${px(10)}px ${px(
-                      24,
-                    )}px ${std.color.alpha(color, 0.3 * lit)}`,
+              border: ei === undefined
+                ? `1px solid ${std.color.alpha(ESPRESSO, 0.07 * cellIn)}`
+                : `${px(2)}px solid ${std.color.alpha(color, 0.45 + 0.45 * lit)}`,
+            },
+            shadow: ei === undefined ? undefined : {
+              offsetX: 0, offsetY: px(10), blur: px(24), color: std.color.alpha(color, 0.3 * lit),
             },
           },
           Frame(
@@ -264,20 +255,16 @@ export default video<MonthlyEventsData>({
               String(d),
             ),
           ),
-          ...(ei === undefined
+          ...(ei === undefined || landed <= 0
             ? []
             : [
                 Frame({
                   x: px(11),
                   y: cellH - px(16),
-                  width: cellW - px(22),
+                  width: (cellW - px(22)) * landed,
                   height: px(6),
                   radius: px(3),
                   fill: std.interpolateColor(lit, [0, 1], [color, SAND]),
-                  style: {
-                    transformOrigin: "left center",
-                    transform: `scaleX(${Math.max(0, landed).toFixed(3)})`,
-                  },
                 }),
               ]),
         ),
@@ -326,7 +313,6 @@ export default video<MonthlyEventsData>({
             width: px(4),
             height: Math.round(railH / Math.max(1, n)),
             fill: cur.color,
-            style: { transition: "none" },
           }),
           Frame(
             {
@@ -334,10 +320,7 @@ export default video<MonthlyEventsData>({
               y: railTop,
               width: railW - px(34),
               height: railH - px(12),
-              style: {
-                opacity: cardEnter,
-                transform: `translateY(${std.interpolate(cardEnter, [0, 1], [px(18), 0]).toFixed(1)}px)`,
-              },
+              motion: mergeMotion({ opacity: cardEnter, y: std.interpolate(cardEnter, [0, 1], [px(18), 0]) }),
             },
             Frame(
               { x: 0, y: 0, width: railW - px(34), height: px(22) },
@@ -422,18 +405,17 @@ export default video<MonthlyEventsData>({
               lineHeight: 1.06,
               color: ESPRESSO,
               maxWidth: railW,
-              style: { transform: `translateY(${std.interpolate(closeIn, [0, 1], [px(20), 0]).toFixed(1)}px)` },
+              motion: mergeMotion({ y: std.interpolate(closeIn, [0, 1], [px(20), 0]) }),
             },
             tagline,
           ),
         ),
-        Frame({
+        closeIn > 0 && Frame({
           x: 0,
           y: pick({ portrait: px(210), square: px(130), wide: px(230) }),
-          width: px(84),
+          width: px(84) * closeIn,
           height: px(4),
           fill: std.color.alpha(ESPRESSO, 0.3),
-          style: { transformOrigin: "left center", transform: `scaleX(${closeIn.toFixed(3)})` },
         }),
         n > 0 ? Frame(
           {
@@ -457,13 +439,12 @@ export default video<MonthlyEventsData>({
     const footerIn = std.interpolate(open, [0.5, 1], [0, 1], "easeOutCubic");
     const footer = Frame(
       { x: padX, y: footerY, width: width - padX * 2, height: px(34), style: { opacity: footerIn } },
-      Frame({
+      footerIn > 0 && Frame({
         x: 0,
         y: 0,
-        width: width - padX * 2,
+        width: (width - padX * 2) * footerIn,
         height: px(2),
         fill: std.color.alpha(ESPRESSO, 0.14),
-        style: { transformOrigin: "left center", transform: `scaleX(${footerIn.toFixed(3)})` },
       }),
       Frame(
         { x: 0, y: px(14), width: Math.round(width * 0.4), height: px(24) },
@@ -501,15 +482,14 @@ export default video<MonthlyEventsData>({
         gradient: {
           kind: "radial",
           at: "18% 8%",
-          size: "90% 80%",
-          stops: ["rgba(255,255,255,0.5)", "rgba(255,255,255,0.12)", "transparent"],
+          stops: ["rgba(255,255,255,0.5) 0%", "rgba(255,255,255,0.12) 36%", "#ffffff00 72%"],
         },
       }),
       Fill({
         gradient: {
           kind: "linear",
           angle: "160deg",
-          stops: ["transparent", "transparent 58%", "rgba(36,30,24,0.07)"],
+          stops: ["#00000000 0%", "#00000000 58%", "rgba(36,30,24,0.07) 100%"],
         },
       }),
       header,

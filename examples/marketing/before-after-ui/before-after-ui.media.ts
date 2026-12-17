@@ -1,15 +1,18 @@
 // Before / After (UI) — a drafting sheet with two pinned specimens.
-// Film: graph paper, hairline ink, red pen. The markup under test is authored
-// in this file, so nothing is fetched at render time.
+// Both specimens are data-driven native form drawings.
 // Two transitions, both implemented: `wipe` overdraws one box, `split` pins two.
 
-import { video, Frame, Fill, Stack, Text, Html, type RenderContext, googleFont } from "@foxworth/superimg";
+import { video, Frame, Fill, Stack, Text, Vector, vector, type RenderContext, googleFont } from "@foxworth/superimg";
 
 export type TransitionStyle = "wipe" | "split";
 
 export interface UIContent {
-  html: string;
-  css: string;
+  design: "legacy" | "modern";
+  heading?: string;
+  email: string;
+  plan: string;
+  action: string;
+  hint: string;
   label: string;
 }
 
@@ -28,84 +31,59 @@ const GRAPHITE = "#6C7480";
 const GRID = "rgba(38,84,140,0.11)";
 const GRID_FINE = "rgba(38,84,140,0.05)";
 
-const LEGACY_CSS = `
-.ba-legacy { font-family: "Times New Roman", Times, serif; color: #000; }
-.ba-legacy table { border-collapse: collapse; }
-.ba-legacy td { padding: 4px 6px; font-size: 15px; }
-.ba-legacy input {
-  font: 14px "Times New Roman", serif; padding: 2px 4px; width: 190px;
-  border: 2px inset #d6d3ce; background: #fff;
-}
-.ba-legacy .go {
-  font: 13px "Times New Roman", serif; padding: 3px 12px;
-  border: 2px outset #d6d3ce; background: #d6d3ce;
-}
-.ba-legacy .note { font-size: 12px; color: #a00; }
-`;
-
-const LEGACY_HTML = `
-<div class="ba-legacy">
-  <table>
-    <tr><td>Email address:</td><td><input value="you@example.com"></td></tr>
-    <tr><td>Plan:</td><td><input value="Standard"></td></tr>
-    <tr><td></td><td><button class="go">Submit Form</button></td></tr>
-  </table>
-  <div class="note">* All fields are required.</div>
-</div>
-`;
-
-const MODERN_CSS = `
-.ba-modern {
-  font-family: ui-sans-serif, system-ui, sans-serif; color: #10161f;
-  width: 340px; padding: 22px; border-radius: 14px; background: #fff;
-  box-shadow: 0 1px 2px rgba(16,22,31,.06), 0 12px 28px rgba(16,22,31,.10);
-  border: 1px solid #e8ebef;
-}
-.ba-modern h4 { margin: 0 0 14px; font-size: 16px; font-weight: 650; letter-spacing: -.01em; }
-.ba-modern label { display: block; font-size: 12px; font-weight: 600; color: #667085; margin-bottom: 5px; }
-.ba-modern .field { margin-bottom: 14px; }
-.ba-modern input {
-  width: 100%; box-sizing: border-box; font: 14px ui-sans-serif, system-ui, sans-serif;
-  padding: 9px 11px; border-radius: 8px; border: 1px solid #d6dbe2; background: #fbfcfd;
-}
-.ba-modern .go {
-  width: 100%; font: 600 14px ui-sans-serif, system-ui, sans-serif; color: #fff;
-  padding: 11px 14px; border: 0; border-radius: 9px; background: #10161f;
-}
-.ba-modern .hint { margin-top: 10px; font-size: 12px; color: #98a2b3; text-align: center; }
-`;
-
-const MODERN_HTML = `
-<div class="ba-modern">
-  <h4>Start your trial</h4>
-  <div class="field"><label>Email</label><input value="you@example.com"></div>
-  <div class="field"><label>Plan</label><input value="Standard — $19/mo"></div>
-  <button class="go">Create account</button>
-  <div class="hint">No card required for 14 days.</div>
-</div>
-`;
-
-function specimen(content: UIContent, scale: number, tint: string, ticks: string): string {
-  return `<div style="position:absolute;inset:0;background:#fff;border:1px solid ${INK}22;box-shadow:0 10px 26px rgba(29,36,48,0.10);overflow:hidden;">
-    <style>${content.css}</style>
-    <div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;">
-      <div style="transform:scale(${scale.toFixed(3)});transform-origin:50% 50%;">${content.html}</div>
-    </div>
-    <div style="position:absolute;inset:0;background:${tint};pointer-events:none;"></div>
-    ${ticks}
-  </div>`;
+function specimen(content: UIContent, width: number, height: number, accent: string, focus: number) {
+  const { design, email, plan, action, hint } = content;
+  const modern = design === "modern";
+  if (!modern && design !== "legacy") throw new Error("Use a typed legacy or modern form specimen");
+  const scale = Math.min(width / 490, height / 395, 1.65);
+  const u = (v: number) => v * scale;
+  const fontFamily = modern ? "'Archivo', sans-serif" : "'Times New Roman', serif";
+  const label = (x: number, y: number, w: number, value: string, size = 14, color = INK, weight = 400, center = false) =>
+    Frame({ x: u(x), y: u(y), width: u(w), height: u(size * 1.4), overflow: "hidden" },
+      Text({ size: u(size), fontFamily, color, weight, align: center ? "center" : "left" }, value));
+  const field = (i: number, name: string, value: string) => {
+    const top = modern ? 58 + i * 70 : 12 + i * 34;
+    const x = modern ? 22 : 126;
+    return Frame({ x: 0, y: u(top), width: u(350), height: u(modern ? 60 : 30) },
+      label(modern ? 22 : 8, modern ? 0 : 4, 110, name, modern ? 12 : 15, modern ? GRAPHITE : INK, modern ? 600 : 400),
+      Frame({ x: u(x), y: u(modern ? 20 : 0), width: u(modern ? 306 : 204), height: u(modern ? 36 : 26),
+        fill: modern ? "#d6dbe2" : "#b4b1ab", radius: modern ? u(8) : 0 },
+        Frame({ x: modern ? 1 : 2, y: modern ? 1 : 2, width: u(modern ? 306 : 204) - (modern ? 2 : 4),
+          height: u(modern ? 36 : 26) - (modern ? 2 : 4), fill: modern ? "#fbfcfd" : "#fff", radius: modern ? u(7) : 0 }),
+        label(modern ? 11 : 5, modern ? 9 : 4, modern ? 280 : 190, value)),
+    );
+  };
+  const h = modern ? 290 : 150;
+  return Frame({ width, height, fill: modern ? "#f8fafc" : "#ffffff", overflow: "hidden" },
+    Frame({ x: (width - u(350)) / 2, y: (height - u(h)) / 2, width: u(350), height: u(h),
+      ...(modern ? { fill: "#ffffff", radius: u(14),
+        shadow: { offsetX: 0, offsetY: u(8), blur: u(18), color: "rgba(16,22,31,0.10)" } } : {}) },
+      modern && label(22, 21, 306, content.heading ?? "", 17, INK, 700),
+      field(0, modern ? "Email" : "Email address:", email),
+      field(1, modern ? "Plan" : "Plan:", plan),
+      Frame({ x: u(modern ? 22 : 126), y: u(modern ? 202 : 81), width: u(modern ? 306 : 112), height: u(modern ? 40 : 28),
+        fill: modern ? INK : "#d6d3ce", radius: modern ? u(9) : 0 },
+        label(0, modern ? 11 : 5, modern ? 306 : 112, action, 14, modern ? "#fff" : INK, modern ? 600 : 400, true)),
+      label(modern ? 22 : 8, modern ? 254 : 122, 306, hint, 12, modern ? GRAPHITE : "#aa0000", 400, modern),
+    ),
+    Frame({ width, height, fill: PAPER, opacity: (1 - focus) * 0.52 }),
+    ...[0, width - 22].flatMap(x => [0, height - 22].map(y =>
+      Frame({ x, y, width: 22, height: 22, opacity: focus },
+        Frame({ y: y ? 20 : 0, width: 22, height: 2, fill: accent }),
+        Frame({ x: x ? 20 : 0, width: 2, height: 22, fill: accent })))),
+  );
 }
 
-const TICK_CORNERS = ["left:0;top:0", "right:0;top:0", "left:0;bottom:0", "right:0;bottom:0"];
-
-function cornerTicks(color: string, opacity: number): string {
-  const arm = 22;
-  const marks = TICK_CORNERS.map(
-    (anchor) =>
-      `<div style="position:absolute;${anchor};width:${arm}px;height:2px;background:${color};"></div>
-       <div style="position:absolute;${anchor};width:2px;height:${arm}px;background:${color};"></div>`,
-  ).join("");
-  return `<div style="position:absolute;inset:-1px;opacity:${opacity.toFixed(3)};pointer-events:none;">${marks}</div>`;
+function graph(width: number, height: number) {
+  const lines = (step: number) => {
+    let d = "";
+    for (let x = 0; x < width; x += step) d += `M${x} 0V${height}`;
+    for (let y = 0; y < height; y += step) d += `M0 ${y}H${width}`;
+    return d;
+  };
+  return Vector({ id: "graph", width, height, viewBox: { x: 0, y: 0, width, height } },
+    vector.path({ d: lines(16), stroke: GRID_FINE, strokeWidth: 1, fill: "none" }),
+    vector.path({ d: lines(96), stroke: GRID, strokeWidth: 1, fill: "none" }));
 }
 
 export default video<BeforeAfterUIData>({
@@ -114,8 +92,8 @@ export default video<BeforeAfterUIData>({
   fonts: [googleFont("Archivo:wght@600;800"), googleFont("DM+Mono:wght@400;500")],
   sample: {
     title: "Sign-up form",
-    before: { html: LEGACY_HTML, css: LEGACY_CSS, label: "Rev A — 2011" },
-    after: { html: MODERN_HTML, css: MODERN_CSS, label: "Rev B — today" },
+    before: { design: "legacy", email: "you@example.com", plan: "Standard", action: "Submit Form", hint: "* All fields are required.", label: "Rev A — 2011" },
+    after: { design: "modern", heading: "Start your trial", email: "you@example.com", plan: "Standard — $19/mo", action: "Create account", hint: "No card required for 14 days.", label: "Rev B — today" },
     transition: "wipe",
     accentColor: "#C2382B",
   },
@@ -162,44 +140,23 @@ export default video<BeforeAfterUIData>({
     const stageW = width - pad * 2;
     const stageH = height - headH - footH - Math.round(height * 0.06);
 
-    let artHtml: string;
-
-    if (transition === "split") {
-      const gap = Math.round(stageW * 0.05);
-      const half = Math.round((stageW - gap) / 2);
-      const boxH = Math.round(Math.min(stageH, half * 0.72));
-      const top = Math.round((stageH - boxH) / 2);
-      const veil = (on: number) => `rgba(244,241,232,${(0.52 * (1 - on)).toFixed(3)})`;
-      artHtml = `<div style="position:absolute;inset:0;">
-        <div style="position:absolute;left:0;top:${top}px;width:${half}px;height:${boxH}px;">
-          ${specimen(before, 1, veil(1 - swap), cornerTicks(accentColor, 1 - swap))}
-        </div>
-        <div style="position:absolute;left:${half + gap}px;top:${top}px;width:${half}px;height:${boxH}px;">
-          ${specimen(after, 1, veil(swap), cornerTicks(accentColor, swap))}
-        </div>
-        <div style="position:absolute;left:${(half + gap / 2 - 1).toFixed(1)}px;top:${top}px;width:2px;height:${boxH}px;background:${INK}22;"></div>
-      </div>`;
-    } else {
-      const boxW = Math.round(Math.min(stageW, stageH * 1.5));
-      const boxH = Math.round(Math.min(stageH, boxW * 0.6));
-      const left = Math.round((stageW - boxW) / 2);
-      const top = Math.round((stageH - boxH) / 2);
-      const cut = boxW * swap;
-      const moving = swap > 0.001 && swap < 0.999;
-      artHtml = `<div style="position:absolute;inset:0;">
-        <div style="position:absolute;left:${left}px;top:${top}px;width:${boxW}px;height:${boxH}px;">
-          ${specimen(before, 1, "transparent", "")}
-        </div>
-        <div style="position:absolute;left:${left}px;top:${top}px;width:${boxW}px;height:${boxH}px;clip-path:inset(0 ${(boxW - cut).toFixed(1)}px 0 0);">
-          ${specimen(after, 1, "transparent", "")}
-        </div>
-        <div style="position:absolute;left:${left}px;top:${top}px;width:${boxW}px;height:${boxH}px;">
-          ${cornerTicks(accentColor, swap)}
-        </div>
-        <div style="position:absolute;left:${(left + cut - 1).toFixed(1)}px;top:${(top - 14).toFixed(0)}px;width:2px;height:${boxH + 28}px;background:${accentColor};opacity:${moving ? 1 : 0};"></div>
-        <div style="position:absolute;left:${(left + cut - 6).toFixed(1)}px;top:${(top - 22).toFixed(0)}px;width:12px;height:12px;background:${accentColor};opacity:${moving ? 1 : 0};transform:rotate(45deg);"></div>
-      </div>`;
-    }
+    const split = transition === "split";
+    const gap = Math.round(stageW * 0.05);
+    const boxW = Math.round(split ? (stageW - gap) / 2 : Math.min(stageW, stageH * 1.5));
+    const boxH = Math.round(Math.min(stageH, boxW * (split ? 0.72 : 0.6)));
+    const left = split ? 0 : (stageW - boxW) / 2;
+    const top = (stageH - boxH) / 2;
+    const cut = Math.round(boxW * swap);
+    const stage = Frame({ id: "stage", y: headH, width: stageW, height: stageH },
+      Frame({ id: "before", x: left, y: top, width: boxW, height: boxH },
+        specimen(before, boxW, boxH, accentColor, split ? 1 - swap : 1)),
+      (split || cut > 0) && Frame({ id: "after", x: split ? boxW + gap : left, y: top,
+        width: split ? boxW : cut, height: boxH, overflow: "hidden" },
+        specimen(after, boxW, boxH, accentColor, split ? swap : 1)),
+      split && Frame({ x: stageW / 2 - 1, y: top, width: 2, height: boxH, fill: "#1d243022" }),
+      !split && cut > 0 && cut < boxW && Frame({ x: left + cut - 1, y: top - 14, width: 2, height: boxH + 28, fill: accentColor },
+        Frame({ x: -5, y: -6, width: 12, height: 12, radius: 6, fill: accentColor })),
+    );
 
     const penRule = Math.round(stageW * 0.22 * std.clamp01(layP * 1.4));
     const arrowFill = Math.round(140 * swap);
@@ -213,15 +170,7 @@ export default video<BeforeAfterUIData>({
           stops: [`${PAPER} 0%`, `${PAPER_EDGE} 100%`],
         },
       }),
-      Html({
-        id: "graph",
-        html: `<div style="position:absolute;inset:0;background-image:
-          linear-gradient(${GRID} 1px, transparent 1px),
-          linear-gradient(90deg, ${GRID} 1px, transparent 1px),
-          linear-gradient(${GRID_FINE} 1px, transparent 1px),
-          linear-gradient(90deg, ${GRID_FINE} 1px, transparent 1px);
-          background-size: 96px 96px, 96px 96px, 16px 16px, 16px 16px;"></div>`,
-      }),
+      graph(width, height),
       Frame(
         {
           id: "sheet",
@@ -229,7 +178,7 @@ export default video<BeforeAfterUIData>({
           y: Math.round(height * 0.04),
           width: stageW,
           height: height - Math.round(height * 0.08),
-          style: { opacity: fade },
+          opacity: fade,
           motion: sheetMotion,
         },
         Stack(
@@ -264,10 +213,10 @@ export default video<BeforeAfterUIData>({
             width: Math.max(1, penRule),
             height: 3,
             fill: accentColor,
-            style: { opacity: penRule > 1 ? 1 : 0 },
+            opacity: penRule > 1 ? 1 : 0,
           }),
         ),
-        Html({ id: "stage", x: 0, y: headH, width: stageW, height: stageH, html: artHtml }),
+        stage,
         Frame({ id: "footer", y: headH + stageH, width: stageW, height: footH },
         Stack(
           {
@@ -276,7 +225,7 @@ export default video<BeforeAfterUIData>({
             height: footH,
             align: "center",
             gap: 18,
-            style: { opacity: 0.4 + layP * 0.6 },
+            opacity: 0.4 + layP * 0.6,
           },
           Text(
             {
@@ -295,7 +244,7 @@ export default video<BeforeAfterUIData>({
               width: Math.max(1, arrowFill),
               height: 3,
               fill: accentColor,
-              style: { opacity: arrowFill > 1 ? 1 : 0 },
+              opacity: arrowFill > 1 ? 1 : 0,
             }),
           ),
           Text(

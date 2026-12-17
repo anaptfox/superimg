@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { createRenderContext } from "../../packages/superimg-core/src/rendering/create-render-context";
 import { lowerRenderOutput } from "../../packages/superimg-core/src/rendering/lower-output";
-import { Html, type RenderContext } from "@foxworth/superimg";
+import type { RenderContext } from "@foxworth/superimg";
 import { createPreparedStdlibForTemplate, type PreparedStdlib } from "../../packages/superimg-core/src/shared/stdlib-capabilities";
 import chatgpt from "./chatgpt/chatgpt.media";
 import claude from "./claude/claude.media";
@@ -12,11 +12,7 @@ import imessage from "./imessage/imessage.media";
 let preparedStdlib: PreparedStdlib;
 
 beforeAll(async () => {
-  preparedStdlib = await createPreparedStdlibForTemplate({
-    medium: "html", animated: true,
-    mediaCapabilities: { version: 0, names: ["stack", "text"] },
-    render: () => Html({ width: 1, height: 1, html: "" }),
-  });
+  preparedStdlib = await createPreparedStdlibForTemplate(chatgpt);
 });
 
 const response = "ANSWER <Frame> & more text to stream slowly";
@@ -34,7 +30,7 @@ for (const { name, render, factor } of cases) {
       const ctx = createRenderContext(Math.round(seconds * 1000), 1000, Math.round(totalSeconds * 1000) + 1, 1920, 1080, {}, {}, undefined, undefined, undefined, undefined, preparedStdlib);
       return lowerRenderOutput(render(ctx, thinking));
     }
-    it("keeps thinking after stack arrival, then streams before the final hold", () => {
+    it("keeps thinking after message arrival, then streams before the final hold", () => {
       expect(atSlot(0.4)).not.toContain("ANSWER");
       expect(atSlot(0.7)).toContain("ANSWER");
       expect(atSlot(0.7)).not.toContain("stream slowly");
@@ -59,7 +55,7 @@ describe("iMessage conversation", () => {
     const seconds = messageSeconds * (0.05 + 0.9 * slot);
     return lowerRenderOutput(imessage.render({ ...createRenderContext(Math.round(seconds * 1000), 1000, Math.round(totalSeconds * 1000) + 1, 1920, 1080, {}, {}, undefined, undefined, undefined, undefined, preparedStdlib), data }));
   }
-  it("keeps the typing indicator until its midpoint, after stack arrival", () => {
+  it("keeps the typing indicator until its midpoint, after message arrival", () => {
     expect(atSlot(0.4)).not.toContain("ANSWER");
     expect(atSlot(0.7)).toContain("ANSWER &lt;Frame&gt; &amp;");
     expect(atSlot(1)).toContain("&lt;Alex&gt;");

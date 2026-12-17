@@ -100,7 +100,7 @@ export function choosePreview(id: StudyId, currentSourceDigest: string, qualific
   if (profile) {
     const scope = profile.scope;
     return { fidelity, basis: explicit ? 'explicit' : 'qualified', qualification: profile,
-      message: `${label} · qualified in ${scope.headless ? 'headless' : 'browser'} Chromium on ${scope.cpu ?? scope.platform}; ${scope.viewport.width} × ${scope.viewport.height}, DPR ${scope.dpr}. Physical playback remains unreviewed.` };
+      message: `${label} · qualified in ${scope.headless ? 'headless mode' : 'a browser'} on ${scope.cpu ?? scope.platform}; ${scope.viewport.width} × ${scope.viewport.height}, DPR ${scope.dpr}. Physical playback remains unreviewed.` };
   }
   const reason = currentSourceDigest === 'unavailable' ? 'source fingerprint unavailable' : entry && !matches ? 'source changed since measurement' : !entry ? 'measurements pending' : valid('full') || valid('reduced') ? 'this profile did not qualify' : 'no qualifying profile';
   return { fidelity, basis: explicit ? 'explicit' : 'unqualified', qualification: null,

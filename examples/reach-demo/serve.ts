@@ -37,14 +37,9 @@ const objectSchema = {
   additionalProperties: true,
 } satisfies JsonObject;
 
-const requestOnly: ControlPolicy<string> = {
+const requestOnly: Pick<ControlPolicy<string>, "identify" | "request"> = {
   identify: (actor) => actor,
   request: () => ({ allow: true }),
-  approve: () => ({ allow: false, reason: "demo request-only" }),
-  grant: () => ({ allow: false, reason: "demo request-only" }),
-  execute: () => ({ allow: false, reason: "demo request-only" }),
-  reconcile: () => ({ allow: false, reason: "demo request-only" }),
-  preflight: () => undefined,
 };
 
 export type LiveMediaSurface = Readonly<{
@@ -101,7 +96,6 @@ export async function startLiveMediaOffer(projectRoot: string): Promise<LiveMedi
       journal: new MemoryJournal(),
       clock: new TestClock(1),
       policy: requestOnly,
-      executor: { owner: "reach-demo" },
     },
     {
       inspect: () => {

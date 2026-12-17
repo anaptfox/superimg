@@ -1,6 +1,7 @@
 // Architecture — a cyanotype drafting sheet. The walkthrough is one semantic
 // vector tree, so every node and edge remains visible to check and inspect.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import {
   video,
   Frame,
@@ -95,10 +96,6 @@ const GLYPHS: Record<StepId, string[]> = {
 export default video<ArchDiagramData>({
   duration: "7.6s",
   fonts: [googleFont("Inter:wght@400;500;600;700"), googleFont("JetBrains+Mono:wght@400;500")],
-  inlineCss: [
-    "* { margin: 0; padding: 0; box-sizing: border-box; }",
-    "body { overflow: hidden; }",
-  ],
   sample: {
     title: "Request path walkthrough",
     system: "Checkout service",
@@ -358,10 +355,7 @@ export default video<ArchDiagramData>({
           height: px(0.048),
           align: "center",
           gap: px(0.014),
-          style: {
-            opacity: (appear * lit).toFixed(3),
-            transform: `translateX(${((1 - appear) * -14).toFixed(2)}px)`,
-          },
+          motion: mergeMotion({ opacity: appear * lit, x: (1 - appear) * -14 }),
         },
         Frame({
           width: 3,

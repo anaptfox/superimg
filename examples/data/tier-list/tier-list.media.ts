@@ -1,7 +1,8 @@
+import { radial } from "../../radial.js";
 // Tier list — a fighting-game character select. Rows unroll, picks slam in with hard
 // offset shadows, and the S row gets crowned at the end.
 
-import { video, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, vector, googleFont } from "@foxworth/superimg";
 
 export type Tier = "S" | "A" | "B" | "C" | "D" | "F";
 export type TierTheme = "dark" | "light" | "neon";
@@ -46,7 +47,6 @@ export default video<TierListVideoData>({
   duration: "8.5s",
   poster: "7s",
   fonts: [googleFont("Archivo:wght@700;800;900"), googleFont("IBM+Plex+Mono:wght@500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     title: "Programming Languages",
@@ -119,19 +119,12 @@ export default video<TierListVideoData>({
     const exitOp = 1 - std.interpolate(t.in("exit"), [0, 1], [0, 1], "easeInCubic");
 
     // ── Cabinet backdrop: diagonal hatch + scanlines ────────────────────────
-    const backdropSvg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <pattern id="hatch" width="14" height="14" patternUnits="userSpaceOnUse" patternTransform="rotate(38)">
-      <rect width="14" height="14" fill="none"/>
-      <line x1="0" y1="0" x2="0" y2="14" stroke="${cab.hatch}" stroke-width="6"/>
-    </pattern>
-    <pattern id="scan" width="4" height="4" patternUnits="userSpaceOnUse">
-      <rect width="4" height="2" fill="rgba(0,0,0,0.16)"/>
-    </pattern>
-  </defs>
-  <rect width="${width}" height="${height}" fill="url(#hatch)" opacity="0.55"/>
-  <rect width="${width}" height="${height}" fill="url(#scan)" opacity="${theme === "light" ? 0.18 : 0.4}"/>
-</svg>`;
+    const angle = 38 * Math.PI / 180;
+    const stride = 14 / Math.cos(angle);
+    const drift = height * Math.tan(angle);
+    const hatch = Array.from({ length: Math.ceil((width + drift) / stride) }, (_, i) =>
+      `M${i * stride} 0l${-drift} ${height}`).join("");
+    const scan = Array.from({ length: Math.ceil(height / 4) }, (_, i) => `M0 ${4 * i + 1}h${width}`).join("");
 
     // ── Rows ────────────────────────────────────────────────────────────────
     const rows = TIERS.map((tier, tierIndex) => {
@@ -159,11 +152,8 @@ export default video<TierListVideoData>({
             y: 13,
             width: chipW,
             height: chipH,
-            style: {
-              opacity: op,
-              transform: `scale(${scale.toFixed(4)})`,
-              transformOrigin: "center center",
-            },
+            style: { opacity: op },
+            motion: { scale, style: `transform:scale(${scale})` },
           },
           // Hard offset shadow — arcade, not soft UI blur.
           Frame({ x: shadow, y: shadow, width: chipW, height: chipH, radius: 4, fill: std.color.alpha(ink, 0.3) }),
@@ -198,7 +188,7 @@ export default video<TierListVideoData>({
           y: y - lift,
           width,
           height: rowH,
-          style: { transform: `scale(${rowScale.toFixed(4)})`, transformOrigin: "left center" },
+          origin: "left center", motion: { scale: rowScale, style: `transform:scale(${rowScale})` },
         },
 
         // Tier plate
@@ -207,18 +197,15 @@ export default video<TierListVideoData>({
               {
                 x: margin,
                 y: 0,
-                width: plateW,
+                width: plateW * unroll,
+                overflow: "hidden",
                 height: rowH,
                 radius: 4,
                 fill: ink,
-                style: {
-                  transform: `scaleX(${unroll.toFixed(3)})`,
-                  transformOrigin: "left center",
-                  boxShadow: isS && crown > 0 ? `0 0 ${(38 * crown).toFixed(0)}px ${std.color.alpha(ink, 0.75)}` : "none",
-                },
+                shadow: isS && crown > 0 ? { blur: 38 * crown, color: std.color.alpha(ink, 0.75) } : undefined,
               },
               Stack(
-                { width: plateW, height: rowH, align: "center", justify: "center" },
+                { width: plateW * unroll, height: rowH, align: "center", justify: "center" },
                 Text({ variant: "display", color: cab.chipInk, size: rowH * 0.56, weight: 900, fontFamily: DISPLAY, letterSpacing: -3 }, tier),
               ),
             )
@@ -229,14 +216,12 @@ export default video<TierListVideoData>({
           {
             x: trackX,
             y: 0,
-            width: trackW,
+            width: trackW * unroll,
             height: rowH,
             radius: 4,
             fill: cab.track,
             overflow: "hidden",
             style: {
-              transform: `scaleX(${unroll.toFixed(3)})`,
-              transformOrigin: "left center",
               border: `1px solid ${std.color.alpha(ink, isS && crown > 0 ? 0.55 : 0.16)}`,
             },
           },
@@ -260,11 +245,14 @@ export default video<TierListVideoData>({
     return Frame(
       { id: "cabinet", width, height },
       Fill({ color: cab.bg }),
-      Html({ id: "backdrop", width, height, html: backdropSvg }),
-      Fill({
-        gradient: { kind: "radial", at: "50% 0%", size: "70% 46%", stops: [std.color.alpha(TIER_INK.S, theme === "light" ? 0.1 : 0.16), "transparent"] },
-      }),
-
+      Vector(
+        { id: "backdrop", width, height },
+        vector.path({ d: hatch, stroke: cab.hatch, strokeWidth: 6, opacity: 0.55, fill: "none" }),
+        vector.path({ d: scan, stroke: "rgba(0,0,0,0.16)", strokeWidth: 2, opacity: theme === "light" ? 0.18 : 0.4, fill: "none" }),
+      ),
+      radial(width, height, 0.5, 0, 0.7, 0.46, [
+        std.color.alpha(TIER_INK.S, theme === "light" ? 0.1 : 0.16), std.color.alpha(TIER_INK.S, 0),
+      ]),
       Frame(
         { x: 0, y: 0, width, height, style: { opacity: exitOp } },
 
@@ -275,7 +263,8 @@ export default video<TierListVideoData>({
             y: 46,
             width: width - margin * 2,
             height: 104,
-            style: { opacity: titleOp, transform: `scale(${titleScale.toFixed(4)})`, transformOrigin: "left center" },
+            style: { opacity: titleOp }, origin: "left center",
+            motion: { scale: titleScale, style: `transform:scale(${titleScale})` },
           },
           Stack(
             { width: width - margin * 2, gap: 10 },
@@ -293,9 +282,9 @@ export default video<TierListVideoData>({
                 weight: 900,
                 fontFamily: DISPLAY,
                 letterSpacing: -2.6,
-                style: { textTransform: "uppercase", lineHeight: 1 },
+                lineHeight: 1,
               },
-              title,
+              title.toUpperCase(),
             ),
           ),
         ),
@@ -306,11 +295,11 @@ export default video<TierListVideoData>({
         crown > 0
           ? Frame(
               {
-                x: margin,
+                x: margin - (1 - crown) * 12,
                 y: headH - 40,
                 width: width - margin * 2,
                 height: 26,
-                style: { opacity: crown, transform: `translateX(${((1 - crown) * -12).toFixed(2)}px)` },
+                style: { opacity: crown },
               },
               Stack(
                 { direction: "row", height: 26, gap: 12, align: "center" },

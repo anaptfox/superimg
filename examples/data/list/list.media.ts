@@ -1,7 +1,8 @@
 // List — a countdown set like a magazine spread: oversized rank numerals, a spine that
 // fills as the list counts, and exactly one lit row at a time.
 
-import { video, layoutTimeline, Frame, Stack, Text, Fill, Html, Spacer, googleFont } from "@foxworth/superimg";
+import { itemTiming } from "../../_item-timing.js";
+import { video, layoutTimeline, Frame, Stack, Text, Fill, googleFont } from "@foxworth/superimg";
 
 export type ListDirection = "up" | "down";
 export type NumberStyle = "circle" | "square" | "plain";
@@ -51,7 +52,6 @@ function estimateListTimeline(data: ListVideoData) {
 export default video<ListVideoData>({
   duration: "9s", // AST fallback; resolve() owns the real clock
   fonts: [googleFont("Archivo:wght@600;700;800"), googleFont("Inter:wght@400;500"), googleFont("IBM+Plex+Mono:wght@500")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     title: "Top 5 Reasons to Use TypeScript",
@@ -103,14 +103,7 @@ export default video<ListVideoData>({
     const rankOf = (i: number) => (direction === "down" ? count - i : i + 1);
 
     const weights = ordered.map(itemWeight);
-    const stk = std.stack(ordered, {
-      id: "countdown",
-      itemIds: ordered.map((_item, i) => `rank-${rankOf(i)}`),
-      during: t.in("items"),
-      weights,
-      lead: ITEMS_LEAD_S / itemsSeconds,
-      trail: 0.06,
-    });
+    const stk = itemTiming(weights, t.in("items"), { lead: ITEMS_LEAD_S / itemsSeconds, trail: 0.06 });
 
     // ── Page geometry ───────────────────────────────────────────────────────
     const margin = 112;
@@ -132,13 +125,9 @@ export default video<ListVideoData>({
     const pageScale = std.interpolate(outro, [0, 1], [1, 0.985], "easeInCubic");
 
     // ── Spine: fills as rows land, so the countdown has a gauge ─────────────
-    const landed = ordered.reduce((acc, _item, i) => acc + std.clamp01(stk.state(i).enter), 0);
+    const landed = ordered.reduce((acc, _item, i) => acc + std.clamp01(stk[i]!.enter), 0);
     const spineFill = count > 0 ? landed / count : 0;
     const spineH = rowH * count;
-    const spineSvg = `<svg width="3" height="${spineH}" viewBox="0 0 3 ${spineH}" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="3" height="${spineH}" fill="${hair}"/>
-  <rect x="0" y="0" width="3" height="${(spineH * spineFill).toFixed(2)}" fill="${accentColor}"/>
-</svg>`;
 
     // ── Rank numeral — numberStyle stays an honest author dial ──────────────
     function numeral(rank: number, lit: number, pop: number) {
@@ -146,11 +135,8 @@ export default video<ListVideoData>({
       const color = lit > 0.5 ? accentColor : faint;
       const scale = std.interpolate(pop, [0, 1], [0.82, 1], "easeOutBack");
       const common = {
-        style: {
-          transform: `scale(${scale.toFixed(4)})`,
-          transformOrigin: "center center",
-          opacity: pop,
-        },
+        opacity: pop,
+        motion: { scale, style: `transform:scale(${scale})` },
       };
 
       if (numberStyle === "square") {
@@ -179,7 +165,7 @@ export default video<ListVideoData>({
               height: size,
               radius: size / 2,
               ...common,
-              style: { ...common.style, border: `3px solid ${color}` },
+              style: { border: `3px solid ${color}` },
             },
             Stack(
               { width: size, height: size, align: "center", justify: "center" },
@@ -203,7 +189,7 @@ export default video<ListVideoData>({
               fontFamily: DISPLAY,
               align: "right",
               letterSpacing: -5,
-              style: { lineHeight: 1 },
+              lineHeight: 1,
             },
             label,
           ),
@@ -213,7 +199,7 @@ export default video<ListVideoData>({
 
     // ── Rows ────────────────────────────────────────────────────────────────
     const rows = ordered.map((item, i) => {
-      const state = stk.state(i);
+      const state = stk[i]!;
       if (state.state === "hidden") return null;
 
       const enter = std.clamp01(state.enter);
@@ -221,7 +207,7 @@ export default video<ListVideoData>({
       const textP = std.interpolate(std.clamp01((enter - 0.18) / 0.82), [0, 1], [0, 1], "easeOutQuint");
 
       // Lit while it is the newest row; earlier rows recede but stay legible.
-      const nextStarted = i + 1 < count ? std.clamp01(stk.state(i + 1).enter * 2.2) : 0;
+      const nextStarted = i + 1 < count ? std.clamp01(stk[i + 1]!.enter * 2.2) : 0;
       const lit = 1 - nextStarted;
       const rowOp = std.interpolate(lit, [0, 1], [0.42, 1], "easeOutCubic") * pop;
 
@@ -250,14 +236,13 @@ export default video<ListVideoData>({
         Frame({
           x: margin,
           y: rowH - 1,
-          width: width - margin * 2,
+          width: (width - margin * 2) * ruleP,
           height: 1,
           fill: hair,
-          style: { transform: `scaleX(${ruleP.toFixed(3)})`, transformOrigin: "left center" },
         }),
 
         Frame(
-          { x: margin + 44, y: 0, width: width - margin - 44, height: rowH, style: { opacity: rowOp } },
+          { x: margin + 44, y: 0, width: width - margin - 44, height: rowH, opacity: rowOp },
           Stack(
             { direction: "row", width: width - margin * 2 - 44, height: rowH, gap: 44, align: "center" },
             numeral(rankOf(i), lit, pop),
@@ -265,7 +250,8 @@ export default video<ListVideoData>({
               {
                 width: textW,
                 height: rowH,
-                style: { transform: `translateX(${((1 - textP) * 42).toFixed(2)}px)`, opacity: textP },
+                opacity: textP,
+                motion: { x: (1 - textP) * 42, style: `transform:translateX(${(1 - textP) * 42}px)` },
               },
               Stack(
                 { width: textW, height: rowH, gap: 8, justify: "center" },
@@ -297,14 +283,7 @@ export default video<ListVideoData>({
     return Frame(
       { id: "page", width, height },
       Fill({ color: page }),
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: "88% 6%",
-          size: "64% 58%",
-          stops: [std.color.alpha(accentColor, dark ? 0.13 : 0.1), "transparent"],
-        },
-      }),
+      Fill({ gradient: { kind: "radial", at: "88% 6%", stops: [`${std.color.alpha(accentColor, dark ? 0.13 : 0.1)} 0%`, `${std.color.alpha(accentColor, 0)} 50%`] } }),
 
       Frame(
         {
@@ -312,12 +291,13 @@ export default video<ListVideoData>({
           y: 0,
           width,
           height,
-          style: { opacity: pageOp, transform: `scale(${pageScale.toFixed(4)})`, transformOrigin: "center center" },
+          opacity: pageOp,
+          motion: { scale: pageScale, style: `transform:scale(${pageScale})` },
         },
 
         // Masthead
         Frame(
-          { x: margin, y: margin, width: width - margin * 2, height: headH, style: { opacity: headOp, transform: `translateY(${headY.toFixed(2)}px)` } },
+          { x: margin, y: margin + headY, width: width - margin * 2, height: headH, opacity: headOp },
           Stack(
             { width: width - margin * 2, gap: 18 },
             Stack(
@@ -335,14 +315,17 @@ export default video<ListVideoData>({
                 fontFamily: DISPLAY,
                 letterSpacing: -2.4,
                 maxWidth: width - margin * 2 - 120,
-                style: { lineHeight: 1.05 },
+                lineHeight: 1.05,
               },
               title,
             ),
           ),
         ),
 
-        Frame({ x: spineX, y: listTop, width: 3, height: spineH }, Html({ width: 3, height: spineH, html: spineSvg })),
+        Frame(
+          { x: spineX, y: listTop, width: 3, height: spineH, fill: hair },
+          spineFill > 0 && Frame({ id: "spine-fill", width: 3, height: spineH * spineFill, fill: accentColor }),
+        ),
         ...rows,
       ),
     );

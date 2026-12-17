@@ -1,62 +1,50 @@
-import * as THREE from "three";
-import type { NativeSurfaceModule } from "@foxworth/superimg";
+import { Vector, vector } from "@foxworth/superimg";
 
-export interface GalaxyFrame { progress: number }
+export const particleCount = 14_000;
+const fract = (x: number) => x - Math.floor(x);
+const palette = ["#f5e7ff", "#99dfff", "#7aa6ff", "#9872ed", "#b462dc", "#e394cd"];
 
-export default {
-  create({ canvas, width, height, dpr }) {
-    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-    renderer.setPixelRatio(dpr);
-    renderer.setSize(width, height, false);
-    const scene = new THREE.Scene();
-    const camera = new THREE.PerspectiveCamera(45, width / height, 0.1, 1000);
-    scene.add(new THREE.AmbientLight(0xffffff, 0.35));
-    const light = new THREE.PointLight(0x667eea, 1.8);
-    light.position.set(2, 1, 3);
-    scene.add(light);
-    scene.fog = new THREE.Fog(0x020208, 18, 36);
+// Keep fixed world coordinates across seeks. Only camera projection changes.
+const stars = Array.from({ length: particleCount }, (_, i) => {
+  const t = i / particleCount;
+  const angle = t * 7.5 + (i % 4) * Math.PI / 2;
+  const jitter = (fract(Math.sin(i * 12.9898) * 43758.5453) - 0.5) * 0.38 * (1 - t * 0.5);
+  const radius = 0.15 + t ** 0.65 * 5.5 + jitter;
+  const y = (fract(Math.sin(i * 78.233) * 43758.5453) - 0.5) * 0.35 * (1 - t);
+  const band = Math.floor(t * palette.length);
+  const bright = fract(Math.sin(i * 37.234) * 1325.72) > 0.94;
+  return { x: Math.cos(angle) * radius, z: Math.sin(angle) * radius, y, band, bright };
+});
 
-    const count = 14000;
-    const positions = new Float32Array(count * 3);
-    const colors = new Float32Array(count * 3);
-    const fract = (value: number) => value - Math.floor(value);
-    for (let i = 0; i < count; i++) {
-      const arm = i % 4, t = i / count;
-      const theta = t * 7.5 + arm * (Math.PI * 2 / 4);
-      const radius = 0.15 + Math.pow(t, 0.65) * 5.5;
-      const jitter = (fract(Math.sin(i * 12.9898) * 43758.5453) - 0.5) * 0.38 * (1 - t * 0.5);
-      positions[i * 3] = Math.cos(theta) * (radius + jitter);
-      positions[i * 3 + 1] = (fract(Math.sin(i * 78.233) * 43758.5453) - 0.5) * 0.35 * (1 - t);
-      positions[i * 3 + 2] = Math.sin(theta) * (radius + jitter);
-      const color = new THREE.Color().setHSL((0.58 + t * 0.22 + arm * 0.04) % 1, 0.55 + t * 0.25, 0.45 + (1 - t) * 0.35);
-      colors[i * 3] = color.r; colors[i * 3 + 1] = color.g; colors[i * 3 + 2] = color.b;
-    }
-    const geometry = new THREE.BufferGeometry();
-    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    const material = new THREE.PointsMaterial({ size: 0.024, vertexColors: true, transparent: true, opacity: 0.92, depthWrite: false, blending: THREE.AdditiveBlending });
-    const galaxy = new THREE.Points(geometry, material);
-    scene.add(galaxy);
-    const coreGeometry = new THREE.SphereGeometry(0.095, 32, 32);
-    const coreMaterial = new THREE.MeshBasicMaterial({ color: 0xfff5e6 });
-    const core = new THREE.Mesh(coreGeometry, coreMaterial);
-    scene.add(core);
-
-    return {
-      sample({ data }) {
-        const progress = data.progress;
-        const orbit = progress * Math.PI * 2, cameraRadius = 10.5 - progress * 1.2;
-        camera.position.set(Math.cos(orbit) * cameraRadius, 12 + Math.sin(progress * Math.PI * 2) * 0.6, Math.sin(orbit) * cameraRadius);
-        camera.lookAt(0, 0, 0);
-        galaxy.rotation.y = progress * Math.PI * 0.35;
-        material.size = 0.024 + 0.004 * Math.sin(progress * Math.PI * 8);
-        core.scale.setScalar(1 + 0.25 * Math.sin(progress * Math.PI * 4));
-        renderer.render(scene, camera);
-      },
-      dispose() {
-        geometry.dispose(); material.dispose(); coreGeometry.dispose(); coreMaterial.dispose();
-        renderer.dispose(); renderer.forceContextLoss();
-      },
-    };
-  },
-} satisfies NativeSurfaceModule<GalaxyFrame>;
+export function galaxy(width: number, height: number, progress: number) {
+  const orbit = progress * Math.PI * 2;
+  const angle = orbit + progress * Math.PI * 0.35;
+  const sin = Math.sin(angle), cos = Math.cos(angle);
+  const r = 10.5 - progress * 1.2, altitude = 12 + Math.sin(orbit) * 0.6;
+  const distance = Math.hypot(r, altitude);
+  const focal = height / (2 * Math.tan(Math.PI / 8));
+  const cx = width / 2, cy = height / 2;
+  const paths = Array<string>(palette.length * 2).fill("");
+  // Project onto the orbiting camera's right/up axes. Batch equal paints
+  // into paths so the scene has twelve draw operations for 14,000 points.
+  for (const star of stars) {
+    const radial = cos * star.x + sin * star.z;
+    const scale = focal / (distance - (radial * r + star.y * altitude) / distance);
+    const x = cx + (sin * star.x - cos * star.z) * scale;
+    const y = cy + (radial * altitude - star.y * r) * scale / distance;
+    const bucket = star.band + (star.bright ? palette.length : 0);
+    paths[bucket] += `M${x.toFixed(1)} ${y.toFixed(1)}h0.1`;
+  }
+  const pointSize = (0.024 + 0.004 * Math.sin(orbit * 4)) * focal / distance;
+  return Vector(
+    { id: "galaxy", width, height, viewBox: { x: 0, y: 0, width, height } },
+    ...paths.map((d, index) => {
+      const bright = index >= palette.length;
+      return vector.path({
+        id: `stars-${index}`, d, fill: "none", stroke: palette[index % palette.length]!,
+        strokeWidth: pointSize * (bright ? 2.1 : 1), strokeLinecap: "round", opacity: bright ? 1 : 0.72,
+      });
+    }),
+    vector.circle({ id: "nucleus", cx, cy, r: 0.095 * (1 + 0.25 * Math.sin(orbit * 2)) * focal / distance, fill: "#fff5e6" }),
+  );
+}

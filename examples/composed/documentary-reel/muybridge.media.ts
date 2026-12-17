@@ -1,24 +1,7 @@
 // Chapter II — Muybridge. Cameras trip in sequence along a track, and for the
 // first time motion is held still enough to be counted.
-import { video, Html, googleFont } from "@foxworth/superimg";
-import {
-  AMBER,
-  BONE,
-  DUST,
-  caption,
-  clamp,
-  gateWeave,
-  grain,
-  ground,
-  revealLine,
-  rise,
-  runner,
-  slate,
-  SCRIPTS,
-  sprockets,
-  vignette,
-  voiceClip,
-} from "./reel.js";
+import { video, googleFont } from "@foxworth/superimg";
+import { clamp, mono, caption, slate, serif, SCRIPTS, voiceClip, line, stock, runner, BONE, AMBER, DUST } from "./reel.js";
 
 const AXIS = 176;
 const FRAMES = 12;
@@ -79,10 +62,6 @@ function track(width: number, cellW: number, gap: number, litIndex: number, op: 
 export default video({
   duration: "10s",
   fonts: [googleFont("Fraunces:wght@400;600"), googleFont("Inter:wght@400;500;600"), googleFont("JetBrains+Mono:wght@500")],
-  inlineCss: [
-    `* { margin: 0; padding: 0; box-sizing: border-box; }
-     body { font-family: Inter, system-ui, sans-serif; overflow: hidden; }`,
-  ],
   audio: { clips: [voiceClip(SCRIPT)] },
   sample: {
     chapter: "CHAPTER II",
@@ -132,30 +111,11 @@ export default video({
     const words = ctx.track({ id: "ch2-voice", words: data.words }).transcript().all();
     const capOp = std.interpolate(t.in("fire"), [0.15, 0.6], [0, 1], "easeOutCubic");
 
-    return Html({ width: "fill", height: "fill", html: `
-<div style="${std.css({ width, height, background: ground(), position: "relative", overflow: "hidden" })}">
-  <div style="position:absolute;inset:0;transform:${gateWeave(timeline.frame)}">
-    ${sprockets(height, width, timeline.seconds * 1.6)}
-    ${slate({ width, height, chapter: data.chapter, year: data.year, ruleP: plateP, op: plateP })}
-
-    <div style="position:absolute;left:${AXIS}px;top:186px;width:900px">
-      ${revealLine(
-        `<p style="font-family:Fraunces,Georgia,serif;font-size:86px;font-weight:600;color:${BONE};line-height:1.04;letter-spacing:-0.025em">${std.text.escapeHtml(data.heading)}</p>`,
-        headP,
-        100,
-      )}
-      <p style="margin-top:20px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:17px;letter-spacing:0.26em;color:${AMBER};opacity:0.8;${rise(kickP, 12)}">${std.text.escapeHtml(data.kicker)}</p>
-    </div>
-
-    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="position:absolute;inset:0">
-      ${plates.join("")}
-      ${track(width, cellW, gap, trackIndex, std.interpolate(t.in("fire"), [0, 0.3], [0, 1], "easeOutCubic"))}
-    </svg>
-
-    ${caption(words, capOp)}
-    ${vignette()}
-    ${grain(width, height, (timeline.frame % 5) + 1)}
-  </div>
-</div>` });
+    const picture = plates.join("") + track(width, cellW, gap, trackIndex, std.interpolate(t.in("fire"), [0, 0.3], [0, 1], "easeOutCubic"));
+    return stock(width, height, timeline, picture,
+      slate(width, height, data.chapter, data.year, plateP),
+      line(AXIS, 186, 1180, data.heading, 86, headP, serif),
+      line(AXIS, 302, 900, data.kicker, 17, kickP, { ...mono, tracking: 0.26, color: AMBER, rise: 12 }),
+      caption(words, capOp, height));
   },
 });

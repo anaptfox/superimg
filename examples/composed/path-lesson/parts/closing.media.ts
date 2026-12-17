@@ -1,8 +1,13 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../../labels.js";
+import { define, Frame } from "@foxworth/superimg";
 
 export default define({
   config: { width: 1280, height: 720 },
   render() {
-    return Html({ id: "closing", width: "fill", height: "fill", html: `<main style="width:100%;height:100%;display:grid;place-items:center;background:#f2b35f;color:#142328;font:700 68px system-ui"><div>ONE QUESTION.<br>TWO WAYS IN.</div></main>` });
+    return Frame(
+      { id: "closing", width: 1280, height: 720, fill: "#f2b35f" },
+      label("ONE QUESTION.", { x: 0, y: 278, width: 1280 }, { size: 68, color: "#142328", align: "center" }),
+      label("TWO WAYS IN.", { x: 0, y: 360, width: 1280 }, { size: 68, color: "#142328", align: "center" }),
+    );
   },
 });

@@ -3,6 +3,7 @@
 // Two transitions, both implemented: `wipe` drags a handle across one print,
 // `split` hangs the pair and hands the light from left to right.
 
+import { mergeMotion } from "@foxworth/superimg/stdlib";
 import { video, Frame, Fill, Stack, Text, Image, type MediaElement, type RenderContext, googleFont } from "@foxworth/superimg";
 import { plate } from "./plates";
 
@@ -30,7 +31,8 @@ const DUST = "#8E8477";
 
 function print(id: string, url: string, width: number, height: number, mat: number, radius: number): MediaElement {
   return Frame({ id, width, height, fill: MAT, radius, pad: mat,
-    style: { boxShadow: "0 34px 70px rgba(0,0,0,0.55), 0 2px 0 rgba(255,255,255,0.08) inset" } },
+    shadow: { offsetX: 0, offsetY: 34, blur: 70, color: "rgba(0,0,0,0.55)" } },
+    Fill({ x: 0, y: 0, width: width - 2 * mat, height: 2, color: "rgba(255,255,255,0.08)" }),
     Image({ id: `${id}-image`, src: url, fit: "cover", width: "fill", height: "fill" }),
   );
 }
@@ -99,13 +101,15 @@ export default video<BeforeAfterImageData>({
       const half = Math.round((stageW - gap) / 2);
       const halfH = Math.round(Math.min(stageH, half * 0.68));
       const top = Math.round((stageH - halfH) / 2);
-      const dim = (on: number) => ({
-        filter: `saturate(${0.55 + on * 0.45}) brightness(${0.62 + on * 0.38})`,
-        transform: `scale(${0.975 + on * 0.025})`, transformOrigin: "50% 50%",
-      });
+      // Neutral stock over the unlit print softens both brightness and saturation.
+      const hung = (id: string, url: string, x: number, on: number) =>
+        Frame({ x, y: top, width: half, height: halfH, motion: mergeMotion({ scale: 0.975 + on * 0.025 }) },
+          print(id, url, half, halfH, mat, radius),
+          Fill({ width: half, height: halfH, radius, color: "#211F1D", style: { opacity: 0.45 * (1 - on) } }),
+        );
       art = Frame({ width: stageW, height: stageH },
-        Frame({ x: 0, y: top, width: half, height: halfH, style: dim(1 - swap) }, print("before", before.url, half, halfH, mat, radius)),
-        Frame({ x: half + gap, y: top, width: half, height: halfH, style: dim(swap) }, print("after", after.url, half, halfH, mat, radius)),
+        hung("before", before.url, 0, 1 - swap),
+        hung("after", after.url, half + gap, swap),
         Fill({ x: half + gap / 2 - 1, y: top + halfH * 0.18, width: 2, height: halfH * 0.64, color: `${DUST}55` }),
       );
     } else {
@@ -116,10 +120,10 @@ export default video<BeforeAfterImageData>({
       const moving = swap > 0.001 && swap < 0.999;
       art = Frame({ width: stageW, height: stageH },
         Frame({ y: top, width: stageW, height: frameH }, print("before", before.url, stageW, frameH, mat, radius)),
-        Frame({ y: top, width: stageW, height: frameH, style: { clipPath: `inset(0 ${stageW - cut}px 0 0)` } }, print("after", after.url, stageW, frameH, mat, radius)),
+        Frame({ y: top, width: cut, height: frameH, overflow: "hidden" }, print("after", after.url, stageW, frameH, mat, radius)),
         Fill({ id: "handle-line", x: cut - 1, y: top - 10, width: 2, height: frameH + 20, color: CHALK, style: { opacity: moving ? 0.9 : 0 } }),
-        Fill({ id: "handle", x: cut - 17, y: gripY - 17, width: 34, height: 34, radius: "50%", color: CHALK, style: { opacity: moving ? 1 : 0, boxShadow: "0 6px 18px rgba(0,0,0,0.55)" } }),
-        Fill({ id: "handle-dot", x: cut - 5, y: gripY - 5, width: 10, height: 10, radius: "50%", color: accentColor, style: { opacity: moving ? 1 : 0 } }),
+        Frame({ id: "handle", x: cut - 17, y: gripY - 17, width: 34, height: 34, radius: 17, fill: CHALK, style: { opacity: moving ? 1 : 0 }, shadow: { offsetX: 0, offsetY: 6, blur: 18, color: "rgba(0,0,0,0.55)" } }),
+        Fill({ id: "handle-dot", x: cut - 5, y: gripY - 5, width: 10, height: 10, radius: 5, color: accentColor, style: { opacity: moving ? 1 : 0 } }),
       );
     }
 
@@ -152,7 +156,6 @@ export default video<BeforeAfterImageData>({
         gradient: {
           kind: "radial",
           at: "50% 26%",
-          size: "95% 85%",
           stops: [`${WALL} 0%`, `${WALL_DEEP} 100%`],
         },
       }),
@@ -163,7 +166,7 @@ export default video<BeforeAfterImageData>({
           y: Math.round(height * 0.045),
           width: stageW,
           height: height - Math.round(height * 0.09),
-          style: { opacity: fade, transform: `translateY(${lift.toFixed(2)}px)` },
+          motion: mergeMotion({ opacity: fade, y: lift }),
         },
         Stack(
           { direction: "column", width: stageW, height: headH, justify: "center", gap: 12 },

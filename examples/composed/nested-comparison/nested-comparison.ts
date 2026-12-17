@@ -1,19 +1,19 @@
-import { define, Html } from "@foxworth/superimg";
+import { label } from "../labels.js";
+import { define, Frame, Vector, vector } from "@foxworth/superimg";
 import { together } from "@foxworth/superimg/compose";
 
 const fps = 25;
 
-function movingPanel(id: string, label: string, color: string, duration: `${number}f`) {
+function movingPanel(id: string, labelText: string, color: string, duration: `${number}f`) {
   return define({
     config: { width: 640, height: 720, fps, duration },
     render(ctx) {
       const x = Math.round(76 + ctx.timeline.progress * 430);
-      return Html({
-        id,
-        width: "fill",
-        height: "fill",
-        html: `<div style="position:relative;width:100%;height:100%;background:${color};color:#fff;font:700 32px system-ui;overflow:hidden"><div style="position:absolute;left:36px;top:36px">${label}</div><div style="position:absolute;left:${x}px;top:330px;width:66px;height:66px;border-radius:50%;background:#fff"></div></div>`,
-      });
+      return Frame(
+        { id, width: 640, height: 720, fill: color, overflow: "hidden" },
+        label(labelText, { x: 36, y: 36, width: 568 }, { size: 32, color: "#fff" }),
+        Frame({ x, y: 330, width: 66, height: 66, radius: 33, fill: "#fff" }),
+      );
     },
   });
 }
@@ -24,13 +24,13 @@ const alternative = movingPanel("alternative", "ALTERNATIVE", "#39345f", "72f");
 const detail = define({
   config: { width: 640, height: 360, fps, duration: "48f" },
   render(ctx) {
-    const scale = (1 + ctx.timeline.progress * 0.4).toFixed(2);
-    return Html({
-      id: "detail",
-      width: "fill",
-      height: "fill",
-      html: `<div style="position:relative;width:100%;height:100%;background:#f2c15f;color:#222338;font:700 30px system-ui;overflow:hidden"><div style="position:absolute;left:28px;top:24px">DETAIL</div><div style="position:absolute;left:50%;top:54%;width:95px;height:95px;border:12px solid #222338;border-radius:50%;transform:translate(-50%,-50%) scale(${scale})"></div></div>`,
-    });
+    const scale = Number((1 + ctx.timeline.progress * 0.4).toFixed(2));
+    return Frame(
+      { id: "detail", width: 640, height: 360, fill: "#f2c15f", overflow: "hidden" },
+      label("DETAIL", { x: 28, y: 24, width: 584 }, { size: 30, color: "#222338" }),
+      Vector({ width: 640, height: 360 },
+        vector.circle({ cx: 320, cy: 194.4, r: 53.5 * scale, stroke: "#222338", strokeWidth: 12 * scale, fill: "none" })),
+    );
   },
 });
 

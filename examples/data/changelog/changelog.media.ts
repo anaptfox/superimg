@@ -1,7 +1,8 @@
 // Changelog — a release note as printed matter: paper stock, crop marks, riso inks.
 // The version presses in like a rubber stamp, a rule draws, then the sections set themselves.
 
-import { video, Frame, Stack, Text, Fill, Html, Spacer, type MediaElement, googleFont } from "@foxworth/superimg";
+import { itemTiming } from "../../_item-timing.js";
+import { video, Frame, Stack, Text, Fill, Vector, vector, Spacer, type MediaElement, googleFont } from "@foxworth/superimg";
 
 export type ChangelogKind = "added" | "changed" | "fixed" | "removed" | "security" | "deprecated";
 
@@ -33,11 +34,17 @@ const INKS: Record<ChangelogKind, { light: string; dark: string; mark: string; l
   deprecated: { light: "#6E6A60", dark: "#A5A196", mark: "·", label: "Deprecated" },
 };
 
+// A fixed path of small ink flecks gives the stock a subtle grain on every host.
+const PAPER_TOOTH = Array.from({ length: 1800 }, (_, i) => {
+  const x = Math.floor(((i * 0.754877666) % 1) * 1920);
+  const y = Math.floor(((i * 0.569840291) % 1) * 1080);
+  return `M${x} ${y}h${i % 2 + 1}`;
+}).join("");
+
 export default video<ChangelogVideoData>({
   duration: "7.5s",
   poster: "5.2s",
   fonts: [googleFont("Fraunces:opsz,wght@9..144,600;9..144,700"), googleFont("Inter:wght@400;500;600"), googleFont("IBM+Plex+Mono:wght@400;500")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     version: "2.0.0",
@@ -97,16 +104,8 @@ export default video<ChangelogVideoData>({
 
     // A weighted stack gives section heads a longer beat and guarantees that
     // every row lands, even when the release has more items than the sample.
-    const typesetting = std.stack(rows, {
-      id: "release-rows",
-      itemIds: rows.map((_row, i) => `release-row-${i}`),
-      during: t.in("set"),
-      lead: 0,
-      trail: 0.05,
-      enter: 0.8,
-      weights: rows.map((row) => row.kind === "head" ? 1.7 : 1),
-    });
-    const rowP = (i: number) => typesetting.state(i).enter;
+    const typesetting = itemTiming(rows.map((row) => row.kind === "head" ? 1.7 : 1), t.in("set"), { lead: 0, trail: 0.05, enter: 0.8 });
+    const rowP = (i: number) => typesetting[i]!.enter;
 
     const lift = t.in("lift");
     const pageOp = 1 - std.interpolate(lift, [0, 1], [0, 1], "easeInCubic");
@@ -115,25 +114,18 @@ export default video<ChangelogVideoData>({
     // ── Paper: crop marks, tooth, and a soft press shadow ───────────────────
     const m = 44;
     const arm = 34;
-    const cropSvg = `<svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" xmlns="http://www.w3.org/2000/svg">
-  <defs>
-    <filter id="tooth" x="0" y="0" width="100%" height="100%">
-      <feTurbulence type="fractalNoise" baseFrequency="0.85" numOctaves="3" seed="7" result="n"/>
-      <feColorMatrix in="n" type="saturate" values="0"/>
-    </filter>
-  </defs>
-  <rect width="${width}" height="${height}" filter="url(#tooth)" opacity="${press ? 0.05 : 0.07}"/>
-  <g stroke="${hair}" stroke-width="1.5" fill="none">
-    <path d="M${m} ${m - 14}V${m}H${m - 14} M${m} ${m}h${arm} M${m} ${m}v${arm}"/>
-    <path d="M${width - m} ${m - 14}V${m}H${width - m + 14} M${width - m} ${m}h${-arm} M${width - m} ${m}v${arm}"/>
-    <path d="M${m} ${height - m + 14}V${height - m}H${m - 14} M${m} ${height - m}h${arm} M${m} ${height - m}v${-arm}"/>
-    <path d="M${width - m} ${height - m + 14}V${height - m}H${width - m + 14} M${width - m} ${height - m}h${-arm} M${width - m} ${height - m}v${-arm}"/>
-  </g>
-</svg>`;
-
-    const ruleSvg = `<svg width="${railW}" height="4" viewBox="0 0 ${railW} 4" xmlns="http://www.w3.org/2000/svg">
-  <rect x="0" y="0" width="${(railW * ruleP).toFixed(2)}" height="4" fill="${accentColor}"/>
-</svg>`;
+    const crop = Vector(
+      { id: "crop", width, height },
+      vector.path({ d: PAPER_TOOTH, transform: `scale(${width / 1920} ${height / 1080})`, stroke: ink, strokeWidth: 1, fill: "none", opacity: press ? 0.05 : 0.07 }),
+      ...[m, width - m].flatMap(x => [m, height - m].map(y => {
+        const dx = x === m ? 1 : -1;
+        const dy = y === m ? 1 : -1;
+        return vector.path({
+          d: `M${x - 14 * dx} ${y}h${dx * (arm + 14)} M${x} ${y - 14 * dy}v${dy * (arm + 14)}`,
+          stroke: hair, strokeWidth: 1.5, fill: "none",
+        });
+      })),
+    );
 
     // ── Rows ────────────────────────────────────────────────────────────────
     function headRow(row: Extract<Row, { kind: "head" }>, i: number) {
@@ -148,7 +140,8 @@ export default video<ChangelogVideoData>({
           height: 46,
           gap: 18,
           align: "center",
-          style: { opacity: p, transform: `translateX(${((1 - p) * 14).toFixed(2)}px)` },
+          opacity: p,
+          motion: { x: (1 - p) * 14, style: `transform:translateX(${(1 - p) * 14}px)` },
         },
         Frame(
           { width: 34, height: 34, radius: 3, fill: color },
@@ -158,14 +151,9 @@ export default video<ChangelogVideoData>({
           ),
         ),
         Text({ variant: "title", color: ink, size: 34, weight: 600, fontFamily: SERIF, letterSpacing: -0.3 }, INKS[row.section.type].label),
-        Frame(
-          { width: "fill", height: 1 },
-          Frame({
-            width: "fill",
-            height: 1,
-            fill: hair,
-            style: { transform: `scaleX(${ruleLen.toFixed(3)})`, transformOrigin: "left center" },
-          }),
+        Vector(
+          { width: "fill", height: 1, viewBox: { x: 0, y: 0, width: 100, height: 1 }, fit: "fill" },
+          vector.rect({ x: 0, y: 0, width: 100 * ruleLen, height: 1, fill: hair }),
         ),
         Text({ variant: "label", color: faint, size: 17, fontFamily: MONO }, String(count).padStart(2, "0")),
       );
@@ -181,7 +169,8 @@ export default video<ChangelogVideoData>({
           height: 44,
           gap: 18,
           align: "center",
-          style: { opacity: p, transform: `translateX(${((1 - p) * 18).toFixed(2)}px)` },
+          opacity: p,
+          motion: { x: (1 - p) * 18, style: `transform:translateX(${(1 - p) * 18}px)` },
         },
         Frame({ width: 34, height: 44 }, Frame({ x: 14, y: 20, width: 7, height: 3, fill: color })),
         Text({ variant: "body", color: ink, size: 27, fontFamily: SANS, lineHeight: 1.3 }, row.text),
@@ -201,18 +190,11 @@ export default video<ChangelogVideoData>({
     return Frame(
       { id: "sheet", width, height },
       Fill({ color: paper }),
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: "22% 12%",
-          size: "78% 70%",
-          stops: [press ? "rgba(255,255,255,0.05)" : "rgba(255,255,255,0.7)", "transparent"],
-        },
-      }),
-      Html({ id: "crop", width, height, html: cropSvg }),
+      Fill({ gradient: { kind: "radial", at: "22% 12%", stops: [press ? "rgba(255,255,255,0.05) 0%" : "rgba(255,255,255,0.7) 0%", "rgba(255,255,255,0) 66%"] } }),
+      crop,
 
       Frame(
-        { x: 0, y: 0, width, height, style: { opacity: pageOp, transform: `translateY(${pageY.toFixed(2)}px)` } },
+        { x: 0, y: pageY, width, height, opacity: pageOp },
 
         // ── Masthead rail ─────────────────────────────────────────────────
         Frame(
@@ -225,10 +207,10 @@ export default video<ChangelogVideoData>({
               {
                 width: railW,
                 height: 132,
-                style: {
-                  opacity: stampOp,
-                  transform: `scale(${stampScale.toFixed(4)}) rotate(${stampTilt.toFixed(2)}deg)`,
-                  transformOrigin: "left center",
+                opacity: stampOp,
+                motion: {
+                  scale: stampScale, rotate: stampTilt,
+                  style: `transform:scale(${stampScale}) rotate(${stampTilt}deg)`,
                 },
               },
               Text(
@@ -240,13 +222,13 @@ export default video<ChangelogVideoData>({
                   weight: 700,
                   fontFamily: SERIF,
                   letterSpacing: -4,
-                  style: { lineHeight: 1 },
+                  lineHeight: 1,
                 },
                 `v${version}`,
               ),
             ),
             Spacer({ height: 14 }),
-            Html({ id: "rule", width: railW, height: 4, html: ruleSvg }),
+            Frame({ width: railW, height: 4 }, Frame({ id: "rule", width: railW * ruleP, height: 4, fill: accentColor })),
             Spacer({ height: 26 }),
             Text(
               {
@@ -256,7 +238,7 @@ export default video<ChangelogVideoData>({
                 weight: 600,
                 fontFamily: SERIF,
                 maxWidth: railW,
-                style: { opacity: std.clamp01(ruleP * 1.4) },
+                opacity: std.clamp01(ruleP * 1.4),
               },
               title,
             ),
@@ -267,7 +249,7 @@ export default video<ChangelogVideoData>({
                 color: faint,
                 size: 19,
                 fontFamily: MONO,
-                style: { opacity: std.clamp01(ruleP * 1.4) },
+                opacity: std.clamp01(ruleP * 1.4),
               },
               date,
             ),
@@ -279,9 +261,8 @@ export default video<ChangelogVideoData>({
           x: bodyX - 34,
           y: 168,
           width: 1,
-          height: 744,
+          height: 744 * std.interpolate(ruleP, [0, 1], [0, 1], "easeOutCubic"),
           fill: hair,
-          style: { transform: `scaleY(${std.interpolate(ruleP, [0, 1], [0, 1], "easeOutCubic").toFixed(3)})`, transformOrigin: "center top" },
         }),
 
         // ── Typeset body ──────────────────────────────────────────────────

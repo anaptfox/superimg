@@ -21,13 +21,27 @@ Use with `superimg check`, `superimg export --for …`, and `superimg dev`.
 - **chatgpt** / **tweet** / **meetup-announcement** — Interfaces, social, events
 - **svg-draw** / **pelican-bicycle** / **wow-demo** — Vector films, not a primitive zoo
 - **status-badge** — Static SVG with data variants
-- **code-galaxy** — A Three.js native surface with a deterministic particle scene
+- **[code-galaxy](marketing/code-galaxy/code-galaxy.media.ts)** — Project 14,000 stars into twelve vector paths as the camera orbits
+- **[before-after-ui](marketing/before-after-ui/before-after-ui.media.ts)** — Compare sign-up forms with a wipe or split view
+- **[markdown](developer/markdown/markdown.media.ts)** — Reveal prose line by line with styled text runs
 
-Code Galaxy uses the CLI's prepared native surface bundle. From the repository
-root, check it with:
+### Migrating data for native examples
+
+For **before-after-ui**, replace each `before` and `after` HTML/CSS pair with a
+form record. Choose `design: "legacy"` or `design: "modern"`, then supply
+`label`, `email`, `plan`, `action`, `hint` and an optional modern `heading`.
+The form controls are drawings. For screenshots, use **before-after-image**.
+
+For **markdown**, provide Markdown in `raw` and the displayed count in
+`wordCount`. The example supports three heading levels, lists, block quotes,
+fenced code, bold, italics, inline code and link labels. It displays other
+syntax as text and no longer consumes an `html` field.
+
+**Code Galaxy** uses deterministic perspective projection without a WebGL
+context. Check native support from the repository root with
 
 ```bash
-just cli check examples/marketing/code-galaxy/code-galaxy.media.ts
+just cli check examples/marketing/code-galaxy/code-galaxy.media.ts --target native
 ```
 
 Standalone projects outside that passive-player catalog include

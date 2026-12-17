@@ -13,11 +13,18 @@ import outro from "./outro.media.js";
 
 const BED = "../../_assets/lofi-bg.mp3";
 
+// The reel positions its own audio. Keep the local tracks on standalone
+// chapters only, so composition never lifts a second copy from a child.
+function silentChapter<T extends { config?: { audio?: unknown } }>(chapter: T) {
+  const { audio: _track, ...config } = chapter.config ?? {};
+  return { ...chapter, config };
+}
+
 const documentary = sequence([
   { id: "title", content: hook },
-  { id: "zoetrope", content: zoetrope },
-  { id: "muybridge", content: muybridge },
-  { id: "fusion", content: fusion },
+  { id: "zoetrope", content: silentChapter(zoetrope) },
+  { id: "muybridge", content: silentChapter(muybridge) },
+  { id: "fusion", content: silentChapter(fusion) },
   { id: "colophon", content: outro },
 ]);
 

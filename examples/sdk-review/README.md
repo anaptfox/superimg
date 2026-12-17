@@ -1,6 +1,6 @@
 # Review one headline across four covers
 
-From the repository root, build the SDK with `just build-render`, then start the demo with `pnpm exec vite examples/sdk-review`. Run `node examples/sdk-review/browser.mjs` for the headless Chromium check.
+From the repository root, build the SDK with `just build-render`, then start the demo with `pnpm exec vite examples/sdk-review`. Run `node examples/sdk-review/browser.mjs` for the optional WebKit check.
 
 Open **headline** under **Square / Night** and select the overlap. Both players seek to the sampled frame. The outlines show the headline and edition stamp before and after the edit. Choose **#headline** to focus the draft field. **Try “Night crossing”** applies a shorter headline in memory and repeats the checks at 0s and 1s.
 

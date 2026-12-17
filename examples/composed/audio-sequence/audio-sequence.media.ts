@@ -1,4 +1,5 @@
-import { Html, video } from "@foxworth/superimg";
+import { Frame, video } from "@foxworth/superimg";
+import { label } from "../labels.js";
 import { sequence, time } from "@foxworth/superimg/compose";
 
 const size = { width: 1280, height: 720 };
@@ -60,7 +61,10 @@ const warm = video({
   fps,
   duration: "2s",
   audio: { clips: [{ id: "warm-tone", src: warmTone, loop: true }], mix },
-  render: () => Html({ width: "fill", height: "fill", html: `<div style="width:100%;height:100%;display:grid;place-items:center;background:#4b2e1f;color:#fff;font:700 88px system-ui">Warm</div>` }),
+  render: () => Frame(
+    { ...size, fill: "#4b2e1f" },
+    label("Warm", { x: 0, y: 307, width: size.width }, { size: 88, color: "#fff", align: "center" }),
+  ),
 });
 
 const cool = video({
@@ -68,7 +72,10 @@ const cool = video({
   fps,
   duration: "2s",
   audio: { clips: [{ id: "cool-tone", src: coolTone, loop: true }], mix },
-  render: () => Html({ width: "fill", height: "fill", html: `<div style="width:100%;height:100%;display:grid;place-items:center;background:#173b5b;color:#fff;font:700 88px system-ui">Cool</div>` }),
+  render: () => Frame(
+    { ...size, fill: "#173b5b" },
+    label("Cool", { x: 0, y: 307, width: size.width }, { size: 88, color: "#fff", align: "center" }),
+  ),
 });
 
 export default time(sequence([

@@ -1,7 +1,8 @@
+import { radial } from "../../radial.js";
 // Timeline — a roadmap you travel rather than scroll. The marker rides a rail from
 // station to station and the sky warms as the journey lands. The background is the progress bar.
 
-import { video, Frame, Stack, Text, Fill, Html, googleFont } from "@foxworth/superimg";
+import { video, Frame, Stack, Text, Fill, Vector, vector, svgFragment, googleFont } from "@foxworth/superimg";
 
 export interface TimelineEvent {
   date: string;
@@ -36,7 +37,6 @@ export default video<TimelineVideoData>({
   duration: "11s",
   poster: "9.2s",
   fonts: [googleFont("Archivo:wght@500;600;700;800"), googleFont("Inter:wght@400;500"), googleFont("IBM+Plex+Mono:wght@500;600")],
-  inlineCss: ["* { margin: 0; padding: 0; box-sizing: border-box; }", "body { overflow: hidden; }"],
 
   sample: {
     title: "Product Roadmap",
@@ -107,7 +107,7 @@ export default video<TimelineVideoData>({
     const cardW = 1180;
     const cardH = 322;
     const cardY = 268;
-    const cardX = std.math.clamp(markerX - cardW / 2, 120, width - 120 - cardW);
+    const cardX = Math.max(120, Math.min(markerX - cardW / 2, width - 120 - cardW));
 
     const event = events[stationIndex] ?? events[0]!;
     const accent = event.accentColor ?? sky.sun;
@@ -148,22 +148,17 @@ export default video<TimelineVideoData>({
       })
       .join("\n");
 
-    const railSvg = `<svg width="${railW}" height="${svgH}" viewBox="0 0 ${railW} ${svgH}" xmlns="http://www.w3.org/2000/svg" style="overflow:visible">
-  <defs>
-    <filter id="marker-glow" x="-120%" y="-120%" width="340%" height="340%">
-      <feGaussianBlur stdDeviation="9" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-  </defs>
+    const marker = {
+      cx: markerX - railX0, cy: railLocalY, r: 9 + flare * 6, fill: accent,
+      opacity: std.clamp01((railDraw - 0.6) / 0.3),
+    };
+    const railSvg = `
   <line x1="0" y1="${railLocalY}" x2="${railW}" y2="${railLocalY}" stroke="${std.color.alpha(sky.rail, 0.2)}" stroke-width="3" stroke-linecap="round"/>
   <line x1="0" y1="${railLocalY}" x2="${(railW * railDraw).toFixed(2)}" y2="${railLocalY}" stroke="${std.color.alpha(sky.rail, 0.55)}" stroke-width="3" stroke-linecap="round"/>
   <line x1="0" y1="${railLocalY}" x2="${(markerX - railX0).toFixed(2)}" y2="${railLocalY}" stroke="${accent}" stroke-width="4" stroke-linecap="round" opacity="${std.clamp01((railDraw - 0.72) / 0.28).toFixed(3)}"/>
 ${stations}
-  <g filter="url(#marker-glow)" opacity="${std.clamp01((railDraw - 0.6) / 0.3).toFixed(3)}">
-    <circle cx="${(markerX - railX0).toFixed(2)}" cy="${railLocalY}" r="${(9 + flare * 6).toFixed(2)}" fill="${accent}"/>
-  </g>
   ${flare > 0 ? `<circle cx="${(markerX - railX0).toFixed(2)}" cy="${railLocalY}" r="${(18 + flare * 46).toFixed(2)}" fill="none" stroke="${std.color.alpha(accent, 0.55 * (1 - flare))}" stroke-width="${(3 * (1 - flare) + 0.5).toFixed(2)}"/>` : ""}
-</svg>`;
+`;
 
     // Leader from the card down to the station the marker is sitting on.
     const leaderTop = cardY + cardH;
@@ -171,16 +166,10 @@ ${stations}
 
     return Frame(
       { id: "stage", width, height },
-      Fill({ gradient: { kind: "linear", angle: "180deg", stops: [skyTop, `${skyBottom} 100%`] } }),
+      Fill({ gradient: { kind: "linear", angle: "180deg", stops: [`${skyTop} 0%`, `${skyBottom} 100%`] } }),
       // Sun tracks the journey and swells on arrival.
-      Fill({
-        gradient: {
-          kind: "radial",
-          at: `${(12 + journey * 76).toFixed(1)}% ${(96 - journey * 22).toFixed(1)}%`,
-          size: `${(30 + journey * 34).toFixed(0)}% ${(24 + journey * 26).toFixed(0)}%`,
-          stops: [std.color.alpha(sky.sun, 0.1 + journey * 0.3), "transparent"],
-        },
-      }),
+      radial(width, height, 0.12 + journey * 0.76, 0.96 - journey * 0.22, 0.3 + journey * 0.34, 0.24 + journey * 0.26,
+        [std.color.alpha(sky.sun, 0.1 + journey * 0.3), std.color.alpha(sky.sun, 0)]),
       // Horizon haze so the rail has ground to sit on.
       Frame({
         x: 0,
@@ -196,7 +185,7 @@ ${stations}
 
         // Masthead
         Frame(
-          { x: 120, y: 96, width: 900, height: 110, style: { opacity: departOp, transform: `translateY(${((1 - departOp) * 16).toFixed(2)}px)` } },
+          { x: 120, y: 96 + (1 - departOp) * 16, width: 900, height: 110, style: { opacity: departOp } },
           Stack(
             { width: 900, gap: 12 },
             Text({ variant: "display", color: ink, size: 52, weight: 800, fontFamily: DISPLAY, letterSpacing: -1.6 }, title),
@@ -236,17 +225,19 @@ ${stations}
             fill: light ? "rgba(255,255,255,0.62)" : "rgba(10,12,24,0.42)",
             style: {
               border: `1px solid ${std.color.alpha(sky.rail, 0.22)}`,
-              backdropFilter: "blur(14px)",
-              boxShadow: light ? "0 26px 70px rgba(10,20,40,0.18)" : "0 30px 80px rgba(0,0,0,0.42)",
             },
+            // Behind this card the sky is already a smooth gradient.
+            shadow: light
+              ? { offsetY: 26, blur: 70, color: "rgba(10,20,40,0.18)" }
+              : { offsetY: 30, blur: 80, color: "rgba(0,0,0,0.42)" },
           }),
           Frame(
             {
               x: 52,
-              y: 48,
+              y: 48 + contentY,
               width: cardW - 104,
               height: cardH - 96,
-              style: { opacity: contentOp, transform: `translateY(${contentY.toFixed(2)}px)` },
+              style: { opacity: contentOp },
             },
             Stack(
               { width: cardW - 104, gap: 18 },
@@ -272,7 +263,7 @@ ${stations}
                   fontFamily: DISPLAY,
                   letterSpacing: -2.4,
                   maxWidth: cardW - 120,
-                  style: { lineHeight: 1.05 },
+                  lineHeight: 1.05,
                 },
                 shown.title,
               ),
@@ -286,7 +277,12 @@ ${stations}
         // ── Rail ────────────────────────────────────────────────────────
         Frame(
           { x: railX0, y: railY - railLocalY, width: railW, height: svgH },
-          Html({ id: "rail", width: railW, height: svgH, html: railSvg }),
+          Vector(
+            { id: "rail", x: -railX0, width, height: svgH, viewBox: { x: -railX0, y: 0, width, height: svgH } },
+            ...svgFragment(railSvg),
+            vector.circle({ ...marker, feather: 9 }),
+            vector.circle(marker),
+          ),
         ),
       ),
     );

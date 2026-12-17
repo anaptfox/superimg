@@ -1,24 +1,7 @@
 // Chapter III — the threshold. One figure, sampled faster and faster, until the
 // eye stops counting pictures and calls it motion.
-import { video, Html, googleFont } from "@foxworth/superimg";
-import {
-  AMBER,
-  BONE,
-  DUST,
-  RUST,
-  caption,
-  gateWeave,
-  grain,
-  ground,
-  revealLine,
-  rise,
-  runner,
-  slate,
-  SCRIPTS,
-  sprockets,
-  vignette,
-  voiceClip,
-} from "./reel.js";
+import { video, googleFont } from "@foxworth/superimg";
+import { RUST, mono, caption, slate, serif, SCRIPTS, voiceClip, line, stock, runner, BONE, AMBER, DUST } from "./reel.js";
 
 const AXIS = 176;
 const SCRIPT = SCRIPTS.ch3;
@@ -48,10 +31,6 @@ function exposures(cx: number, y: number, rate: number, seconds: number, op: num
 export default video({
   duration: "10s",
   fonts: [googleFont("Fraunces:wght@400;600"), googleFont("Inter:wght@400;500;600"), googleFont("JetBrains+Mono:wght@500;700")],
-  inlineCss: [
-    `* { margin: 0; padding: 0; box-sizing: border-box; }
-     body { font-family: Inter, system-ui, sans-serif; overflow: hidden; }`,
-  ],
   audio: { clips: [voiceClip(SCRIPT)] },
   sample: {
     chapter: "CHAPTER III",
@@ -90,37 +69,17 @@ export default video({
     const words = ctx.track({ id: "ch3-voice", words: data.words }).transcript().all();
     const capOp = std.interpolate(t.in("slow"), [0.2, 0.7], [0, 1], "easeOutCubic");
 
-    return Html({ width: "fill", height: "fill", html: `
-<div style="${std.css({ width, height, background: ground(), position: "relative", overflow: "hidden" })}">
-  <div style="position:absolute;inset:0;transform:${gateWeave(timeline.frame)}">
-    ${sprockets(height, width, timeline.seconds * 1.6)}
-    ${slate({ width, height, chapter: data.chapter, year: data.year, ruleP: plateP, op: plateP })}
-
-    <div style="position:absolute;left:${AXIS}px;top:210px;width:850px">
-      ${revealLine(
-        `<p style="font-family:Fraunces,Georgia,serif;font-size:88px;font-weight:600;color:${BONE};line-height:1.04;letter-spacing:-0.025em">${std.text.escapeHtml(data.heading)}</p>`,
-        headP,
-        104,
-      )}
-
-      <div style="margin-top:56px;${rise(bodyP, 18)}">
-        <p style="font-family:'JetBrains Mono',ui-monospace,monospace;font-size:132px;font-weight:700;line-height:1;color:${fused ? AMBER : RUST};letter-spacing:-0.03em">${readout}</p>
-        <p style="margin-top:14px;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:19px;letter-spacing:0.3em;color:${DUST}">FRAMES PER SECOND</p>
-        <p style="margin-top:26px;font-size:24px;letter-spacing:0.04em;color:${fused ? AMBER : DUST};opacity:${fused ? 0.95 : 0.7}">${fused ? "The eye sees motion." : "The eye sees pictures."}</p>
-      </div>
-    </div>
-
-    <svg width="${width}" height="${height}" viewBox="0 0 ${width} ${height}" style="position:absolute;inset:0">
-      <g transform="translate(${figX.toFixed(1)},${figY})" opacity="${bodyP.toFixed(3)}">
-        ${runner({ phase, scale: figScale, color: BONE, width: 4.2 })}
-      </g>
-      ${exposures(1245, footY + 62, rate, timeline.seconds, bodyP)}
-    </svg>
-
-    ${caption(words, capOp)}
-    ${vignette()}
-    ${grain(width, height, (timeline.frame % 5) + 1)}
-  </div>
-</div>` });
+    const picture = `<g transform="translate(${figX},${figY})" opacity="${bodyP}">
+      ${runner({ phase, scale: figScale, color: BONE, width: 4.2 })}
+    </g>${exposures(1245, footY + 62, rate, timeline.seconds, bodyP)}`;
+    return stock(width, height, timeline, picture,
+      slate(width, height, data.chapter, data.year, plateP),
+      line(AXIS, 210, 920, data.heading, 88, headP, serif),
+      line(AXIS, 364, 500, String(readout), 132, bodyP,
+        { ...mono, weight: 700, tracking: -0.03, color: fused ? AMBER : RUST, rise: 18 }),
+      line(AXIS, 526, 590, "FRAMES PER SECOND", 19, bodyP, { ...mono, tracking: 0.3, color: DUST, rise: 18 }),
+      line(AXIS, 580, 720, fused ? "The eye sees motion." : "The eye sees pictures.", 24, bodyP,
+        { tracking: 0.04, color: fused ? AMBER : DUST, opacity: fused ? 0.95 : 0.7, rise: 18 }),
+      caption(words, capOp, height));
   },
 });
