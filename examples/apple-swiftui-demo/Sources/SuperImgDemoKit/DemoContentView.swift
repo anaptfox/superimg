@@ -45,6 +45,7 @@ public struct DemoContentView: View {
                         frame: frame,
                         assets: vm.artifact?.assets ?? [:],
                         videoProvider: vm.videoProvider,
+                        useGPUCompositor: vm.useGPUCompositor,
                         onEntityTap: { match in
                             vm.handleEntityTap(match)
                         }
@@ -171,6 +172,7 @@ public struct DemoContentView: View {
                     Toggle("Embedded Video Slot", isOn: $vm.inputs.showVideo)
                         .onChange(of: vm.inputs.showVideo) { vm.applyInputs() }
                     Toggle("Audio Chime", isOn: $vm.soundEnabled)
+                    Toggle("GPU Compositor", isOn: $vm.useGPUCompositor)
                 }
             }
             .padding(.top, 6)

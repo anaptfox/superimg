@@ -2,6 +2,19 @@ package dev.superimg
 
 import java.io.File
 import java.security.MessageDigest
+import java.util.concurrent.locks.ReentrantLock
+
+internal actual class PlatformLock actual constructor() {
+    private val lock = ReentrantLock()
+    actual fun <T> withLock(block: () -> T): T {
+        lock.lock()
+        return try {
+            block()
+        } finally {
+            lock.unlock()
+        }
+    }
+}
 
 internal actual fun platformSha256Hex(bytes: ByteArray): String {
     val digest = MessageDigest.getInstance("SHA-256").digest(bytes)

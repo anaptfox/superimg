@@ -25,6 +25,13 @@ let package = Package(
             name: "SuperImgDemoApp",
             dependencies: ["SuperImgDemoKit"]
         ),
+        .executableTarget(
+            name: "PlaybackBenchmark",
+            dependencies: [
+                "SuperImgDemoKit",
+                .product(name: "SuperImg", package: "superimg-swift"),
+            ]
+        ),
         .testTarget(
             name: "SuperImgDemoTests",
             dependencies: ["SuperImgDemoKit"]

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuperImg • Pixel replays</title>
+<style>
+*{box-sizing:border-box}
+body{background:#f7f6ef;color:#102035;font:16px system-ui;margin:0}
+main{width:min(940px,93vw);margin:5vh auto}
+header,nav,footer,.transport{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header,footer{justify-content:space-between;border-bottom:1px solid #afb8ba;padding:14px 0}
+b{font-weight:800;letter-spacing:-.05em;font-size:22px}
+small,output,footer{font:12px ui-monospace,monospace;letter-spacing:.06em;text-transform:uppercase}
+article{display:grid;grid-template-columns:1fr min(55vw,528px);align-items:center;gap:5%;margin:42px 0}
+h1{font-size:clamp(40px,5vw,66px);line-height:1;letter-spacing:-.06em;margin:20px 0}
+p{line-height:1.55;margin-bottom:26px;max-width:32ch}
+button{border:1px solid #b7c0bd;color:inherit;background:transparent;border-radius:8px;padding:11px 14px;cursor:pointer;font:600 14px system-ui}
+button:hover{border-color:#102035}
+button[aria-pressed=true],#play{background:#102035;color:#fff;border-color:#102035}
+button:focus-visible,input:focus-visible{outline:3px solid #008064;outline-offset:3px}
+nav{gap:5px}
+nav button{flex:1}
+#screen{width:100%;aspect-ratio:4/3;background:#102035;overflow:hidden;border-radius:12px}
+.transport{margin-top:14px}
+#play{width:76px}input{flex:1;min-width:62px;accent-color:#11735b}
+footer{border-top:1px solid #afb8ba;border-bottom:0;line-height:1.6}
+#palette{display:flex;gap:4px}i{width:22px;height:22px;border:1px solid #10203522;border-radius:5px}
+@media(max-width:760px){main{max-width:528px;margin:8px auto}article{display:block;margin:22px 0}p{max-width:none;margin:0 0 18px}h1{margin:14px 0}nav{margin-bottom:18px}small{font-size:11px}}
+</style>
+<main>
+<header><b>SuperImg</b><small>Pixel replays &nbsp; / &nbsp; 12 FPS</small></header>
+<article>
+<section>
+<small id="number"></small><h1 id="title">Pixel replays</h1><p id="note">Loading the local player…</p>
+<nav aria-label="Choose a replay">
+<button data-name="catch">Catch</button><button data-name="snake">Snake</button><button data-name="diffusion">Heat</button>
+</nav>
+</section>
+<section>
+<div id="screen"></div>
+<div class="transport">
+<button id="play">Play</button><input type="range" id="seek" min="0" value="0" aria-label="Replay frame">
+<output for="seek" id="frame"></output>
+</div>
+</section>
+</article>
+<footer><span>24 × 18 cells &nbsp; / &nbsp; Indexed color</span><div id="palette"></div><button id="save">Save frame as PNG</button></footer>
+</main>
+<script type="module" src="./replay.js"></script>
+</html>

@@ -5,6 +5,52 @@ import XCTest
 @testable import SuperImg
 
 final class ExporterTests: XCTestCase {
+    func testFrameAssetOverrideExpiresAndRestoresStaticAsset() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        var surface = try SuperImgRasterSurface(width: 1, height: 1)
+        let red = try surface.update(indices: Data([0]), palette: Data([255, 0, 0, 255]))
+        let blue = try surface.updatePalette(Data([0, 0, 255, 255]))
+        let frame = DisplayListFrame(width: 64, height: 48, ops: [
+            DisplayOp(id: "screen", kind: .image, bounds: .init(x: 0, y: 0, width: 64, height: 48),
+                      asset: "grid", fit: "fill", pixelArt: true)
+        ])
+        let options = SuperImgExportOptions(width: 64, height: 48, fps: 12)
+        _ = try await SuperImgExporter.exportMP4(
+            to: url, frameCount: 3, options: options, assets: ["grid": red],
+            assetProvider: { index, seconds in
+                XCTAssertEqual(seconds, Double(index) / 12)
+                return index == 1 ? ["grid": blue] : [:]
+            }
+        ) { _, _ in frame }
+        let generator = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+        generator.requestedTimeToleranceBefore = .zero
+        generator.requestedTimeToleranceAfter = .zero
+        for i in 0..<3 {
+            let time = CMTime(value: Int64(i), timescale: 12)
+            let sample = try await generator.image(at: time)
+            var rgba = [UInt8](repeating: 0, count: 4)
+            try rgba.withUnsafeMutableBytes { bytes in
+                let ctx = try XCTUnwrap(CGContext(
+                    data: bytes.baseAddress, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ))
+                ctx.draw(sample.image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            }
+            XCTAssertGreaterThan(rgba[i == 1 ? 2 : 0], 200)
+            XCTAssertLessThan(rgba[i == 1 ? 0 : 2], 50)
+        }
+
+        // Without a static fallback, omission must surface the missing image.
+        do {
+            _ = try await SuperImgExporter.exportMP4(
+                to: url, frameCount: 2, options: options,
+                assetProvider: { i, _ in i == 0 ? ["grid": blue] : [:] }
+            ) { _, _ in frame }
+            XCTFail("A live asset leaked into the next frame")
+        } catch SuperImgError.missingAsset("grid") {}
+    }
+
     func testExportMP4ProducesValidTrackDimensionsAndDuration() async throws {
         let outputURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("superimg-export-\(UUID().uuidString).mp4")

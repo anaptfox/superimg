@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   Html,
+  Fill,
   Vector,
   collection,
   image,
@@ -262,7 +263,7 @@ export function registerRuntimeConformance(profile: RuntimeConformanceProfile): 
         await bundle.dispose();
       }
       await runtime.dispose();
-    // This integration starts Chromium and several native encoders under the
+    // This integration starts several native encoders under the
     // repository gate. Keep a bound without treating startup as a 5s unit test.
     }, 30_000);
 
@@ -513,11 +514,7 @@ const tinyAnimatedPoster = video({
   duration: "100ms",
   fps: 1,
   poster: "50ms",
-  render: (ctx) => Html({
-    width: "fill",
-    height: "fill",
-    html: `<div style="width:16px;height:16px;background:rgb(${ctx.timeline.frame * 10},40,80)"></div>`,
-  }),
+  render: (ctx) => Fill({ color: `rgb(${ctx.timeline.frame * 10},40,80)` }),
 });
 
 const failingStaticCollection = collection({

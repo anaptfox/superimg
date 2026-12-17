@@ -281,6 +281,7 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
                 fill: fill,
                 stroke: stroke,
                 radius: radius,
+                borderBox: op.borderBox,
                 d: op.d,
                 fillRule: op.fillRule,
                 trimStart: trimStart,
@@ -290,7 +291,7 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
                 fit: op.fit,
                 pixelArt: op.pixelArt,
                 atSeconds: op.atSeconds,
-                lines: op.lines,
+                lines: Self.translate(op.lines, dx: x - op.bounds.x, dy: y - op.bounds.y),
                 fontFamily: op.fontFamily,
                 fontSize: op.fontSize,
                 fontWeight: op.fontWeight,
@@ -314,29 +315,45 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
         )
     }
 
+    // DisplayList text geometry uses absolute coordinates, including styled runs.
+    private static func translate(_ lines: [DisplayTextLine]?, dx: Double, dy: Double) -> [DisplayTextLine]? {
+        guard dx != 0 || dy != 0 else { return lines }
+        return lines?.map { line in
+            DisplayTextLine(
+                text: line.text, x: line.x + dx, y: line.y + dy,
+                baselineY: line.baselineY + dy, width: line.width,
+                runs: line.runs?.map { run in
+                    DisplayTextRun(text: run.text, x: run.x + dx, width: run.width,
+                                   color: run.color, fontWeight: run.fontWeight,
+                                   fontStyle: run.fontStyle, fontSize: run.fontSize)
+                }
+            )
+        }
+    }
+
     private static func evalChannel(_ ch: NativeTimelineChannel, at time: Double) -> NativeTimelineValue {
         let kfs = ch.keyframes
         guard let first = kfs.first, let last = kfs.last else { return .number(0) }
         if time <= first.time { return first.value }
         if time >= last.time { return last.value }
-        for i in 0..<(kfs.count - 1) {
-            let k0 = kfs[i]
-            let k1 = kfs[i + 1]
-            if time >= k0.time && time <= k1.time {
-                let dt = k1.time - k0.time
-                let rawT = dt > 1e-9 ? (time - k0.time) / dt : 1.0
-                let t = applyEasing(rawT, easing: k0.easing)
-                switch (k0.value, k1.value) {
-                case (.number(let a), .number(let b)):
-                    return .number(a + (b - a) * t)
-                case (.string(let a), .string(let b)):
-                    return .string(lerpColor(a, b, t))
-                default:
-                    return t < 0.5 ? k0.value : k1.value
-                }
-            }
+        // Long timelines may retain a key for every frame. Seek without scanning.
+        var lo = 0, hi = kfs.count - 1
+        while hi - lo > 1 {
+            let mid = lo + (hi - lo) / 2
+            if kfs[mid].time == time { return kfs[mid].value }
+            if kfs[mid].time < time { lo = mid } else { hi = mid }
         }
-        return last.value
+        let k0 = kfs[lo], k1 = kfs[hi]
+        let dt = k1.time - k0.time
+        let t = applyEasing(dt > 0 ? (time - k0.time) / dt : 1, easing: k0.easing)
+        switch (k0.value, k1.value) {
+        case (.number(let a), .number(let b)):
+            return .number(a + (b - a) * t)
+        case (.string(let a), .string(let b)):
+            return .string(lerpColor(a, b, t))
+        default:
+            return t < 0.5 ? k0.value : k1.value
+        }
     }
 
     private static func applyEasing(_ raw: Double, easing: String?) -> Double {

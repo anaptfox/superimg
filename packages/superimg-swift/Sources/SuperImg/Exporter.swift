@@ -36,6 +36,11 @@ public struct SuperImgExportOptions: Sendable {
 }
 
 public enum SuperImgExporter {
+    /// Return immutable image snapshots for this frame index and time in seconds.
+    /// Keys override the static assets for one frame only. An omitted key always
+    /// falls back to the original assets, including after a previous override.
+    public typealias AssetProvider = @Sendable (Int, Double) async throws -> [String: SuperImgImageAsset]
+
     public static func exportMP4(
         to outputURL: URL,
         frameCount: Int,
@@ -43,6 +48,7 @@ public enum SuperImgExporter {
         assets: [String: SuperImgImageAsset] = [:],
         videoProvider: SuperImgVideoFrameProvider? = nil,
         audioTracks: [SuperImgAudioClip] = [],
+        assetProvider: AssetProvider? = nil,
         frameProvider: @Sendable (Int, Double) async throws -> DisplayListFrame
     ) async throws -> URL {
         try? FileManager.default.removeItem(at: outputURL)
@@ -100,6 +106,9 @@ public enum SuperImgExporter {
             throw writer.error ?? SuperImgError.invalidFrame("Could not start MP4 writer")
         }
         writer.startSession(atSourceTime: .zero)
+        defer {
+            if writer.status == .writing { writer.cancelWriting() }
+        }
 
         let totalAudioFrames = Int(ceil(durationSeconds * sampleRate))
         var nextAudioFrame = 0
@@ -107,7 +116,18 @@ public enum SuperImgExporter {
 
         for i in 0..<frameCount {
             while !videoInput.isReadyForMoreMediaData {
+                guard writer.status == .writing else {
+                    throw writer.error ?? SuperImgError.invalidFrame("MP4 writer stopped before frame \(i)")
+                }
                 try await Task.sleep(for: .milliseconds(2))
+            }
+            let frameSeconds = Double(i) / Double(options.fps)
+            let frame = try await frameProvider(i, frameSeconds)
+            var frameAssets = assets
+            if let assetProvider {
+                let updates = try await assetProvider(i, frameSeconds)
+                if assets.isEmpty { frameAssets = updates }
+                else { frameAssets.merge(updates) { _, replacement in replacement } }
             }
             guard let pool = adaptor.pixelBufferPool else {
                 throw SuperImgError.invalidFrame("Missing pixel buffer pool")
@@ -130,10 +150,10 @@ public enum SuperImgExporter {
             ) else {
                 throw SuperImgError.invalidFrame("Could not create video context")
             }
-            let frameSeconds = Double(i) / Double(options.fps)
-            let frame = try await frameProvider(i, frameSeconds)
+            // The encoder can reuse a buffer whose old pixels would show through transparent cells.
+            ctx.clear(CGRect(x: 0, y: 0, width: options.width, height: options.height))
             ctx.scaleBy(x: options.scale, y: options.scale)
-            try SuperImgGraphicsRenderer.draw(frame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
+            try SuperImgGraphicsRenderer.draw(frame, in: ctx, assets: frameAssets, videoProvider: videoProvider, flipY: true)
             guard adaptor.append(pixel, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(options.fps))) else {
                 throw writer.error ?? SuperImgError.invalidFrame("Could not append video frame")
             }
@@ -197,7 +217,8 @@ public enum SuperImgExporter {
         edition: String? = nil,
         scale: CGFloat = 1,
         videoProvider: SuperImgVideoFrameProvider? = nil,
-        audioTracks: [SuperImgAudioClip] = []
+        audioTracks: [SuperImgAudioClip] = [],
+        assetProvider: AssetProvider? = nil
     ) async throws -> URL {
         let info = artifact.info
         let resolvedVideoProvider = videoProvider ?? artifact.makeVideoProvider()
@@ -222,7 +243,8 @@ public enum SuperImgExporter {
             options: options,
             assets: artifact.assets,
             videoProvider: resolvedVideoProvider,
-            audioTracks: audioTracks
+            audioTracks: audioTracks,
+            assetProvider: assetProvider
         ) { index, seconds in
             if index == 0 { return first }
             return try await artifact.sample(.init(seconds: seconds, frame: index, edition: edition), dataPatchJSON: dataPatchJSON)

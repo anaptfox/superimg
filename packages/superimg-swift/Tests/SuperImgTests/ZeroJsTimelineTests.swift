@@ -3,6 +3,35 @@ import Testing
 @testable import SuperImg
 
 struct ZeroJsTimelineTests {
+    @Test func seeksPreserveTextGeometryAndExactColorKeys() throws {
+        let base = DisplayListFrame(width: 100, height: 100, ops: [
+            DisplayOp(id: "label", kind: .text, bounds: .init(x: 1, y: 2, width: 30, height: 20),
+                      lines: [.init(text: "A", x: 3, y: 4, baselineY: 14, width: 12,
+                                    runs: [.init(text: "A", x: 3, width: 12, color: "#123456")])]),
+            DisplayOp(id: "box", kind: .rect, bounds: .init(x: 0, y: 0, width: 30, height: 20),
+                      fill: .solid(color: "#000000"), borderBox: true)
+        ])
+        func channel(_ id: String, _ property: String, _ values: [NativeTimelineValue]) -> NativeTimelineChannel {
+            .init(opId: id, property: property, keyframes: values.enumerated().map {
+                .init(time: Double($0.offset) / 60, value: $0.element)
+            })
+        }
+        let player = SuperImgZeroJsTimelinePlayer(timeline: .init(
+            kind: "@foxworth/superimg/native-timeline", schemaVersion: 1, width: 100, height: 100,
+            fps: 60, duration: 3.0 / 60, baseFrame: base, channels: [
+                channel("label", "x", [.number(1), .number(11), .number(21)]),
+                channel("label", "y", [.number(2), .number(7), .number(12)]),
+                channel("box", "fillColor", [.string("#000000"), .string("#AABBCC"), .string("#ffffff")])
+            ], initialState: nil, states: nil, transitions: nil))
+        let frame = player.sample(at: 1.0 / 60)
+        let line = try #require(frame.ops[0].lines?.first)
+        #expect(line.x == 13 && line.y == 9 && line.baselineY == 19)
+        #expect(line.runs?.first?.x == 13)
+        #expect(frame.ops[1].fill == .solid(color: "#AABBCC"))
+        #expect(frame.ops[1].borderBox == true)
+        #expect(player.sample(at: 0).ops[0].lines == base.ops[0].lines)
+    }
+
     @Test func evaluatesKeyframesAndStateTransitionsWithZeroJSAndSubHalfMillisecondP95() throws {
         let baseFrame = DisplayListFrame(
             kind: "@foxworth/superimg/display-list",

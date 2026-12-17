@@ -30,6 +30,9 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
     private var cachedHeight: Int = 0
     private var cachedScale: CGFloat = 0
     private var lastOps: [DisplayOp] = []
+    // Hold the previous immutable images while comparing their identities. Object
+    // identifiers alone can be reused after an image is released.
+    private var lastImages: [String: SuperImgImageAsset] = [:]
     private var cachedPrefixCount: Int = 0
     private var cachedPrefixBytes: [UInt8]?
     private var reusableContext: CGContext?
@@ -74,7 +77,12 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
     public func clearCache() {
         lock.lock()
         defer { lock.unlock() }
+        resetPrefix()
+    }
+
+    private func resetPrefix() {
         lastOps = []
+        lastImages = [:]
         cachedPrefixCount = 0
         cachedPrefixBytes = nil
     }
@@ -241,9 +249,7 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
             cachedWidth = pixelWidth
             cachedHeight = pixelHeight
             cachedScale = scale
-            lastOps = []
-            cachedPrefixCount = 0
-            cachedPrefixBytes = nil
+            resetPrefix()
             reusableContext = CGContext(
                 data: nil,
                 width: pixelWidth,
@@ -261,18 +267,26 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
         let totalBytes = pixelHeight * ctx.bytesPerRow
 
         // Compute longest unchanged prefix compared to the previous rendered frame.
-        // Never cache across live-streaming video ops (atSeconds == nil) since their pixels advance in real time.
+        // A stable asset key can refer to new pixels. Video providers can also
+        // change independently of the display list (including poster fallback).
         let minLen = min(lastOps.count, frame.ops.count)
         var commonPrefix = 0
         while commonPrefix < minLen && lastOps[commonPrefix] == frame.ops[commonPrefix] {
             let op = frame.ops[commonPrefix]
-            if videoProvider != nil && op.kind == .video && op.atSeconds == nil {
-                break
+            if op.kind == .video { break }
+            if op.kind == .image {
+                guard let key = op.asset, let previous = lastImages[key], let current = assets[key],
+                      previous.image === current.image, previous.pixelArt == current.pixelArt else { break }
             }
             commonPrefix += 1
         }
 
         ctx.saveGState()
+        var completed = false
+        defer {
+            ctx.restoreGState()
+            if !completed { resetPrefix() }
+        }
         if commonPrefix > 0 && commonPrefix == cachedPrefixCount, let cached = cachedPrefixBytes, cached.count == totalBytes {
             // Fast path: memcpy cached static prefix pixels directly into staging buffer (~0.05 ms)!
             prefixHits += 1
@@ -293,7 +307,8 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
                 ctx.scaleBy(x: scale, y: scale)
                 try SuperImgGraphicsRenderer.draw(tailFrame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
             }
-        } else if commonPrefix >= 4 {
+        } else if commonPrefix >= 4 || frame.ops.prefix(commonPrefix).contains(where: { ($0.feather ?? 0) > 0 }) {
+            // A single feathered shape already requires an offscreen pass and Gaussian blur.
             // Warm the static prefix cache on the first repeated prefix detection so all subsequent frames hit!
             prefixMisses += 1
             memset(ctxData, 0, totalBytes)
@@ -306,10 +321,12 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
                 anchors: [],
                 issues: []
             )
-            ctx.saveGState()
-            ctx.scaleBy(x: scale, y: scale)
-            try SuperImgGraphicsRenderer.draw(prefixFrame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
-            ctx.restoreGState()
+            do {
+                ctx.saveGState()
+                defer { ctx.restoreGState() }
+                ctx.scaleBy(x: scale, y: scale)
+                try SuperImgGraphicsRenderer.draw(prefixFrame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
+            }
 
             var snapshot = [UInt8](repeating: 0, count: totalBytes)
             snapshot.withUnsafeMutableBytes { dst in
@@ -340,8 +357,14 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
             try SuperImgGraphicsRenderer.draw(frame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
         }
 
-        ctx.restoreGState()
+        lastImages.removeAll(keepingCapacity: true)
+        if !assets.isEmpty {
+            for op in frame.ops where op.kind == .image {
+                if let key = op.asset { lastImages[key] = assets[key] }
+            }
+        }
         lastOps = frame.ops
+        completed = true
         return (ctx, pixelWidth, pixelHeight)
     }
 }
@@ -351,6 +374,20 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
 @MainActor
 public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
     private var renderer: SuperImgMetalRenderer?
+    private var compositor: SuperImgGPURenderer?
+    /// Opt in to direct drawable rendering. Unsupported frames retain the original renderer.
+    public var useGPUCompositor = false {
+        didSet {
+            guard useGPUCompositor, !oldValue, compositor == nil, let renderer else { return }
+            // Keep drawing through the existing renderer during first-use shader compilation.
+            Task { [weak self] in
+                let prepared = await Task.detached(priority: .userInitiated) {
+                    try? SuperImgGPURenderer(device: renderer.device)
+                }.value
+                self?.compositor = prepared
+            }
+        }
+    }
     private var currentFrame: DisplayListFrame?
     private var currentAssets: [String: SuperImgImageAsset] = [:]
     private var currentVideoProvider: SuperImgVideoFrameProvider?
@@ -373,6 +410,8 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
     private func commonInit(device: MTLDevice?) {
         self.renderer = SuperImgMetalRenderer(device: device)
         self.delegate = self
+        // Both compositors emit sRGB-encoded values into unorm drawables.
+        (self.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         self.framebufferOnly = false
         self.preferredFramesPerSecond = 120
         self.enableSetNeedsDisplay = true
@@ -410,6 +449,14 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
               let renderer,
               let drawable = view.currentDrawable else {
             return
+        }
+        if useGPUCompositor, let compositor {
+            do {
+                try compositor.draw(frame, into: drawable, assets: currentAssets, videoProvider: currentVideoProvider)
+                return
+            } catch {
+                // The compositor never submits a partially encoded frame.
+            }
         }
         let scale = max(1, drawableSize.width / max(1, CGFloat(frame.width)))
         try? renderer.draw(
@@ -462,6 +509,7 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
 #if canImport(SwiftUI)
 #if canImport(UIKit)
 public struct SuperImgMetalSurface: UIViewRepresentable {
+    public let useGPUCompositor: Bool
     public let frame: DisplayListFrame
     public let assets: [String: SuperImgImageAsset]
     public let videoProvider: SuperImgVideoFrameProvider?
@@ -471,8 +519,10 @@ public struct SuperImgMetalSurface: UIViewRepresentable {
         frame: DisplayListFrame,
         assets: [String: SuperImgImageAsset] = [:],
         videoProvider: SuperImgVideoFrameProvider? = nil,
+        useGPUCompositor: Bool = false,
         onEntityTap: ((DisplayHitMatch) -> Void)? = nil
     ) {
+        self.useGPUCompositor = useGPUCompositor
         self.frame = frame
         self.assets = assets
         self.videoProvider = videoProvider
@@ -481,18 +531,21 @@ public struct SuperImgMetalSurface: UIViewRepresentable {
 
     public func makeUIView(context: Context) -> SuperImgMetalCanvas {
         let view = SuperImgMetalCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        view.useGPUCompositor = useGPUCompositor
         view.onEntityTap = onEntityTap
         view.setFrame(frame, assets: assets, videoProvider: videoProvider)
         return view
     }
 
     public func updateUIView(_ uiView: SuperImgMetalCanvas, context: Context) {
+        uiView.useGPUCompositor = useGPUCompositor
         uiView.onEntityTap = onEntityTap
         uiView.setFrame(frame, assets: assets, videoProvider: videoProvider)
     }
 }
 #elseif canImport(AppKit)
 public struct SuperImgMetalSurface: NSViewRepresentable {
+    public let useGPUCompositor: Bool
     public let frame: DisplayListFrame
     public let assets: [String: SuperImgImageAsset]
     public let videoProvider: SuperImgVideoFrameProvider?
@@ -502,8 +555,10 @@ public struct SuperImgMetalSurface: NSViewRepresentable {
         frame: DisplayListFrame,
         assets: [String: SuperImgImageAsset] = [:],
         videoProvider: SuperImgVideoFrameProvider? = nil,
+        useGPUCompositor: Bool = false,
         onEntityTap: ((DisplayHitMatch) -> Void)? = nil
     ) {
+        self.useGPUCompositor = useGPUCompositor
         self.frame = frame
         self.assets = assets
         self.videoProvider = videoProvider
@@ -512,12 +567,14 @@ public struct SuperImgMetalSurface: NSViewRepresentable {
 
     public func makeNSView(context: Context) -> SuperImgMetalCanvas {
         let view = SuperImgMetalCanvas(frame: .zero, device: MTLCreateSystemDefaultDevice())
+        view.useGPUCompositor = useGPUCompositor
         view.onEntityTap = onEntityTap
         view.setFrame(frame, assets: assets, videoProvider: videoProvider)
         return view
     }
 
     public func updateNSView(_ nsView: SuperImgMetalCanvas, context: Context) {
+        nsView.useGPUCompositor = useGPUCompositor
         nsView.onEntityTap = onEntityTap
         nsView.setFrame(frame, assets: assets, videoProvider: videoProvider)
     }

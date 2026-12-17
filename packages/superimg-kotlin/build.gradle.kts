@@ -65,10 +65,18 @@ kotlin {
             }
         }
 
-        val jvmMain by getting
+        val jvmMain by getting {
+            kotlin.srcDir("src/jniMain/kotlin")
+        }
+        if (providers.gradleProperty("preparedFixture").isPresent) {
+            val jvmTest by getting {
+                kotlin.srcDir("src/preparedTest/kotlin")
+            }
+        }
 
         if (hasAndroidSdk) {
             val androidMain by getting {
+                kotlin.srcDir("src/jniMain/kotlin")
                 dependencies {
                     implementation("androidx.compose.foundation:foundation:1.7.4")
                     implementation("androidx.compose.ui:ui:1.7.4")
@@ -82,6 +90,7 @@ kotlin {
 
 if (hasAndroidSdk) {
     extensions.configure<LibraryExtension> {
+        sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("prepared/android"))
         namespace = "dev.superimg"
         compileSdk = 35
 
@@ -97,6 +106,24 @@ if (hasAndroidSdk) {
 
         buildFeatures {
             compose = true
+        }
+    }
+}
+
+providers.gradleProperty("preparedFixture").orNull?.let { fixture ->
+    tasks.named<Test>("jvmTest") {
+        val libraries = layout.buildDirectory.dir("prepared/jvm").get().asFile
+        inputs.dir(libraries)
+        for (name in listOf("pulse", "copy", "card", "layout", "lower", "cover", "transforms")) {
+            for (suffix in listOf(".json", ".requests.json", ".node.bin")) {
+                inputs.file(file(fixture).resolveSibling(name + suffix))
+            }
+        }
+        systemProperty("java.library.path", libraries.absolutePath)
+        systemProperty("preparedFixture", file(fixture).absolutePath)
+        providers.gradleProperty("preparedBundle").orNull?.let { bundle ->
+            inputs.dir(file(bundle))
+            systemProperty("preparedBundle", file(bundle).absolutePath)
         }
     }
 }

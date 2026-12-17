@@ -1,0 +1,10 @@
+{
+  "fit": "contain",
+  "text": { "headline": "headline" },
+  "inputs": { "speed": { "min": 0.25, "max": 2.5, "default": 1 } },
+  "variants": {
+    "default": {},
+    "sunset": { "theme": "sunset", "accent": "#fb923c", "headline": "Native on iOS", "subtitle": "A different line of text" },
+    "offline": { "showVideo": false, "theme": "slate", "headline": "Offline" }
+  }
+}

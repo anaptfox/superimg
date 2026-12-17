@@ -18,6 +18,12 @@ struct SuperImgDemoTests {
         #expect(frame0.ops.contains(where: { $0.entity == "cta" }))
         #expect(frame0.ops.contains(where: { $0.kind == .video && $0.asset == "clips/broll.mp4" }))
 
+        let headline = try #require(frame0.ops.first { $0.id == "headline" })
+        let caption = try #require(frame0.ops.first { $0.id == "runs-caption" })
+        #expect(headline.bounds.y + headline.bounds.height <= caption.bounds.y)
+        #expect(caption.lines?.first?.text.hasPrefix("LIVE") == true)
+        #expect(frame0.ops.first { $0.id == "cta-label" }?.lines?.first?.text == "Tap Card to Animate")
+
         // 1. Update typed generated LaunchCardInputs struct
         vm.inputs.headline = "Shipped Native"
         vm.inputs.theme = .sunset
@@ -36,10 +42,18 @@ struct SuperImgDemoTests {
 
         // 3. Render updated scene with live video texture through Metal
         let celebratedFrame = try await artifact.sample(.init(seconds: 0.7, width: 960, height: 540))
+        let activeCaption = try #require(celebratedFrame.ops.first { $0.id == "runs-caption" })
+        #expect(activeCaption.lines?.first?.text.hasPrefix("ACTIVE") == true)
+        #expect(celebratedFrame.ops.first { $0.id == "cta-label" }?.lines?.first?.text == "State: Celebrate!")
         if let metal = SuperImgMetalRenderer() {
             let tex = try metal.renderTexture(celebratedFrame, assets: artifact.assets, videoProvider: provider, scale: 1)
             #expect(tex.width == 960)
             #expect(tex.height == 540)
+            let gpu = try SuperImgGPURenderer(device: metal.device)
+            let gpuTex = try gpu.renderTexture(celebratedFrame, assets: artifact.assets, videoProvider: provider, scale: 1)
+            #expect(gpuTex.width == 960)
+            #expect(gpuTex.height == 540)
+            #expect(gpu.mediaStatistics.textDraws > 0)
         }
 
         // 4. Export full H.264 + AAC MP4 on-device (with composited video texture + chime audio)

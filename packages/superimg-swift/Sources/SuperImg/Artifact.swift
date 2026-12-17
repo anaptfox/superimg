@@ -121,76 +121,45 @@ public struct SuperImgInteractiveState: Equatable, Sendable {
     }
 }
 
-public actor SuperImgArtifact {
-    nonisolated public let info: SuperImgArtifactInfo
-    nonisolated public let assets: [String: SuperImgImageAsset]
-    nonisolated public let videoAssets: [String: URL]
-    private let context: JSContext
-    private let root: JSValue
-    private let parse: JSValue
-    private let stringify: JSValue
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
+internal struct SuperImgVerifiedBundle {
+    let directory: URL
+    let media: [String: Any]
+    let job: [String: Any]
+    let program: String
+    let preparedProgram: Data?
+    let assets: [String: SuperImgImageAsset]
+    let videoAssets: [String: URL]
+    let fonts: [[String: Any]]
 
-    private init(
-        info: SuperImgArtifactInfo,
-        assets: [String: SuperImgImageAsset],
-        videoAssets: [String: URL],
-        context: JSContext,
-        root: JSValue,
-        parse: JSValue,
-        stringify: JSValue
-    ) {
-        self.info = info
-        self.assets = assets
-        self.videoAssets = videoAssets
-        self.context = context
-        self.root = root
-        self.parse = parse
-        self.stringify = stringify
-    }
-
-    nonisolated public func makeVideoProvider() -> SuperImgVideoFrameProvider? {
-        guard !videoAssets.isEmpty else { return nil }
-        return SuperImgVideoFrameProvider(videos: videoAssets)
-    }
-
-    /// Resolve a bundled Name.superimg directory using the same integrity
-    /// checks as load(directory:). Pass just the resource name, without extension.
-    public static func load(named name: String, in bundle: Bundle = .main) async throws -> SuperImgArtifact {
-        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"),
-              let directory = bundle.url(forResource: name, withExtension: "superimg") else {
-            throw SuperImgError.missingProgram("\(name).superimg")
+    static func readFile(_ name: String, in dir: URL) throws -> Data {
+        guard !name.isEmpty,
+              !name.hasPrefix("/"),
+              !name.contains(".."),
+              !name.contains("\\") else {
+            throw SuperImgError.invalidFrame("Invalid artifact path: \(name)")
         }
-        return try await load(directory: directory)
+        let candidate = dir.appendingPathComponent(name).standardizedFileURL
+        guard candidate.path.hasPrefix(dir.path + "/") else {
+            throw SuperImgError.invalidFrame("Invalid artifact path: \(name)")
+        }
+        guard FileManager.default.fileExists(atPath: candidate.path) else {
+            throw SuperImgError.invalidFrame("Missing artifact file: \(name)")
+        }
+        let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
+        guard resolved.path.hasPrefix(dir.path + "/") else {
+            throw SuperImgError.invalidFrame("Artifact path escapes directory: \(name)")
+        }
+        return try Data(contentsOf: resolved)
     }
 
-    public static func load(
-        directory: URL,
-        runtimeScriptURL: URL? = nil,
-        runtimeSource: String? = nil
-    ) async throws -> SuperImgArtifact {
-        let dir = directory.resolvingSymlinksInPath().standardizedFileURL
+    func readSidecar(_ name: String) throws -> Data {
+        try Self.readFile(name, in: directory)
+    }
 
+    static func load(directory: URL) throws -> SuperImgVerifiedBundle {
+        let dir = directory.resolvingSymlinksInPath().standardizedFileURL
         func read(_ name: String) throws -> Data {
-            guard !name.isEmpty,
-                  !name.hasPrefix("/"),
-                  !name.contains(".."),
-                  !name.contains("\\") else {
-                throw SuperImgError.invalidFrame("Invalid artifact path: \(name)")
-            }
-            let candidate = dir.appendingPathComponent(name).standardizedFileURL
-            guard candidate.path.hasPrefix(dir.path + "/") else {
-                throw SuperImgError.invalidFrame("Invalid artifact path: \(name)")
-            }
-            guard FileManager.default.fileExists(atPath: candidate.path) else {
-                throw SuperImgError.invalidFrame("Missing artifact file: \(name)")
-            }
-            let resolved = candidate.resolvingSymlinksInPath().standardizedFileURL
-            guard resolved.path.hasPrefix(dir.path + "/") else {
-                throw SuperImgError.invalidFrame("Artifact path escapes directory: \(name)")
-            }
-            return try Data(contentsOf: resolved)
+            try Self.readFile(name, in: dir)
         }
 
         let manifestData = try read("artifact.json")
@@ -207,6 +176,8 @@ public actor SuperImgArtifact {
 
         var seenPaths = Set<String>()
         var filePaths: [String] = []
+        var verifiedEntries: [(path: String, sha256: String)] = []
+        var preparedProgram: Data?
         for entry in filesArray {
             guard let path = entry["path"] as? String, !path.isEmpty,
                   let expectedSha = entry["sha256"] as? String,
@@ -227,6 +198,21 @@ public actor SuperImgArtifact {
                 throw SuperImgError.invalidFrame("Integrity mismatch: \(path)")
             }
             filePaths.append(path)
+            verifiedEntries.append((path: path, sha256: actualSha))
+            if path == "prepared.json" {
+                preparedProgram = bytes
+            }
+        }
+
+        if let declaredHash = manifest["artifactHash"] as? String, !declaredHash.isEmpty {
+            let canonical = verifiedEntries
+                .sorted { $0.path < $1.path }
+                .map { "\($0.path):\($0.sha256)" }
+                .joined(separator: "\n")
+            let computedHash = SHA256.hash(data: Data(canonical.utf8)).map { String(format: "%02x", $0) }.joined()
+            guard computedHash == declaredHash.lowercased() else {
+                throw SuperImgError.invalidFrame("Artifact hash mismatch")
+            }
         }
 
         for required in ["media.json", "program.mjs", "job.json"] {
@@ -304,7 +290,7 @@ public actor SuperImgArtifact {
             CTFontManagerRegisterFontsForURL(fileURL as CFURL, .process, nil)
             let ctFont = CTFontCreateWithGraphicsFont(cgFont, 12, nil, nil)
             let family = CTFontCopyFamilyName(ctFont) as String
-            let weight = cssWeight(from: ctFont)
+            let weight = SuperImgArtifact.cssWeight(from: ctFont)
             let style = CTFontGetSymbolicTraits(ctFont).contains(.traitItalic) ? "italic" : "normal"
             fonts.append([
                 "family": family,
@@ -313,6 +299,76 @@ public actor SuperImgArtifact {
                 "base64": data.base64EncodedString(),
             ])
         }
+
+        return SuperImgVerifiedBundle(
+            directory: dir,
+            media: media,
+            job: job,
+            program: program,
+            preparedProgram: preparedProgram,
+            assets: assets,
+            videoAssets: videoAssets,
+            fonts: fonts
+        )
+    }
+}
+
+public actor SuperImgArtifact {
+    nonisolated public let info: SuperImgArtifactInfo
+    nonisolated public let assets: [String: SuperImgImageAsset]
+    nonisolated public let videoAssets: [String: URL]
+    private let context: JSContext
+    private let root: JSValue
+    private let parse: JSValue
+    private let stringify: JSValue
+    private let encoder = JSONEncoder()
+    private let decoder = JSONDecoder()
+
+    private init(
+        info: SuperImgArtifactInfo,
+        assets: [String: SuperImgImageAsset],
+        videoAssets: [String: URL],
+        context: JSContext,
+        root: JSValue,
+        parse: JSValue,
+        stringify: JSValue
+    ) {
+        self.info = info
+        self.assets = assets
+        self.videoAssets = videoAssets
+        self.context = context
+        self.root = root
+        self.parse = parse
+        self.stringify = stringify
+    }
+
+    nonisolated public func makeVideoProvider() -> SuperImgVideoFrameProvider? {
+        guard !videoAssets.isEmpty else { return nil }
+        return SuperImgVideoFrameProvider(videos: videoAssets)
+    }
+
+    /// Resolve a bundled Name.superimg directory using the same integrity
+    /// checks as load(directory:). Pass just the resource name, without extension.
+    public static func load(named name: String, in bundle: Bundle = .main) async throws -> SuperImgArtifact {
+        guard !name.isEmpty, !name.contains("/"), !name.contains("\\"),
+              let directory = bundle.url(forResource: name, withExtension: "superimg") else {
+            throw SuperImgError.missingProgram("\(name).superimg")
+        }
+        return try await load(directory: directory)
+    }
+
+    public static func load(
+        directory: URL,
+        runtimeScriptURL: URL? = nil,
+        runtimeSource: String? = nil
+    ) async throws -> SuperImgArtifact {
+        let bundle = try SuperImgVerifiedBundle.load(directory: directory)
+        let media = bundle.media
+        let job = bundle.job
+        let program = bundle.program
+        let assets = bundle.assets
+        let videoAssets = bundle.videoAssets
+        let fonts = bundle.fonts
 
         let src: String?
         if let runtimeSource {
@@ -413,11 +469,14 @@ public actor SuperImgArtifact {
         dataPatchJSON: String? = nil
     ) throws -> DisplayListFrame {
         let encoded = try encoder.encode(request)
-        var obj = (try JSONSerialization.jsonObject(with: encoded)) as? [String: Any] ?? [:]
+        let reqData: Data
         if let dataPatchJSON {
+            var obj = (try JSONSerialization.jsonObject(with: encoded)) as? [String: Any] ?? [:]
             obj["data"] = try JSONSerialization.jsonObject(with: Data(dataPatchJSON.utf8))
+            reqData = try JSONSerialization.data(withJSONObject: obj)
+        } else {
+            reqData = encoded
         }
-        let reqData = try JSONSerialization.data(withJSONObject: obj)
         let reqJSON = String(decoding: reqData, as: UTF8.self)
 
         context.exception = nil
@@ -644,7 +703,7 @@ public actor SuperImgArtifact {
         )
     }
 
-    private static func cssWeight(from ctFont: CTFont) -> Int {
+    internal static func cssWeight(from ctFont: CTFont) -> Int {
         let traits = CTFontCopyTraits(ctFont) as NSDictionary
         if let w = traits[kCTFontWeightTrait as String] as? Double {
             if w <= -0.5 { return 200 }
@@ -719,11 +778,15 @@ public final class SuperImgTimelinePlayer {
     }
 
     /// Export the full timeline, independent of playback and subsequent patch changes.
-    public func exportMP4(to url: URL, scale: CGFloat = 1) async throws -> URL {
+    public func exportMP4(
+        to url: URL, scale: CGFloat = 1,
+        assetProvider: SuperImgExporter.AssetProvider? = nil
+    ) async throws -> URL {
         let selectedEdition = edition
         let patch = dataPatchJSON
         return try await SuperImgExporter.exportMP4(
-            artifact: artifact, to: url, dataPatchJSON: patch, edition: selectedEdition, scale: scale
+            artifact: artifact, to: url, dataPatchJSON: patch, edition: selectedEdition, scale: scale,
+            assetProvider: assetProvider
         )
     }
 

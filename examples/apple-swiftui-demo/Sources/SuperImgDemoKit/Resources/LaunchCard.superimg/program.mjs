@@ -170,12 +170,18 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 				if (typeof field.default !== "boolean") throw new TypeError(`Boolean input "${key}" default must be a boolean.`);
 				break;
 			case "string":
-			case "color":
-				if (typeof field.default !== "string") throw new TypeError(`${field.kind} input "${key}" default must be a string.`);
+			case "color": {
+				const kind = field.kind;
+				if (typeof field.default !== "string") throw new TypeError(`${kind} input "${key}" default must be a string.`);
 				break;
+			}
 			case "enum":
 				if (!Array.isArray(field.values) || field.values.length === 0) throw new TypeError(`Enum input "${key}" must declare at least one allowed value.`);
+				if (field.values.some((value) => typeof value !== "string") || new Set(field.values).size !== field.values.length) throw new TypeError(`Enum input "${key}" must declare distinct string values.`);
 				if (!field.values.includes(field.default)) throw new RangeError(`Enum input "${key}" default "${field.default}" is not in [${field.values.join(", ")}].`);
+				break;
+			case "trigger": break;
+			default: throw new TypeError(`Input "${key}" has an unknown field kind.`);
 		}
 	}
 	function isMediaInputsDefinition(value) {
@@ -200,6 +206,66 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 		const out = {};
 		for (const [key, field] of Object.entries(schema)) out[key] = field.kind === "trigger" ? 0 : field.default;
 		return out;
+	}
+	/** Validate a partial or full input patch against a `MediaInputSchema`. */
+	function validateInputValues(spec, values) {
+		const schema = normalizeInputSchema(spec);
+		const issues = [];
+		for (const [key, value] of Object.entries(values)) {
+			if (value === void 0) continue;
+			const field = schema[key];
+			if (!field) continue;
+			switch (field.kind) {
+				case "number":
+					if (typeof value !== "number") issues.push({
+						key,
+						code: "TYPE_MISMATCH",
+						message: `Expected number for "${key}".`
+					});
+					else if (!Number.isFinite(value)) issues.push({
+						key,
+						code: "NON_FINITE",
+						message: `Input "${key}" must be finite.`
+					});
+					else if (field.min !== void 0 && value < field.min || field.max !== void 0 && value > field.max) issues.push({
+						key,
+						code: "OUT_OF_RANGE",
+						message: `Input "${key}" value ${value} is outside [${field.min ?? "-inf"}, ${field.max ?? "+inf"}].`
+					});
+					break;
+				case "boolean":
+					if (typeof value !== "boolean") issues.push({
+						key,
+						code: "TYPE_MISMATCH",
+						message: `Expected boolean for "${key}".`
+					});
+					break;
+				case "string":
+				case "color":
+					if (typeof value !== "string") issues.push({
+						key,
+						code: "TYPE_MISMATCH",
+						message: `Expected string for "${key}".`
+					});
+					break;
+				case "enum":
+					if (typeof value !== "string" || !field.values.includes(value)) issues.push({
+						key,
+						code: "INVALID_ENUM",
+						message: `Input "${key}" must be one of: ${field.values.join(", ")}.`
+					});
+					break;
+				case "trigger": if (typeof value !== "number" || !Number.isInteger(value) || value < 0) issues.push({
+					key,
+					code: "TYPE_MISMATCH",
+					message: `Trigger "${key}" fire count must be a non-negative integer.`
+				});
+			}
+		}
+		return {
+			ok: issues.length === 0,
+			issues
+		};
 	}
 	/** Concise builders for typed ViewModel inputs (`defineInputs({ zoom: input.number(1, { min: 0.5, max: 2 }) })`). */
 	const input = Object.freeze({
@@ -251,6 +317,14 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 	//! `video()`, `image()`, `svg()`, and `ogImage()` are the concise authoring
 	//! surface. They all lower to the same `MediaDefinition` returned by `define()`.
 	//! Delivery destinations and file paths are deliberately absent from this layer.
+	function checkedPatch(schema, patch, label) {
+		if (patch === null || typeof patch !== "object" || Array.isArray(patch)) throw new TypeError(`${label} must be an object when inputs are declared.`);
+		const result = validateInputValues(schema, patch);
+		if (!result.ok) throw new TypeError(`${label}: ${result.issues.map((issue) => issue.message).join(" ")}`);
+		const out = { ...patch };
+		for (const key of Object.keys(schema)) if (out[key] === void 0) delete out[key];
+		return out;
+	}
 	function define(input) {
 		const medium = input.medium ?? "html";
 		const config = "loop" in input && input.loop !== void 0 ? {
@@ -271,10 +345,15 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 			} : edition]));
 		}
 		const normalizedInputs = input.inputs !== void 0 ? normalizeInputSchema(input.inputs) : void 0;
-		const resolvedSample = normalizedInputs !== void 0 ? {
-			...resolveInputDefaults(normalizedInputs),
-			...input.sample ?? {}
-		} : input.sample;
+		let resolvedSample = input.sample;
+		let variants = input.variants;
+		if (normalizedInputs) {
+			resolvedSample = {
+				...resolveInputDefaults(normalizedInputs),
+				...input.sample === void 0 ? {} : checkedPatch(normalizedInputs, input.sample, "sample")
+			};
+			if (variants) variants = Object.fromEntries(Object.entries(variants).map(([id, patch]) => [id, checkedPatch(normalizedInputs, patch, `variant "${id}"`)]));
+		}
 		return {
 			kind: "media",
 			media: medium === "svg" ? "svg" : animated ? "video" : "image",
@@ -289,7 +368,7 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 			...resolvedSample !== void 0 ? { sample: resolvedSample } : {},
 			...input.resolve !== void 0 ? { resolve: input.resolve } : {},
 			...editions !== void 0 ? { editions } : {},
-			...input.variants !== void 0 ? { variants: input.variants } : {},
+			...variants !== void 0 ? { variants } : {},
 			..."poster" in input && input.poster !== void 0 ? { poster: input.poster } : {}
 		};
 	}
@@ -678,7 +757,7 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 				ringGlow: .35,
 				ctaFill: "#38bdf8"
 			};
-			const isCelebrating = st?.current === "celebrate";
+			const isCelebrating = st?.state === "celebrate";
 			const headline = String(data.headline ?? "SuperImg Native");
 			const subtitle = String(data.subtitle ?? "120 Hz Metal · Interactive · On-Device MP4");
 			const accent = String(data.accent ?? "#38bdf8");
@@ -748,22 +827,26 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 						d: "M 28 0 L 56 28 L 28 56 L 0 28 Z"
 					}
 				}),
-				Text({
-					id: "headline",
-					entity: "headline",
+				Frame({
 					x: 48,
 					y: 124,
 					width: 540,
+					height: 64
+				}, Text({
+					id: "headline",
+					entity: "headline",
 					size: 52,
 					weight: 700,
 					color: "#f8fafc",
 					fontFamily: "Helvetica, Arial, sans-serif"
-				}, headline),
-				Text({
-					id: "runs-caption",
+				}, headline)),
+				Frame({
 					x: 48,
 					y: 196,
-					width: 560,
+					width: 568,
+					height: 48
+				}, Text({
+					id: "runs-caption",
 					size: 20,
 					color: "#cbd5e1",
 					fontFamily: "Helvetica, Arial, sans-serif",
@@ -772,7 +855,7 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 						color: ctaFill,
 						weight: 700
 					}, subtitle]
-				}),
+				})),
 				Frame({
 					id: "cta-card",
 					entity: "cta",
@@ -788,17 +871,19 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 						offsetY: 14,
 						blur: 24
 					}
-				}, Text({
-					id: "cta-label",
+				}, Frame({
 					x: 24,
 					y: 24,
 					width: 272,
+					height: 34
+				}, Text({
+					id: "cta-label",
 					size: 24,
 					weight: 700,
 					align: "center",
 					color: "#020617",
 					fontFamily: "Helvetica, Arial, sans-serif"
-				}, isCelebrating ? "State: Celebrate!" : "Tap Card to Animate")),
+				}, isCelebrating ? "State: Celebrate!" : "Tap Card to Animate"))),
 				...showVideo ? [Frame({
 					id: "video-chrome",
 					entity: "broll",
@@ -826,16 +911,18 @@ Object.defineProperties(exports, { __esModule: { value: true }, [Symbol.toString
 					fit: "cover",
 					radius: 12,
 					at: ctx.timeline.seconds % 2
-				}), Text({
-					id: "broll-tag",
+				}), Frame({
 					x: 16,
 					y: 184,
 					width: 260,
+					height: 24
+				}, Text({
+					id: "broll-tag",
 					size: 14,
 					weight: 700,
 					color: "#94a3b8",
 					fontFamily: "Helvetica, Arial, sans-serif"
-				}, "NATIVE VIDEO TEXTURE SLOT"))] : [],
+				}, "NATIVE VIDEO TEXTURE SLOT")))] : [],
 				Frame({
 					id: "rail-bg",
 					x: 48,

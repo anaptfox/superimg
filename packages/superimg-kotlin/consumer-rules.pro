@@ -9,3 +9,6 @@
 -keep,includedescriptorclasses class dev.superimg.ArtifactManifest** { *; }
 -keep,includedescriptorclasses class dev.superimg.MediaIrDocument** { *; }
 -keep,includedescriptorclasses class dev.superimg.MediaJob** { *; }
+
+# Preserve the class and method names exported by libsuperimg_jni.
+-keep class dev.superimg.PreparedNative { native <methods>; }

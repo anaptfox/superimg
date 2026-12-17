@@ -70,6 +70,15 @@ public data class SuperImgSprite(
     val pixelArt: Boolean = false,
 )
 
+/**
+ * Host-supplied decoded video frame provider for [DisplayOp.Video] operations.
+ * Mirrors Apple's `SuperImgVideoFrameProvider` so video layers composite real
+ * timestamped frames on Android instead of static placeholder sprites.
+ */
+public fun interface SuperImgVideoFrameProvider {
+    public fun frameBitmap(asset: String, atSeconds: Double?): Bitmap?
+}
+
 public sealed interface SuperImgPlayback {
     public data object OnDemand : SuperImgPlayback
     public data class Automatic(val framesPerSecond: Int = 60, val loop: Boolean = true) : SuperImgPlayback
@@ -196,6 +205,7 @@ public fun SuperImgCanvas(
     modifier: Modifier = Modifier,
     sprites: Map<String, SuperImgSprite> = emptyMap(),
     typefaces: SuperImgTypefaceRegistry = SuperImgTypefaceRegistry.Empty,
+    videoProvider: SuperImgVideoFrameProvider? = null,
     seconds: Double = 0.0,
     revision: Long = 0L,
     onFrameApplied: ((SuperImgAppliedFrame) -> Unit)? = null,
@@ -220,6 +230,7 @@ public fun SuperImgCanvas(
                 sprites = sprites,
                 typefaces = typefaces,
                 pathCache = pathCache,
+                videoProvider = videoProvider,
             )
         }
 
@@ -250,6 +261,7 @@ public fun SuperImgCanvas(
     playback: SuperImgPlayback = SuperImgPlayback.Automatic(),
     sprites: Map<String, SuperImgSprite> = emptyMap(),
     typefaces: SuperImgTypefaceRegistry = SuperImgTypefaceRegistry.Empty,
+    videoProvider: SuperImgVideoFrameProvider? = null,
     data: JsonElement? = null,
     edition: String? = null,
     requestedSeconds: Double = 0.0,
@@ -344,6 +356,7 @@ public fun SuperImgCanvas(
                 modifier = Modifier.fillMaxSize(),
                 sprites = sprites,
                 typefaces = typefaces,
+                videoProvider = videoProvider,
                 seconds = currentSeconds,
                 revision = currentRevision,
                 onFrameApplied = onFrameApplied,
@@ -368,6 +381,7 @@ public object DisplayListAndroidRenderer {
         sprites: Map<String, SuperImgSprite> = emptyMap(),
         typefaces: SuperImgTypefaceRegistry = SuperImgTypefaceRegistry.Empty,
         pathCache: BoundedReuseCache<String, Path>? = null,
+        videoProvider: SuperImgVideoFrameProvider? = null,
     ) {
         if (viewportWidthPx <= 0f || viewportHeightPx <= 0f || frame.width <= 0.0 || frame.height <= 0.0) {
             return
@@ -429,6 +443,13 @@ public object DisplayListAndroidRenderer {
                 canvas.concat(matrix)
             }
 
+            op.mask?.let { mask ->
+                val rule = if (mask.fillRule == DisplayFillRule.EVENODD) Path.FillType.EVEN_ODD else Path.FillType.WINDING
+                val path = buildAndroidPath(mask.d, rule)
+                path.offset(op.bounds.x.toFloat(), op.bounds.y.toFloat())
+                canvas.clipPath(path)
+            }
+
             // 3. Isolate layer when opacity < 1 or non-normal blendMode is active.
             val blend = op.blendMode ?: DisplayBlendMode.NORMAL
             if (op.opacity < 1.0 || blend != DisplayBlendMode.NORMAL) {
@@ -444,6 +465,7 @@ public object DisplayListAndroidRenderer {
                 is DisplayOp.Ellipse -> drawEllipseOp(canvas, op, paint, rectF)
                 is DisplayOp.Path -> drawPathOp(canvas, op, paint, pathCache)
                 is DisplayOp.Image -> drawImageOp(canvas, op, sprites, paint, rectF)
+                is DisplayOp.Video -> drawVideoOp(canvas, op, sprites, videoProvider, paint, rectF)
                 is DisplayOp.Text -> drawTextOp(canvas, op, typefaces, paint)
             }
 
@@ -543,6 +565,43 @@ public object DisplayListAndroidRenderer {
         }
     }
 
+    private fun drawVideoOp(
+        canvas: Canvas,
+        op: DisplayOp.Video,
+        sprites: Map<String, SuperImgSprite>,
+        videoProvider: SuperImgVideoFrameProvider?,
+        paint: Paint,
+        rectF: RectF,
+    ) {
+        val provided = videoProvider?.frameBitmap(op.asset, op.atSeconds)
+        if (provided != null) {
+            drawBitmapFitted(
+                canvas = canvas,
+                bmp = provided,
+                bounds = op.bounds,
+                fit = op.fit,
+                radius = op.radius,
+                pixelArt = false,
+                paint = paint,
+                rectF = rectF,
+            )
+            return
+        }
+        drawImageOp(
+            canvas,
+            DisplayOp.Image(
+                id = op.id,
+                bounds = op.bounds,
+                asset = op.asset,
+                fit = op.fit,
+                radius = op.radius,
+            ),
+            sprites,
+            paint,
+            rectF,
+        )
+    }
+
     private fun drawImageOp(
         canvas: Canvas,
         op: DisplayOp.Image,
@@ -551,21 +610,42 @@ public object DisplayListAndroidRenderer {
         rectF: RectF,
     ) {
         val sprite = sprites[op.asset] ?: return
-        val bmp = sprite.bitmap
-        if (bmp.width <= 0 || bmp.height <= 0 || op.bounds.width <= 0.0 || op.bounds.height <= 0.0) {
+        drawBitmapFitted(
+            canvas = canvas,
+            bmp = sprite.bitmap,
+            bounds = op.bounds,
+            fit = op.fit,
+            radius = op.radius,
+            pixelArt = sprite.pixelArt || (op.pixelArt == true),
+            paint = paint,
+            rectF = rectF,
+        )
+    }
+
+    private fun drawBitmapFitted(
+        canvas: Canvas,
+        bmp: Bitmap,
+        bounds: dev.superimg.DisplayBounds,
+        fit: DisplayImageFit,
+        radius: Double?,
+        pixelArt: Boolean,
+        paint: Paint,
+        rectF: RectF,
+    ) {
+        if (bmp.width <= 0 || bmp.height <= 0 || bounds.width <= 0.0 || bounds.height <= 0.0) {
             return
         }
 
-        val bx = op.bounds.x.toFloat()
-        val by = op.bounds.y.toFloat()
-        val bw = op.bounds.width.toFloat()
-        val bh = op.bounds.height.toFloat()
+        val bx = bounds.x.toFloat()
+        val by = bounds.y.toFloat()
+        val bw = bounds.width.toFloat()
+        val bh = bounds.height.toFloat()
         rectF.set(bx, by, bx + bw, by + bh)
 
         val save = canvas.save()
-        val radius = op.radius?.toFloat() ?: 0f
-        if (radius > 0f) {
-            val clipPath = Path().apply { addRoundRect(rectF, radius, radius, Path.Direction.CW) }
+        val cornerRadius = radius?.toFloat() ?: 0f
+        if (cornerRadius > 0f) {
+            val clipPath = Path().apply { addRoundRect(rectF, cornerRadius, cornerRadius, Path.Direction.CW) }
             canvas.clipPath(clipPath)
         } else {
             canvas.clipRect(rectF)
@@ -574,7 +654,7 @@ public object DisplayListAndroidRenderer {
         val iw = bmp.width.toFloat()
         val ih = bmp.height.toFloat()
         val dst = RectF()
-        when (op.fit) {
+        when (fit) {
             DisplayImageFit.FILL -> dst.set(bx, by, bx + bw, by + bh)
             DisplayImageFit.CONTAIN -> {
                 val s = min(bw / iw, bh / ih)
@@ -595,8 +675,8 @@ public object DisplayListAndroidRenderer {
         }
 
         paint.reset()
-        paint.isAntiAlias = !(sprite.pixelArt || (op.pixelArt == true))
-        paint.isFilterBitmap = !(sprite.pixelArt || (op.pixelArt == true))
+        paint.isAntiAlias = !pixelArt
+        paint.isFilterBitmap = !pixelArt
         canvas.drawBitmap(bmp, null, dst, paint)
         canvas.restoreToCount(save)
     }
@@ -622,7 +702,19 @@ public object DisplayListAndroidRenderer {
 
         for (line in op.lines) {
             if (line.text.isEmpty()) continue
-            canvas.drawText(line.text, line.x.toFloat(), line.baselineY.toFloat(), paint)
+            if (line.runs.isNullOrEmpty()) {
+                canvas.drawText(line.text, line.x.toFloat(), line.baselineY.toFloat(), paint)
+            } else {
+                val runPaint = Paint(paint)
+                for (run in line.runs) {
+                    runPaint.color = (run.color?.let { parseHexColorRgba(it) } ?: rgba).toArgbInt()
+                    runPaint.textSize = (run.fontSize ?: op.fontSize).toFloat()
+                    runPaint.typeface = typefaces.resolve(
+                        op.fontFamily, run.fontWeight ?: op.fontWeight, run.fontStyle ?: op.fontStyle,
+                    )
+                    canvas.drawText(run.text, run.x.toFloat(), line.baselineY.toFloat(), runPaint)
+                }
+            }
         }
     }
 

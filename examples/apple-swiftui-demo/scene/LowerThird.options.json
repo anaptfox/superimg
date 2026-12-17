@@ -1,0 +1,9 @@
+{
+  "reflow": true,
+  "text": { "name": "speaker", "title": "role" },
+  "inputs": { "inset": { "min": 8, "max": 40, "default": 24 } },
+  "fonts": [
+    { "family": "Inter", "weight": 400, "path": "../../../packages/superimg-core/assets/fonts/Inter-400.ttf" },
+    { "family": "Inter", "weight": 700, "path": "../../../packages/superimg-core/assets/fonts/Inter-700.ttf" }
+  ]
+}

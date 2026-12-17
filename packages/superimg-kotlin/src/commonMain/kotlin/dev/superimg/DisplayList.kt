@@ -103,6 +103,12 @@ public data class DisplayListFrame(
                         }
                     }
                 }
+                is DisplayOp.Video -> {
+                    requireValid(op.asset.isNotEmpty() && op.atSeconds?.isFinite() != false &&
+                        (op.radius == null || op.radius.isFinite() && op.radius >= 0.0)) {
+                        "Invalid video operation '${op.id}'"
+                    }
+                }
                 is DisplayOp.Text -> {
                     requireValid(op.fontFamily.isNotEmpty()) {
                         "Text op '${op.id}' missing fontFamily"
@@ -261,6 +267,8 @@ public sealed interface DisplayOp {
     public val sourceRef: String?
     public val origin: DisplayOriginRef?
     public val feather: Double?
+    public val mask: DisplayMask?
+    public val shadow: DisplayShadow?
 
     @Serializable
     @SerialName("rect")
@@ -278,6 +286,9 @@ public sealed interface DisplayOp {
         val fill: DisplayPaint? = null,
         val stroke: DisplayStroke? = null,
         val radius: Double? = null,
+        val borderBox: Boolean? = null,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
     ) : DisplayOp
 
     @Serializable
@@ -295,6 +306,8 @@ public sealed interface DisplayOp {
         override val feather: Double? = null,
         val fill: DisplayPaint? = null,
         val stroke: DisplayStroke? = null,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
     ) : DisplayOp
 
     @Serializable
@@ -317,6 +330,8 @@ public sealed interface DisplayOp {
         val trimStart: Double? = null,
         val trimEnd: Double? = null,
         val trimOffset: Double? = null,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
     ) : DisplayOp
 
     @Serializable
@@ -336,6 +351,29 @@ public sealed interface DisplayOp {
         val fit: DisplayImageFit,
         val pixelArt: Boolean? = null,
         val radius: Double? = null,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
+    ) : DisplayOp
+
+    @Serializable
+    @SerialName("video")
+    public data class Video(
+        override val id: String,
+        override val bounds: DisplayBounds,
+        override val matrix: DisplayMatrix? = null,
+        override val opacity: Double = 1.0,
+        override val blendMode: DisplayBlendMode? = null,
+        override val clips: List<DisplayClip>? = null,
+        override val entity: String? = null,
+        override val sourceRef: String? = null,
+        override val origin: DisplayOriginRef? = null,
+        override val feather: Double? = null,
+        val asset: String,
+        val fit: DisplayImageFit,
+        val atSeconds: Double? = null,
+        val radius: Double? = null,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
     ) : DisplayOp
 
     @Serializable
@@ -361,6 +399,8 @@ public sealed interface DisplayOp {
         val align: DisplayTextAlign,
         val color: String,
         val metricsExact: Boolean,
+        override val mask: DisplayMask? = null,
+        override val shadow: DisplayShadow? = null,
     ) : DisplayOp
 }
 
@@ -407,12 +447,32 @@ public enum class DisplayTextAlign {
 }
 
 @Serializable
+public data class DisplayMask(val kind: String, val d: String, val fillRule: DisplayFillRule? = null)
+
+@Serializable
+public data class DisplayShadow(
+    val color: String, val offsetX: Double, val offsetY: Double, val blur: Double, val inset: Boolean = false,
+)
+
+@Serializable
+public data class DisplayTextRun(
+    val text: String,
+    val x: Double,
+    val width: Double,
+    val color: String? = null,
+    val fontWeight: Int? = null,
+    val fontStyle: DisplayFontStyle? = null,
+    val fontSize: Double? = null,
+)
+
+@Serializable
 public data class DisplayTextLine(
     val text: String,
     val x: Double,
     val y: Double,
     val baselineY: Double,
     val width: Double,
+    val runs: List<DisplayTextRun>? = null,
 ) {
     internal fun validate(label: String) {
         requireValid(x.isFinite() && y.isFinite() && baselineY.isFinite() && width.isFinite() && width >= 0.0) {

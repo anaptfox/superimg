@@ -11,7 +11,13 @@ public enum DisplayListBinaryDecoder {
     private static let textAligns = ["left", "center", "right"]
 
     public static func decode(_ data: Data) throws -> DisplayListFrame {
-        var reader = Reader(bytes: [UInt8](data))
+        try data.withUnsafeBytes { try decodeBorrowed($0) }
+    }
+
+    /// The caller owns the buffer for this synchronous decode. All strings and
+    /// collections in the returned frame are independent of the input storage.
+    static func decodeBorrowed(_ bytes: UnsafeRawBufferPointer) throws -> DisplayListFrame {
+        var reader = Reader(bytes: bytes)
         for expected in magic {
             guard try reader.u8() == expected else {
                 throw SuperImgError.invalidFrame("Invalid DisplayList binary magic header (expected SIDL)")
@@ -345,7 +351,7 @@ public enum DisplayListBinaryDecoder {
     }
 
     private struct Reader {
-        let bytes: [UInt8]
+        let bytes: UnsafeRawBufferPointer
         var pos: Int = 0
 
         mutating func u8() throws -> UInt8 {
@@ -354,27 +360,17 @@ public enum DisplayListBinaryDecoder {
             return bytes[pos]
         }
 
-        mutating func u16() throws -> UInt16 {
-            let b0 = UInt16(try u8())
-            let b1 = UInt16(try u8())
-            return b0 | (b1 << 8)
+        // SIDL packs numbers directly after variable-length fields.
+        mutating func integer<T: FixedWidthInteger & BitwiseCopyable>(_ type: T.Type) throws -> T {
+            let size = MemoryLayout<T>.size
+            guard size <= bytes.count - pos else { throw SuperImgError.invalidFrame("Unexpected EOF in SIDL") }
+            defer { pos += size }
+            return T(littleEndian: bytes.loadUnaligned(fromByteOffset: pos, as: type))
         }
 
-        mutating func i32() throws -> Int32 {
-            let b0 = UInt32(try u8())
-            let b1 = UInt32(try u8())
-            let b2 = UInt32(try u8())
-            let b3 = UInt32(try u8())
-            return Int32(bitPattern: b0 | (b1 << 8) | (b2 << 16) | (b3 << 24))
-        }
-
-        mutating func f64() throws -> Double {
-            var bits: UInt64 = 0
-            for shift in stride(from: 0, to: 64, by: 8) {
-                bits |= UInt64(try u8()) << UInt64(shift)
-            }
-            return Double(bitPattern: bits)
-        }
+        mutating func u16() throws -> UInt16 { try integer(UInt16.self) }
+        mutating func i32() throws -> Int32 { try integer(Int32.self) }
+        mutating func f64() throws -> Double { Double(bitPattern: try integer(UInt64.self)) }
 
         mutating func varint() throws -> Int {
             var result: UInt64 = 0
@@ -388,11 +384,11 @@ public enum DisplayListBinaryDecoder {
             }
         }
 
-        mutating func slice(_ count: Int) throws -> ArraySlice<UInt8> {
-            guard count >= 0, pos + count <= bytes.count else {
+        mutating func slice(_ count: Int) throws -> UnsafeRawBufferPointer {
+            guard count >= 0, count <= bytes.count - pos else {
                 throw SuperImgError.invalidFrame("Unexpected EOF in SIDL slice")
             }
-            let out = bytes[pos..<(pos + count)]
+            let out = UnsafeRawBufferPointer(rebasing: bytes[pos..<(pos + count)])
             pos += count
             return out
         }

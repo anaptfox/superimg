@@ -67,3 +67,35 @@ gradle :jvmTest
 ```
 
 See [Cross-OS Architecture](../../docs/cross-os-architecture.md) for the full `DisplayList v1` schema, `__superimgNative` bridge specification, portability rules, and profiling playbook.
+
+## Prepared scenes on JVM and Android
+
+`PreparedScene` loads trusted prepared JSON from the [Rust scene compiler](../superimg-rust/README.md). Its optional JNI library is loaded on first use. Each call serializes access to one Rust scene, copies the borrowed SIDL bytes into JVM storage, and decodes a regular `DisplayListFrame`. Supply the full trigger history on each seek. Omitted inputs return to their compiled defaults.
+
+```kotlin
+PreparedScene(programBytes).use { scene ->
+    val frame = scene.sample(PreparedRequest(
+        frame = 45,
+        inputs = mapOf("speed" to 1.3),
+        events = listOf(PreparedEvent(30, "tap:cta")),
+        text = mapOf("headline" to "Live text"),
+    ))
+    // Pass frame to SuperImgCanvas(frame = frame) or retain it for later.
+}
+```
+
+Keep one scene open for the playback session. Call `close()` when the session ends. Use `sampleBinary(request)` for owned SIDL bytes. The decoder preserves masks, shadows, styled text runs and video timestamps. Android Canvas draws styled runs and clips masks to their path. It does not yet draw shadows or decode video. Supply a sprite keyed by the video asset for its sampled timestamp.
+
+From the repository root after `just build-render`, generate the reference fixture and run the JVM integration tests with `JAVA_HOME` set to a JDK. The JVM build script supports macOS and Linux.
+
+```sh
+fixtures=$(mktemp -d)
+node packages/superimg-rust/tests/parity.mjs "$fixtures"
+cd packages/superimg-kotlin
+./build-prepared.sh jvm
+gradle jvmTest -PpreparedFixture="$fixtures/card.json"
+```
+
+Other JVM applications can pass `-Djava.library.path=/absolute/path/to/build/prepared/jvm`. For an Android ARM64 AAR, set `ANDROID_NDK_HOME`, install the Rust `aarch64-linux-android` target and run `./build-prepared.sh android` before `gradle assembleRelease`. Rebuild after a clean or Rust source change. Gradle packages the generated shared object from `build/prepared/android/arm64-v8a`.
+
+For [responsive prepared scenes](../superimg-rust/README.md#font-metrics-and-responsive-layout), set `viewport = PreparedViewport(320.0, 420.0)` on the request. Supply the matching font faces to the drawing host. The prepared data includes measurements only.

@@ -63,3 +63,41 @@ node packages/superimg-core/scripts/build-jsc-runtime.mjs
 swift test --package-path packages/superimg-swift
 pnpm exec vitest run packages/superimg-stdlib/src/tree/display-list.test.ts packages/superimg-runtime-conformance/src/cross-os.test.ts
 ```
+
+## Optional Rust playback for prepared scenes
+
+Use the [prepared compiler](../superimg-rust/README.md) to build a trusted program. The Apple package can also run without the Rust library. When requested, Rust playback reports a loading error if the symbols are missing.
+
+On macOS, run `cargo build --locked --release --manifest-path ../superimg-rust/Cargo.toml` from this directory. Pass a local URL for the resulting `../superimg-rust/target/release/libsuperimg_rust.dylib`. On iOS, build for `aarch64-apple-ios` or `aarch64-apple-ios-sim` and link the corresponding `libsuperimg_rust.a` into the app. Export and retain all four C symbols with these app linker flags and omit the library URL.
+
+```text
+-Wl,-export_dynamic,-u,_si_scene_new,-u,_si_scene_sample,-u,_si_scene_error,-u,_si_scene_free
+```
+
+Prepare LaunchCard with these compiler options to expose numeric speed and a plain text headline.
+
+```json
+{"inputs":{"speed":{"min":0.25,"max":2.5,"default":1}},"text":{"headline":"headline"}}
+```
+
+Sample and render the resulting program as follows. Use a nil `libraryURL` for the linked archive. A longer title wraps within the prepared text box. Reserve room for additional lines because fixed siblings keep their authored positions.
+
+```swift
+let scene = try SuperImgPreparedScene(program: programData, libraryURL: libraryURL)
+let frame = try await scene.sample(.init(
+    frame: 45,
+    inputs: ["speed": 1.5],
+    text: ["headline": "Swift playback"],
+    events: [.init(frame: 30, trigger: "tap:cta")]
+))
+let image = try SuperImgGraphicsRenderer.render(frame)
+await scene.close()
+```
+
+Each request supplies all overrides and the ordered event history. Omitting an override restores its prepared value. Use `sample(at:)` to seek by seconds and `sampleBinary(_:)` for an owned SIDL buffer. The actor serializes calls and releases the sampler on close or deallocation. Use the decoded frame with the existing renderers, hit testing and export APIs. Video and image assets remain the host's responsibility.
+
+Set `SUPERIMG_RUST_LIBRARY` to the macOS library path and `SUPERIMG_RUST_CARD` to the prepared LaunchCard JSON path, then run `swift test --filter PreparedSceneTests` to include the Rust integration check.
+
+For complete byte comparisons, run `node packages/superimg-rust/tests/parity.mjs "$fixtures"` from the repository root with an existing scratch directory. Set `SUPERIMG_RUST_PARITY` to its absolute path, `SUPERIMG_RUST_CARD` to its `card.json` and `SUPERIMG_RUST_LIBRARY` to the release dylib before running the Swift tests. The stacked text fixture also checks position changes for content following a wrapped title.
+
+For a scene compiled with [responsive layout and font metrics](../superimg-rust/README.md#font-metrics-and-responsive-layout), pass `viewport: .init(width: 320, height: 420)` on the request to reflow the scene. Register the same font files with Core Text for drawing. The parity test directory must also include the generated layout fixture.

@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SuperImg · Pixel studies</title>
+<style>
+*{box-sizing:border-box}
+body{background:#101114;color:#f4f2e9;font:15px system-ui;margin:0}
+main{width:min(960px,94vw,calc((100svh - 202px) * 1.77778));margin:3vh auto}
+header,nav,footer,.bar,.tools{display:flex;align-items:center;gap:12px}
+header,footer{justify-content:space-between}
+header{margin-bottom:16px}
+strong{font-size:22px;letter-spacing:-1px}
+small,output,footer{font:12px ui-monospace,monospace;letter-spacing:.05em;color:#bfc0c8}
+button{background:transparent;color:#d4d5db;border:1px solid #424349;border-radius:7px;padding:9px 14px;cursor:pointer;font:inherit}
+button:hover{background:#292b32}
+button[aria-pressed=true],#play{color:#12141a;background:#f1efdf;border-color:transparent}
+#screen{width:100%;aspect-ratio:16/9;background:#040718;overflow:hidden}
+.bar{padding:16px 0;border-bottom:1px solid #33353c}
+input{flex:1;min-width:40px;accent-color:#ffe7ad;cursor:ew-resize}
+#play{width:76px}
+footer{padding:16px 0;flex-wrap:wrap}
+.tools{gap:8px}
+.tools button{font:14px system-ui}
+#tone:before{content:"";background:linear-gradient(110deg,#fe8a5d,#ffe99d);display:inline-block;width:12px;height:12px;margin-right:8px;border-radius:50%}
+#tone.cool:before{background:linear-gradient(110deg,#19a8dd,#adffe8)}
+@media(max-width:680px),(max-height:520px){main{width:94vw;margin:14px auto}header{flex-wrap:wrap}nav{width:100%;gap:5px}nav button{flex:1;padding:10px 2px;font-size:14px}footer{font-size:11px}}
+</style>
+<main>
+<header><strong>SuperImg <small>/ Pixel studies</small></strong><nav aria-label="Choose a study"></nav></header>
+<div id="screen" role="img"></div>
+<div class="bar"><button id="play">Play</button><input id="seek" aria-label="Frame" type="range" min="0" value="0"><output for="seek"></output></div>
+<footer><span id="info" role="status">Loading player…</span><div class="tools"><button id="tone">Warm</button><button id="save">Save PNG</button></div></footer>
+</main>
+<script type="module" src="./gallery.js"></script>
+</html>

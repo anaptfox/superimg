@@ -188,3 +188,25 @@ struct MetalRendererTests {
         #expect(miss == nil)
     }
 }
+
+extension MetalRendererTests {
+    @Test func shortFeatheredPrefixInvalidatesWhenPaintChanges() throws {
+        guard let metal = SuperImgMetalRenderer() else { return }
+        for i in 0..<6 {
+            let frame = DisplayListFrame(width: 96, height: 64, ops: [
+                DisplayOp(id: "backdrop", kind: .rect, bounds: .init(x: 0, y: 0, width: 96, height: 64),
+                          fill: .solid(color: "#102030")),
+                DisplayOp(id: "glow", kind: .ellipse, bounds: .init(x: 16, y: 16, width: 32, height: 32),
+                          feather: 4, fill: .solid(color: i < 3 ? "#ff0000" : "#00ff00")),
+                DisplayOp(id: "marker", kind: .rect, bounds: .init(x: 60 + Double(i), y: 0, width: 6, height: 64),
+                          fill: .solid(color: "#ffffff"))
+            ])
+            let actual = try metal.renderImage(frame)
+            let expected = try SuperImgGraphicsRenderer.render(frame)
+            let pixels = try #require(actual.dataProvider?.data) as Data
+            let reference = try #require(expected.dataProvider?.data) as Data
+            #expect(pixels == reference)
+        }
+        #expect(metal.cacheStats().prefixHits == 2)
+    }
+}

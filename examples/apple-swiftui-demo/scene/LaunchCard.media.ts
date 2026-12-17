@@ -53,9 +53,9 @@ export default video({
   render(ctx) {
     const rawInputs = (ctx as unknown as { inputs?: Record<string, unknown> }).inputs ?? {};
     const data = { ...(ctx.data as Record<string, unknown>), ...rawInputs };
-    const st = (ctx as unknown as { state?: { current?: string; values?: Record<string, unknown> } }).state;
+    const st = (ctx as unknown as { state?: { state?: string; values?: Record<string, unknown> } }).state;
     const sv = st?.values ?? { ctaX: 48, ringGlow: 0.35, ctaFill: "#38bdf8" };
-    const isCelebrating = st?.current === "celebrate";
+    const isCelebrating = st?.state === "celebrate";
 
     const headline = String(data.headline ?? "SuperImg Native");
     const subtitle = String(data.subtitle ?? "120 Hz Metal · Interactive · On-Device MP4");
@@ -117,33 +117,33 @@ export default video({
         mask: { kind: "path", d: "M 28 0 L 56 28 L 28 56 L 0 28 Z" },
       }),
       // Headline & subtitle
-      Text(
-        {
-          id: "headline",
-          entity: "headline",
-          x: 48,
-          y: 124,
-          width: 540,
-          size: 52,
-          weight: 700,
-          color: "#f8fafc",
-          fontFamily: "Helvetica, Arial, sans-serif",
-        },
-        headline,
+      Frame(
+        { x: 48, y: 124, width: 540, height: 64 },
+        Text(
+          {
+            id: "headline",
+            entity: "headline",
+            size: 52,
+            weight: 700,
+            color: "#f8fafc",
+            fontFamily: "Helvetica, Arial, sans-serif",
+          },
+          headline,
+        ),
       ),
-      Text({
-        id: "runs-caption",
-        x: 48,
-        y: 196,
-        width: 560,
-        size: 20,
-        color: "#cbd5e1",
-        fontFamily: "Helvetica, Arial, sans-serif",
-        runs: [
-          { text: isCelebrating ? "ACTIVE · " : "LIVE · ", color: ctaFill, weight: 700 },
-          subtitle,
-        ],
-      }),
+      Frame(
+        { x: 48, y: 196, width: 568, height: 48 },
+        Text({
+          id: "runs-caption",
+          size: 20,
+          color: "#cbd5e1",
+          fontFamily: "Helvetica, Arial, sans-serif",
+          runs: [
+            { text: isCelebrating ? "ACTIVE · " : "LIVE · ", color: ctaFill, weight: 700 },
+            subtitle,
+          ],
+        }),
+      ),
       // Interactive CTA button (tap entity "cta" to toggle state machine)
       Frame(
         {
@@ -157,19 +157,19 @@ export default video({
           radius: 18,
           shadow: { color: "rgba(0, 0, 0, 0.42)", offsetX: 0, offsetY: 14, blur: 24 },
         },
-        Text(
-          {
-            id: "cta-label",
-            x: 24,
-            y: 24,
-            width: 272,
-            size: 24,
-            weight: 700,
-            align: "center",
-            color: "#020617",
-            fontFamily: "Helvetica, Arial, sans-serif",
-          },
-          isCelebrating ? "State: Celebrate!" : "Tap Card to Animate",
+        Frame(
+          { x: 24, y: 24, width: 272, height: 34 },
+          Text(
+            {
+              id: "cta-label",
+              size: 24,
+              weight: 700,
+              align: "center",
+              color: "#020617",
+              fontFamily: "Helvetica, Arial, sans-serif",
+            },
+            isCelebrating ? "State: Celebrate!" : "Tap Card to Animate",
+          ),
         ),
       ),
       // Live B-roll video slot (composited frame-accurately by SuperImgVideoFrameProvider)
@@ -200,18 +200,18 @@ export default video({
                 radius: 12,
                 at: ctx.timeline.seconds % 2.0,
               }),
-              Text(
-                {
-                  id: "broll-tag",
-                  x: 16,
-                  y: 184,
-                  width: 260,
-                  size: 14,
-                  weight: 700,
-                  color: "#94a3b8",
-                  fontFamily: "Helvetica, Arial, sans-serif",
-                },
-                "NATIVE VIDEO TEXTURE SLOT",
+              Frame(
+                { x: 16, y: 184, width: 260, height: 24 },
+                Text(
+                  {
+                    id: "broll-tag",
+                    size: 14,
+                    weight: 700,
+                    color: "#94a3b8",
+                    fontFamily: "Helvetica, Arial, sans-serif",
+                  },
+                  "NATIVE VIDEO TEXTURE SLOT",
+                ),
               ),
             ),
           ]

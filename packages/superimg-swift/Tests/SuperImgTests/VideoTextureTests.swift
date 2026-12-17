@@ -194,3 +194,133 @@ struct VideoTextureTests {
         #expect(img?.height == 120)
     }
 }
+
+extension VideoTextureTests {
+    @Test func preloadedFramesAreBoundedAndInvalidatedOnReplacement() async throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await Self.makeRedToBlueClip(at: url)
+        let provider = try await SuperImgVideoFrameProvider(
+            videos: ["slot": url],
+            preload: ["slot": [0.8, 0.1, 0.1, .nan, 7.0 / 60, 0.3, 0.4, 0.5, 0.6, 0.7, 0.9]],
+            maxCachedFrames: 8
+        )
+        // With the source gone, only valid, preloaded requests can succeed.
+        try FileManager.default.removeItem(at: url)
+        let early = try #require(provider.frameImage(forAsset: "slot", atSeconds: 0.1))
+        let late = try #require(provider.frameImage(forAsset: "slot", atSeconds: 0.8))
+        #expect(Self.pixelRGBA(in: early, x: 80, y: 60).r > 180)
+        #expect(Self.pixelRGBA(in: late, x: 80, y: 60).b > 180)
+        #expect(provider.frameImage(forAsset: "slot", atSeconds: 7.0 / 60) != nil)
+        #expect(provider.frameImage(forAsset: "slot", atSeconds: 0.7) != nil)
+        #expect(provider.frameImage(forAsset: "slot", atSeconds: 0.9) == nil)
+        provider.register(url: url.deletingPathExtension(), forKey: "slot")
+        #expect(provider.frameImage(forAsset: "slot", atSeconds: 0.1) == nil)
+    }
+}
+
+extension VideoTextureTests {
+    @Test func preloadedMetalFramesShareSurfacesAndRespectPresentationBoundaries() async throws {
+        guard #available(macOS 15, iOS 18, *) else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await Self.makeRedToBlueClip(at: url)
+        let times = [0.5, 29.0 / 60, 0.0, 1.0 / 60, 59.0 / 60, 0.2, 0.3, 0.4, 0.6]
+        let provider = try await SuperImgVideoFrameProvider(
+            videos: ["video": url], preload: ["video": times],
+            maxCachedFrames: 8, preloadMetalBuffers: true
+        )
+        try FileManager.default.removeItem(at: url)
+        let zero = try #require(provider.pixelBuffer(forAsset: "video", atSeconds: 0))
+        let repeated = try #require(provider.pixelBuffer(forAsset: "video", atSeconds: 1.0 / 60))
+        #expect(zero === repeated)
+        #expect(CVPixelBufferGetIOSurface(zero) != nil)
+        #expect(CVPixelBufferGetPixelFormatType(zero) == kCVPixelFormatType_32BGRA)
+        #expect(provider.pixelBuffer(forAsset: "video", atSeconds: 59.0 / 60) != nil)
+        #expect(provider.pixelBuffer(forAsset: "video", atSeconds: 0.6) == nil)
+
+        let red = try #require(provider.frameImage(forAsset: "video", atSeconds: 29.0 / 60))
+        let blue = try #require(provider.frameImage(forAsset: "video", atSeconds: 0.5))
+        #expect(Self.pixelRGBA(in: red, x: 80, y: 60).r > 180)
+        #expect(Self.pixelRGBA(in: blue, x: 80, y: 60).b > 180)
+        provider.register(url: url.deletingPathExtension(), forKey: "video")
+        #expect(provider.pixelBuffer(forAsset: "video", atSeconds: 0.5) == nil)
+    }
+}
+
+#if canImport(Metal)
+import Metal
+
+extension VideoTextureTests {
+    @Test func videoProfilesSelectAndReuseColorTables() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let mapping = MetalVideoMapping(device: device)
+        let command = try #require(device.makeCommandQueue()?.makeCommandBuffer())
+        func binding(_ name: CFString?) throws -> MetalVideoMapping.Binding {
+            var buffer: CVPixelBuffer?
+            let attrs: [String: Any] = [
+                kCVPixelBufferMetalCompatibilityKey as String: true,
+                kCVPixelBufferIOSurfacePropertiesKey as String: [:],
+            ]
+            let result = CVPixelBufferCreate(nil, 16, 16, kCVPixelFormatType_32BGRA,
+                                             attrs as CFDictionary, &buffer)
+            #expect(result == kCVReturnSuccess)
+            let source = try #require(buffer)
+            if let name {
+                let space = try #require(CGColorSpace(name: name))
+                CVBufferSetAttachment(source, kCVImageBufferCGColorSpaceKey, space, .shouldPropagate)
+            } else {
+                CVBufferSetAttachment(source, kCVImageBufferColorPrimariesKey,
+                                      kCVImageBufferColorPrimaries_SMPTE_C, .shouldPropagate)
+                CVBufferSetAttachment(source, kCVImageBufferTransferFunctionKey,
+                                      kCVImageBufferTransferFunction_ITU_R_709_2, .shouldPropagate)
+                CVBufferSetAttachment(source, kCVImageBufferYCbCrMatrixKey,
+                                      kCVImageBufferYCbCrMatrix_ITU_R_601_4, .shouldPropagate)
+            }
+            return try #require(mapping.bind(source, until: command))
+        }
+        let identity = try binding(CGColorSpace.sRGB)
+        #expect(identity.conversion == nil)
+        let first = try #require(binding(CGColorSpace.displayP3).conversion)
+        let second = try #require(binding(CGColorSpace.displayP3).conversion)
+        #expect(first === second)
+        let linear = try #require(binding(CGColorSpace.linearSRGB).conversion)
+        #expect(linear !== first)
+        let ntsc = try #require(binding(nil).conversion)
+        let repeated = try #require(binding(nil).conversion)
+        #expect(ntsc === repeated)
+        #expect(mapping.tablesBuilt == 3)
+        command.commit()
+        command.waitUntilCompleted()
+    }
+
+    @Test func metalVideoMatchesColorManagedImageAcrossSeeks() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("colors-\(UUID()).mp4")
+        defer { try? FileManager.default.removeItem(at: url) }
+        _ = try await Self.makeRedToBlueClip(at: url)
+        let times = [0.1, 0.8, 0.1]
+        let provider = try await SuperImgVideoFrameProvider(
+            videos: ["v": url], preload: ["v": times], preloadMetalBuffers: true)
+        let images = try await SuperImgVideoFrameProvider(videos: ["v": url], preload: ["v": times])
+        let gpu = try SuperImgGPURenderer(device: device)
+        func center(_ frame: DisplayListFrame, _ source: SuperImgVideoFrameProvider) throws -> [UInt8] {
+            let tex = try gpu.renderTexture(frame, videoProvider: source)
+            var pixel = [UInt8](repeating: 0, count: 4)
+            tex.getBytes(&pixel, bytesPerRow: 4, from: MTLRegionMake2D(80, 60, 1, 1), mipmapLevel: 0)
+            return pixel
+        }
+        for time in times {
+            let frame = DisplayListFrame(width: 160, height: 120, ops: [
+                .init(id: "slot", kind: .video, bounds: .init(x: 0, y: 0, width: 160, height: 120),
+                      asset: "v", atSeconds: time)
+            ])
+            let actual = try center(frame, provider)
+            let expected = try center(frame, images)
+            for i in 0..<4 { #expect(abs(Int(actual[i]) - Int(expected[i])) <= 2) }
+        }
+        #expect(gpu.mediaStatistics.mappedFrames == times.count)
+        #expect(gpu.videoColorTableCount <= 1)
+    }
+}
+#endif

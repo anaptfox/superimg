@@ -145,10 +145,19 @@ final class ArtifactTests: XCTestCase {
             ])
         }
 
+        let canonicalHashInput = fileEntries
+            .compactMap { entry -> (String, String)? in
+                guard let p = entry["path"] as? String, let h = entry["sha256"] as? String else { return nil }
+                return (p, h)
+            }
+            .sorted { $0.0 < $1.0 }
+            .map { "\($0.0):\($0.1)" }
+            .joined(separator: "\n")
+
         let manifest: [String: Any] = [
             "kind": "@foxworth/superimg/artifact",
             "schemaVersion": 0,
-            "artifactHash": sha256Hex(Data("test".utf8)),
+            "artifactHash": sha256Hex(Data(canonicalHashInput.utf8)),
             "files": fileEntries,
             "runtime": [
                 "requiresNetwork": false,

@@ -1,6 +1,23 @@
 package dev.superimg
 
 /**
+ * Random-access byte source for zero-copy SIDL decoding (e.g., JNI `DirectByteBuffer` or `ByteArray`).
+ */
+public interface SidlByteSource {
+    public val size: Int
+    public fun byteAt(index: Int): Byte
+    public fun copyRange(start: Int, length: Int): ByteArray
+}
+
+private class ByteArraySidlSource(
+    private val bytes: ByteArray,
+    override val size: Int = bytes.size,
+) : SidlByteSource {
+    override fun byteAt(index: Int): Byte = bytes[index]
+    override fun copyRange(start: Int, length: Int): ByteArray = bytes.copyOfRange(start, start + length)
+}
+
+/**
  * Compact zero-dependency decoder for `SIDL` v1 binary DisplayList frames.
  * Matches `display-list-binary.ts` and `DisplayListBinary.swift` byte-for-byte.
  */
@@ -17,8 +34,10 @@ public object DisplayListBinaryDecoder {
     private val IMAGE_FITS = arrayOf(DisplayImageFit.COVER, DisplayImageFit.CONTAIN, DisplayImageFit.FILL)
     private val TEXT_ALIGNS = arrayOf(DisplayTextAlign.LEFT, DisplayTextAlign.CENTER, DisplayTextAlign.RIGHT)
 
-    public fun decode(bytes: ByteArray): DisplayListFrame {
-        val r = Reader(bytes)
+    public fun decode(bytes: ByteArray): DisplayListFrame = decode(ByteArraySidlSource(bytes))
+
+    public fun decode(source: SidlByteSource): DisplayListFrame {
+        val r = Reader(source)
         for (expected in MAGIC) {
             if (r.u8().toByte() != expected) {
                 throw DisplayListValidationException("Invalid DisplayList binary magic header (expected SIDL)")
@@ -87,6 +106,20 @@ public object DisplayListBinaryDecoder {
             }
             val feather = if ((baseFlags and (1 shl 7)) != 0) r.f64() else null
 
+            val mask = if (baseFlags and 256 != 0) {
+                val flags = r.u8()
+                val rule = when {
+                    flags and 2 == 0 -> null
+                    flags and 4 != 0 -> DisplayFillRule.EVENODD
+                    else -> DisplayFillRule.NONZERO
+                }
+                DisplayMask(if (flags and 1 != 0) "alpha" else "path", readString(r, strings), rule)
+            } else null
+            val shadow = if (baseFlags and 512 != 0) {
+                val inset = r.u8() != 0
+                DisplayShadow(readString(r, strings), r.f64(), r.f64(), r.f64(), inset)
+            } else null
+
             when (kindCode) {
                 0 -> {
                     val f = r.u8()
@@ -97,7 +130,9 @@ public object DisplayListBinaryDecoder {
                         DisplayOp.Rect(
                             id = id, bounds = bounds, matrix = matrix, opacity = opacity,
                             blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
-                            origin = origin, feather = feather, fill = fill, stroke = stroke, radius = radius,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            fill = fill, stroke = stroke, radius = radius,
+                            borderBox = if (f and 8 != 0) true else null,
                         ),
                     )
                 }
@@ -109,7 +144,8 @@ public object DisplayListBinaryDecoder {
                         DisplayOp.Ellipse(
                             id = id, bounds = bounds, matrix = matrix, opacity = opacity,
                             blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
-                            origin = origin, feather = feather, fill = fill, stroke = stroke,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            fill = fill, stroke = stroke,
                         ),
                     )
                 }
@@ -130,7 +166,8 @@ public object DisplayListBinaryDecoder {
                         DisplayOp.Path(
                             id = id, bounds = bounds, matrix = matrix, opacity = opacity,
                             blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
-                            origin = origin, feather = feather, d = d, fill = fill, fillRule = fillRule,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            d = d, fill = fill, fillRule = fillRule,
                             stroke = stroke, trimStart = trimStart, trimEnd = trimEnd, trimOffset = trimOffset,
                         ),
                     )
@@ -146,7 +183,8 @@ public object DisplayListBinaryDecoder {
                         DisplayOp.Image(
                             id = id, bounds = bounds, matrix = matrix, opacity = opacity,
                             blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
-                            origin = origin, feather = feather, asset = asset, fit = fit,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            asset = asset, fit = fit,
                             pixelArt = pixelArt, radius = radius,
                         ),
                     )
@@ -172,16 +210,47 @@ public object DisplayListBinaryDecoder {
                             y = r.f64(),
                             baselineY = r.f64(),
                             width = r.f64(),
+                            runs = if (f and 32 != 0) List(r.varint()) {
+                                val flags = r.u8()
+                                DisplayTextRun(
+                                    text = readString(r, strings),
+                                    x = r.f64(),
+                                    width = r.f64(),
+                                    color = if (flags and 1 != 0) readString(r, strings) else null,
+                                    fontWeight = if (flags and 2 != 0) r.i32() else null,
+                                    fontStyle = when {
+                                        flags and 4 == 0 -> null
+                                        flags and 8 != 0 -> DisplayFontStyle.ITALIC
+                                        else -> DisplayFontStyle.NORMAL
+                                    },
+                                    fontSize = if (flags and 16 != 0) r.f64() else null,
+                                )
+                            }.ifEmpty { null } else null,
                         )
                     }
                     ops.add(
                         DisplayOp.Text(
                             id = id, bounds = bounds, matrix = matrix, opacity = opacity,
                             blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
-                            origin = origin, feather = feather, lines = lines, fontFamily = fontFamily,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            lines = lines, fontFamily = fontFamily,
                             fontSize = fontSize, fontWeight = fontWeight, fontStyle = fontStyle,
                             letterSpacing = letterSpacing, lineHeight = lineHeight, align = align,
                             color = color, metricsExact = metricsExact,
+                        ),
+                    )
+                }
+                5 -> {
+                    val flags = r.u8()
+                    ops.add(
+                        DisplayOp.Video(
+                            id = id, bounds = bounds, matrix = matrix, opacity = opacity,
+                            blendMode = blendMode, clips = clips, entity = entity, sourceRef = sourceRef,
+                            origin = origin, feather = feather, mask = mask, shadow = shadow,
+                            fit = IMAGE_FITS.getOrNull(flags and 3) ?: DisplayImageFit.COVER,
+                            asset = readString(r, strings),
+                            radius = if (flags and 4 != 0) r.f64() else null,
+                            atSeconds = if (flags and 8 != 0) r.f64() else null,
                         ),
                     )
                 }
@@ -267,12 +336,12 @@ public object DisplayListBinaryDecoder {
         return DisplayStroke(color, width, lineCap, lineJoin, dashArray, dashOffset)
     }
 
-    private class Reader(private val bytes: ByteArray) {
+    private class Reader(private val source: SidlByteSource) {
         private var pos = 0
 
         fun u8(): Int {
-            if (pos >= bytes.size) throw DisplayListValidationException("Unexpected EOF in SIDL")
-            return bytes[pos++].toInt() and 0xFF
+            if (pos >= source.size) throw DisplayListValidationException("Unexpected EOF in SIDL")
+            return source.byteAt(pos++).toInt() and 0xFF
         }
 
         fun u16(): Int {
@@ -310,10 +379,10 @@ public object DisplayListBinaryDecoder {
         }
 
         fun slice(len: Int): ByteArray {
-            if (len < 0 || pos + len > bytes.size) {
+            if (len < 0 || pos + len > source.size) {
                 throw DisplayListValidationException("Unexpected EOF in SIDL slice")
             }
-            val out = bytes.copyOfRange(pos, pos + len)
+            val out = source.copyRange(pos, len)
             pos += len
             return out
         }

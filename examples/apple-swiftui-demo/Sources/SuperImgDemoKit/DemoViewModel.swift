@@ -3,10 +3,38 @@ import CoreGraphics
 import Foundation
 import Observation
 import SuperImg
+#if os(iOS)
+import QuartzCore
+
+@MainActor
+private final class DisplayTicks: NSObject {
+    // Let sampling skip to the most recent target if it spans multiple refreshes.
+    let channel = AsyncStream<Double>.makeStream(bufferingPolicy: .bufferingNewest(1))
+
+    @objc func tick(_ link: CADisplayLink) {
+        channel.continuation.yield(link.targetTimestamp)
+    }
+}
+#endif
 
 /// Synthesizes lightweight local demo B-roll `.mp4` and 48 kHz `.wav` chime assets on-device
 /// so the demo showcases real video-texture compositing and AAC audio muxing with zero binary repo bloat.
 public enum SuperImgDemoMediaSynth {
+    // The two-second clip loops at 60 sample buckets/sec. Retain a full loop
+    // so revisiting the start does not evict frames needed later in the loop.
+    public static let playbackCacheFrames = 128
+
+    public static func playbackProvider(url: URL, frameCount: Int, preloadMetalBuffers: Bool = false, sample: @Sendable (Int) async throws -> DisplayListFrame) async throws -> SuperImgVideoFrameProvider {
+        let key = "clips/broll.mp4"
+        var times: [Double] = []
+        for index in 0..<frameCount {
+            try Task.checkCancellation()
+            let frame = try await sample(index)
+            if let time = frame.ops.first(where: { $0.asset == key })?.atSeconds { times.append(time) }
+        }
+        return try await SuperImgVideoFrameProvider(videos: [key: url], preload: [key: times], maxCachedFrames: playbackCacheFrames, preloadMetalBuffers: preloadMetalBuffers)
+    }
+
     public static func ensureDemoBrollClip(in directory: URL) async throws -> URL {
         let url = directory.appendingPathComponent("demo-broll.mp4")
         if FileManager.default.fileExists(atPath: url.path) {
@@ -111,6 +139,7 @@ public final class DemoViewModel {
     public var currentSeconds: Double = 0
     public var isPlaying: Bool = true
     public var soundEnabled: Bool = true
+    public var useGPUCompositor: Bool = ProcessInfo.processInfo.environment["SUPERIMG_GPU_COMPOSITOR"] == "1"
     public var activeState: String = "idle"
     public var lastTappedEntity: String = "None (tap the cyan CTA card!)"
     public var isExporting: Bool = false
@@ -144,7 +173,10 @@ public final class DemoViewModel {
             self.artifact = loaded
 
             let brollURL = try await SuperImgDemoMediaSynth.ensureDemoBrollClip(in: workDirectory)
-            let provider = SuperImgVideoFrameProvider(videos: ["clips/broll.mp4": brollURL])
+            let provider = try await SuperImgDemoMediaSynth.playbackProvider(url: brollURL, frameCount: loaded.info.totalFrames,
+                preloadMetalBuffers: useGPUCompositor) { index in
+                try await loaded.sample(.init(seconds: Double(index) / loaded.info.fps, frame: index))
+            }
             self.videoProvider = provider
 
             let audioURL = try SuperImgDemoMediaSynth.ensureDemoAudioChime(in: workDirectory)
@@ -177,6 +209,9 @@ public final class DemoViewModel {
 
     public func scrub(to seconds: Double) {
         currentSeconds = max(0, min(durationSeconds, seconds))
+        #if os(iOS)
+        if isPlaying, playbackTask != nil { startPlaybackLoop() }
+        #endif
         Task { await sampleCurrentFrame() }
     }
 
@@ -277,17 +312,24 @@ public final class DemoViewModel {
     private func sampleCurrentFrame() async {
         guard let artifact else { return }
         let start = ContinuousClock.now
+        let seconds = currentSeconds
         do {
             let info = artifact.info
             let frame = try await artifact.sample(
-                .init(seconds: currentSeconds, width: info.width, height: info.height)
+                .init(seconds: seconds, width: info.width, height: info.height)
             )
+            guard !Task.isCancelled, currentSeconds == seconds else { return }
             let elapsed = start.duration(to: .now).components
             let ms = Double(elapsed.seconds) * 1000.0 + Double(elapsed.attoseconds) / 1e15
             benchmark.record(sampleMilliseconds: ms, renderMilliseconds: 0)
-            sampleP95Ms = benchmark.p95Milliseconds
+            // Bound the diagnostic history and avoid sorting it on every display tick.
+            if benchmark.frames.count.isMultiple(of: 15) {
+                sampleP95Ms = benchmark.p95Milliseconds
+                if benchmark.frames.count >= 180 { benchmark = SuperImgBenchmark() }
+            }
             currentFrame = frame
         } catch {
+            guard !Task.isCancelled else { return }
             statusMessage = "Sample error: \(error.localizedDescription)"
         }
     }
@@ -295,6 +337,24 @@ public final class DemoViewModel {
     private func startPlaybackLoop() {
         playbackTask?.cancel()
         playbackTask = Task { [weak self] in
+            #if os(iOS)
+            guard !Task.isCancelled, let fps = self?.artifact?.info.fps, fps > 0,
+                  let origin = self?.currentSeconds else { return }
+            let ticks = DisplayTicks()
+            let link = CADisplayLink(target: ticks, selector: #selector(DisplayTicks.tick(_:)))
+            link.preferredFramesPerSecond = max(1, Int(fps.rounded()))
+            link.add(to: .main, forMode: .common)
+            defer { link.invalidate() }
+            var pacer = SuperImgFramePacer(framesPerSecond: fps)
+            for await target in ticks.channel.stream {
+                guard !Task.isCancelled, let self, self.isPlaying else { break }
+                // The initial frame was sampled during load, scrub or pause.
+                guard let slot = pacer.nextSlot(targetTimestamp: target), slot > 0 else { continue }
+                self.currentSeconds = (origin + Double(slot) / fps)
+                    .truncatingRemainder(dividingBy: max(0.1, self.durationSeconds))
+                await self.sampleCurrentFrame()
+            }
+            #else
             var lastTick = ContinuousClock.now
             while !Task.isCancelled {
                 guard let self, self.isPlaying else { break }
@@ -305,8 +365,10 @@ public final class DemoViewModel {
                 let dur = max(0.1, self.durationSeconds)
                 self.currentSeconds = (self.currentSeconds + delta).truncatingRemainder(dividingBy: dur)
                 await self.sampleCurrentFrame()
-                try? await Task.sleep(for: .milliseconds(16))
+                let period = Duration.seconds(1 / max(1, self.artifact?.info.fps ?? 60))
+                try? await Task.sleep(until: now.advanced(by: period), clock: .continuous)
             }
+            #endif
         }
     }
 }

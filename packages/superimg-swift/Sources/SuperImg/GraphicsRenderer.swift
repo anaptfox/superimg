@@ -20,6 +20,11 @@ public struct SuperImgImageAsset: Sendable {
 public struct SuperImgGraphicsRenderer: Sendable {
     private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
+    #if canImport(CoreImage)
+    // CIContext retains expensive pipeline state. Keep mutable filters local to each draw.
+    private static let featherContext = CIContext(options: [.workingColorSpace: sRGBColorSpace])
+    #endif
+
     public static func render(
         _ frame: DisplayListFrame,
         assets: [String: SuperImgImageAsset] = [:],
@@ -227,42 +232,43 @@ public struct SuperImgGraphicsRenderer: Sendable {
                 }
 
             case .text:
-                let baseFont = fontFor(op)
-                let baseColor = cgColor(op.color ?? "#000000")
-                let kern = CGFloat(op.letterSpacing ?? 0)
                 context.textMatrix = CGAffineTransform(scaleX: 1, y: -1)
-                for line in op.lines ?? [] {
-                    if let runs = line.runs, !runs.isEmpty {
-                        for run in runs {
-                            let runFont = fontFor(
-                                family: op.fontFamily ?? "",
-                                size: CGFloat(run.fontSize ?? op.fontSize ?? 16),
-                                weight: run.fontWeight ?? op.fontWeight ?? 400,
-                                italic: (run.fontStyle ?? op.fontStyle) == "italic"
-                            )
-                            let runColor = run.color.map(cgColor) ?? baseColor
-                            let runAttrs: [CFString: Any] = [
-                                kCTFontAttributeName: runFont,
-                                kCTForegroundColorAttributeName: runColor,
-                                kCTKernAttributeName: kern,
-                            ]
-                            let attrStr = CFAttributedStringCreate(nil, run.text as CFString, runAttrs as CFDictionary)!
-                            let ctLine = CTLineCreateWithAttributedString(attrStr)
-                            context.textPosition = CGPoint(x: run.x, y: line.baselineY)
-                            CTLineDraw(ctLine, context)
-                        }
-                    } else {
-                        let attrs: [CFString: Any] = [
-                            kCTFontAttributeName: baseFont,
-                            kCTForegroundColorAttributeName: baseColor,
-                            kCTKernAttributeName: kern,
-                        ]
-                        let attrStr = CFAttributedStringCreate(nil, line.text as CFString, attrs as CFDictionary)!
-                        let ctLine = CTLineCreateWithAttributedString(attrStr)
-                        context.textPosition = CGPoint(x: line.x, y: line.baselineY)
-                        CTLineDraw(ctLine, context)
-                    }
+                forEachTextLine(op) { line, baseline, _ in
+                    context.textPosition = baseline
+                    CTLineDraw(line, context)
                 }
+            }
+        }
+    }
+
+    /// Share CoreText shaping, fallback and absolute run anchors with the Metal glyph atlas.
+    static func forEachTextLine(_ op: DisplayOp, draw: (CTLine, CGPoint, CGColor) throws -> Void) rethrows {
+        let baseFont = fontFor(op)
+        let baseColor = cgColor(op.color ?? "#000000")
+        let kern = CGFloat(op.letterSpacing ?? 0)
+        for line in op.lines ?? [] {
+            func shape(_ text: String, _ font: CTFont, _ color: CGColor) -> CTLine {
+                let attrs: [CFString: Any] = [
+                    kCTFontAttributeName: font,
+                    kCTForegroundColorAttributeName: color,
+                    kCTKernAttributeName: kern,
+                ]
+                let string = CFAttributedStringCreate(nil, text as CFString, attrs as CFDictionary)!
+                return CTLineCreateWithAttributedString(string)
+            }
+            if let runs = line.runs, !runs.isEmpty {
+                for run in runs {
+                    let font = fontFor(
+                        family: op.fontFamily ?? "",
+                        size: CGFloat(run.fontSize ?? op.fontSize ?? 16),
+                        weight: run.fontWeight ?? op.fontWeight ?? 400,
+                        italic: (run.fontStyle ?? op.fontStyle) == "italic"
+                    )
+                    let color = run.color.map(cgColor) ?? baseColor
+                    try draw(shape(run.text, font, color), CGPoint(x: run.x, y: line.baselineY), color)
+                }
+            } else {
+                try draw(shape(line.text, baseFont, baseColor), CGPoint(x: line.x, y: line.baselineY), baseColor)
             }
         }
     }
@@ -448,9 +454,8 @@ public struct SuperImgGraphicsRenderer: Sendable {
         blur.setValue(ciInput, forKey: kCIInputImageKey)
         blur.setValue(feather, forKey: kCIInputRadiusKey)
         guard let output = blur.outputImage else { return false }
-        let ciCtx = CIContext(options: [.workingColorSpace: sRGBColorSpace])
         let cropRect = CGRect(x: 0, y: 0, width: w, height: h)
-        guard let blurred = ciCtx.createCGImage(output, from: cropRect) else { return false }
+        guard let blurred = featherContext.createCGImage(output, from: cropRect) else { return false }
         context.saveGState()
         context.translateBy(x: 0, y: expanded.minY + expanded.maxY)
         context.scaleBy(x: 1, y: -1)
@@ -513,7 +518,7 @@ public struct SuperImgGraphicsRenderer: Sendable {
         context.strokePath()
     }
 
-    private static func approximatePathLength(_ path: CGPath) -> Double {
+    static func approximatePathLength(_ path: CGPath) -> Double {
         var total = 0.0
         var current = CGPoint.zero
         var start = CGPoint.zero
