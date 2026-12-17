@@ -18,10 +18,20 @@ private struct GPUQuad {
     var clip = V.zero
     // Primitive (rect, ellipse, linear texture, stroke, nearest texture, glyph), radius, opacity, clip radius.
     var style = V(0,0,1,-1)
+    // Texture UV transform (sx, sy, ox, oy) for images; radial gradient flag in z (>0.5) for shape fills.
     var uv = V(1,1,0,0)
     var axis = V.zero
     var stops = V(repeating: -1)
     var colors = (V.zero, V.zero, V.zero, V.zero)
+
+    private mutating func setStops(_ list: [DisplayGradientStop]) {
+        let isOrdered = zip(list, list.dropFirst()).allSatisfy { $0.offset <= $1.offset }
+        let ordered = isOrdered ? list : list.sorted { $0.offset < $1.offset }
+        for (i, stop) in ordered.enumerated() { stops[i] = Float(stop.offset) }
+        colors = (rgba(ordered[0].color), rgba(ordered[1].color),
+                  ordered.count > 2 ? rgba(ordered[2].color) : .zero,
+                  ordered.count > 3 ? rgba(ordered[3].color) : .zero)
+    }
 
     mutating func paint(_ fill: DisplayPaint) -> Bool {
         switch fill {
@@ -31,22 +41,109 @@ private struct GPUQuad {
             guard (2...4).contains(list.count) else { return false }
             let x = Float(x2-x1)*bounds.z, y = Float(y2-y1)*bounds.w
             let lengthSquared = x*x+y*y
-            guard lengthSquared > 0 else { return false }
+            guard lengthSquared > 0, lengthSquared.isFinite else { return false }
             axis = V(bounds.x + Float(x1)*bounds.z, bounds.y + Float(y1)*bounds.w,
                      x/lengthSquared, y/lengthSquared)
-            for (i, stop) in list.enumerated() { stops[i] = Float(stop.offset) }
-            colors = (rgba(list[0].color), rgba(list[1].color),
-                      list.count > 2 ? rgba(list[2].color) : .zero,
-                      list.count > 3 ? rgba(list[3].color) : .zero)
-        case .radialGradient: return false
+            uv.z = 0
+            setStops(list)
+        case let .radialGradient(cx,cy,r,list):
+            guard (2...4).contains(list.count) else { return false }
+            let radius = Float(r) * max(bounds.z, bounds.w)
+            guard radius > 0, radius.isFinite else { return false }
+            axis = V(bounds.x + Float(cx)*bounds.z, bounds.y + Float(cy)*bounds.w,
+                     1 / radius, 0)
+            uv.z = 1
+            setStops(list)
         }
         return true
+    }
+}
+
+private final class GPUShaderCache: @unchecked Sendable {
+    private final class Entry {
+        weak var device: (any MTLDevice)?
+        let library: MTLLibrary
+        var pipelines: [MTLPixelFormat: MTLRenderPipelineState] = [:]
+
+        init(device: MTLDevice, library: MTLLibrary) {
+            self.device = device
+            self.library = library
+        }
+    }
+
+    private let lock = NSLock()
+    private var entries: [ObjectIdentifier: Entry] = [:]
+
+    func library(for device: MTLDevice, source: String) throws -> MTLLibrary {
+        let key = ObjectIdentifier(device)
+        lock.lock()
+        if let existing = entries[key], existing.device === device {
+            let lib = existing.library
+            lock.unlock()
+            return lib
+        }
+        lock.unlock()
+
+        let compiled = try device.makeLibrary(source: source, options: nil)
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = entries[key], existing.device === device {
+            return existing.library
+        }
+        entries[key] = Entry(device: device, library: compiled)
+        return compiled
+    }
+
+    func pipeline(for device: MTLDevice, format: MTLPixelFormat, source: String) throws -> MTLRenderPipelineState {
+        let key = ObjectIdentifier(device)
+        lock.lock()
+        if let existing = entries[key], existing.device === device, let state = existing.pipelines[format] {
+            lock.unlock()
+            return state
+        }
+        lock.unlock()
+
+        let lib = try library(for: device, source: source)
+        let desc = MTLRenderPipelineDescriptor()
+        desc.vertexFunction = lib.makeFunction(name: "quadVertex")
+        desc.fragmentFunction = lib.makeFunction(name: "quadFragment")
+        let color = desc.colorAttachments[0]!
+        color.pixelFormat = format
+        color.isBlendingEnabled = true
+        color.sourceRGBBlendFactor = .one
+        color.sourceAlphaBlendFactor = .one
+        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
+        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
+        let state = try device.makeRenderPipelineState(descriptor: desc)
+
+        lock.lock()
+        defer { lock.unlock() }
+        if let existing = entries[key], existing.device === device {
+            if let cached = existing.pipelines[format] {
+                return cached
+            }
+            existing.pipelines[format] = state
+            return state
+        }
+        let entry = Entry(device: device, library: lib)
+        entry.pipelines[format] = state
+        entries[key] = entry
+        return state
+    }
+
+    func isWarmed(for device: MTLDevice, formats: [MTLPixelFormat]) -> Bool {
+        let key = ObjectIdentifier(device)
+        lock.lock()
+        defer { lock.unlock() }
+        guard let existing = entries[key], existing.device === device else { return false }
+        return formats.allSatisfy { existing.pipelines[$0] != nil }
     }
 }
 
 /// Opt-in Metal compositor with a glyph atlas and cached layers for complex paint.
 /// A texture returned by renderTexture is complete and reusable until the next render.
 public final class SuperImgGPURenderer: @unchecked Sendable {
+    private static let shaderCache = GPUShaderCache()
     public let device: MTLDevice
     private let queue: MTLCommandQueue
     private let library: MTLLibrary
@@ -94,23 +191,85 @@ public final class SuperImgGPURenderer: @unchecked Sendable {
         atlas = useGlyphAtlas ? GPUGlyphAtlas(device: device) : nil
         videoMapping = useVideoBuffers ? MetalVideoMapping(device: device) : nil
         cache = GPUTextureCache(device: device)
-        library = try device.makeLibrary(source: Self.shaders, options: nil)
+        library = try Self.shaderCache.library(for: device, source: Self.shaders)
         _ = try pipeline(.rgba8Unorm)
+        _ = try pipeline(.bgra8Unorm)
+    }
+
+    /// Pre-compile shaders and `.rgba8Unorm`/`.bgra8Unorm` pipelines for `device` in the shared
+    /// device cache so subsequent mounts avoid first-frame pipeline compilation stalls.
+    public static func prewarm(device: MTLDevice? = MTLCreateSystemDefaultDevice()) throws {
+        guard let device else { throw SuperImgError.invalidFrame("Metal unavailable") }
+        _ = try shaderCache.pipeline(for: device, format: .rgba8Unorm, source: shaders)
+        _ = try shaderCache.pipeline(for: device, format: .bgra8Unorm, source: shaders)
+    }
+
+    internal static func hasCachedPipelines(for device: MTLDevice) -> Bool {
+        shaderCache.isWarmed(for: device, formats: [.rgba8Unorm, .bgra8Unorm])
+    }
+
+    internal var libraryIdentifier: ObjectIdentifier { ObjectIdentifier(library) }
+
+    internal var warmedPixelFormats: Set<MTLPixelFormat> {
+        lock.lock()
+        defer { lock.unlock() }
+        return Set(pipelines.keys)
+    }
+
+    /// Encode a single aspect-fitted texture quad into `target` using the shared cached pipeline.
+    /// Supports `framebufferOnly = true` drawables without constructing a `CIContext`.
+    internal static func encodeAspectFitBlit(
+        source: MTLTexture,
+        into target: MTLTexture,
+        commandBuffer: MTLCommandBuffer,
+        device: MTLDevice,
+        emptyCube: MTLTexture
+    ) throws -> Bool {
+        guard target.pixelFormat == .bgra8Unorm || target.pixelFormat == .rgba8Unorm else {
+            return false
+        }
+        let state = try shaderCache.pipeline(for: device, format: target.pixelFormat, source: shaders)
+        let pass = MTLRenderPassDescriptor()
+        let color = pass.colorAttachments[0]!
+        color.texture = target
+        color.loadAction = .clear
+        color.clearColor = MTLClearColorMake(0, 0, 0, 0)
+        color.storeAction = .store
+        guard let encoder = commandBuffer.makeRenderCommandEncoder(descriptor: pass) else {
+            throw SuperImgError.invalidFrame("Metal encoding failed")
+        }
+        defer { encoder.endEncoding() }
+        let srcW = Double(source.width), srcH = Double(source.height)
+        let dstW = Double(target.width), dstH = Double(target.height)
+        let scale = min(dstW / max(1, srcW), dstH / max(1, srcH))
+        let vpW = srcW * scale, vpH = srcH * scale
+        encoder.setRenderPipelineState(state)
+        encoder.setViewport(MTLViewport(
+            originX: (dstW - vpW) / 2,
+            originY: (dstH - vpH) / 2,
+            width: vpW,
+            height: vpH,
+            znear: 0,
+            zfar: 1
+        ))
+        var q = GPUQuad(
+            bounds: V(0, 0, Float(srcW), Float(srcH)),
+            translationAndSize: V(0, 0, Float(srcW), Float(srcH))
+        )
+        q.style = V(2, 0, 1, -1)
+        encoder.setVertexBytes(&q, length: MemoryLayout<GPUQuad>.stride, index: 0)
+        encoder.setFragmentBytes(&q, length: MemoryLayout<GPUQuad>.stride, index: 0)
+        encoder.setFragmentTexture(source, index: 0)
+        encoder.setFragmentTexture(emptyCube, index: 1)
+        var zero = V.zero
+        encoder.setVertexBytes(&zero, length: MemoryLayout<V>.stride, index: 1)
+        encoder.drawPrimitives(type: .triangleStrip, vertexStart: 0, vertexCount: 4)
+        return true
     }
 
     private func pipeline(_ format: MTLPixelFormat) throws -> MTLRenderPipelineState {
         if let existing = pipelines[format] { return existing }
-        let desc = MTLRenderPipelineDescriptor()
-        desc.vertexFunction = library.makeFunction(name: "quadVertex")
-        desc.fragmentFunction = library.makeFunction(name: "quadFragment")
-        let color = desc.colorAttachments[0]!
-        color.pixelFormat = format
-        color.isBlendingEnabled = true
-        color.sourceRGBBlendFactor = .one
-        color.sourceAlphaBlendFactor = .one
-        color.destinationRGBBlendFactor = .oneMinusSourceAlpha
-        color.destinationAlphaBlendFactor = .oneMinusSourceAlpha
-        let state = try device.makeRenderPipelineState(descriptor: desc)
+        let state = try Self.shaderCache.pipeline(for: device, format: format, source: Self.shaders)
         pipelines[format] = state
         return state
     }

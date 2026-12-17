@@ -113,5 +113,95 @@ extension GPURendererTests {
         #expect(gpu.mediaStatistics.textDraws == 4)
         #expect(gpu.statistics.layerDraws == 0)
     }
+
+    @Test func radialGradientsRenderNativelyOnGPUAndMatchCoreGraphics() throws {
+        guard let reference = SuperImgMetalRenderer() else { return }
+        let gpu = try SuperImgGPURenderer(device: reference.device)
+        let frame = DisplayListFrame(width: 360, height: 360, ops: [
+            // Elliptical radial glow (width != height) with 3 semi-transparent stops.
+            DisplayOp(
+                id: "horizon-glow",
+                kind: .ellipse,
+                bounds: .init(x: 16, y: 148, width: 328, height: 164),
+                opacity: 0.72,
+                fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                    .init(color: "#d9a6473d", offset: 0.0),
+                    .init(color: "#d9a64714", offset: 0.48),
+                    .init(color: "#d9a64700", offset: 1.0),
+                ])
+            ),
+            // Circular radial glow with 3 stops.
+            DisplayOp(
+                id: "grain-halo",
+                kind: .ellipse,
+                bounds: .init(x: 36, y: 36, width: 288, height: 288),
+                opacity: 0.84,
+                fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                    .init(color: "#e3b25262", offset: 0.0),
+                    .init(color: "#e3b25222", offset: 0.48),
+                    .init(color: "#e3b25200", offset: 1.0),
+                ])
+            ),
+            // Off-center 4-stop radial gradient in a rounded rect with matrix & clip.
+            DisplayOp(
+                id: "card-glow",
+                kind: .rect,
+                bounds: .init(x: 0, y: 0, width: 120, height: 80),
+                matrix: .init(a: 1, b: 0, c: 0, d: 1, e: 24, f: 20),
+                opacity: 0.85,
+                clips: [.init(x: 30, y: 20, width: 100, height: 70, radius: 10)],
+                fill: .radialGradient(cx: 0.3, cy: 0.7, r: 0.65, stops: [
+                    .init(color: "#ff3366ff", offset: 0.0),
+                    .init(color: "#ffaa00cc", offset: 0.35),
+                    .init(color: "#2288ff66", offset: 0.7),
+                    .init(color: "#11223300", offset: 1.0),
+                ]),
+                radius: 14
+            ),
+        ])
+
+        for scale: CGFloat in [1, 2] {
+            let expected = pixels(try reference.renderTexture(frame, scale: scale))
+            let actual = pixels(try gpu.renderTexture(frame, scale: scale))
+            #expect(expected.count == actual.count)
+            let error = zip(expected, actual).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+            #expect(Double(error) / Double(expected.count) < 1.0)
+        }
+        #expect(gpu.statistics.layerDraws == 0)
+        #expect(gpu.statistics.nativeDraws == 6)
+
+        // >4 stops falls back cleanly to GPUTextureCache.leaf while preserving visual parity.
+        let fiveStopFrame = DisplayListFrame(width: 96, height: 96, ops: [
+            DisplayOp(
+                id: "five-stops",
+                kind: .ellipse,
+                bounds: .init(x: 8, y: 8, width: 80, height: 80),
+                fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                    .init(color: "#ff0000ff", offset: 0.0),
+                    .init(color: "#ffff00ff", offset: 0.25),
+                    .init(color: "#00ff00ff", offset: 0.5),
+                    .init(color: "#00ffffff", offset: 0.75),
+                    .init(color: "#0000ff00", offset: 1.0),
+                ])
+            ),
+        ])
+        let expectedFive = pixels(try reference.renderTexture(fiveStopFrame, scale: 1))
+        let actualFive = pixels(try gpu.renderTexture(fiveStopFrame, scale: 1))
+        let fiveErr = zip(expectedFive, actualFive).reduce(0) { $0 + abs(Int($1.0) - Int($1.1)) }
+        #expect(Double(fiveErr) / Double(expectedFive.count) < 1.0)
+        #expect(gpu.statistics.layerDraws == 1)
+    }
+
+    @Test func prewarmsBGRAPipelineAndReusesCachedLibraryAcrossInstances() throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+        let gpu1 = try SuperImgGPURenderer(device: device)
+        #expect(gpu1.warmedPixelFormats.contains(.rgba8Unorm))
+        #expect(gpu1.warmedPixelFormats.contains(.bgra8Unorm))
+        #expect(SuperImgGPURenderer.hasCachedPipelines(for: device))
+
+        let gpu2 = try SuperImgGPURenderer(device: device)
+        #expect(gpu2.warmedPixelFormats.contains(.bgra8Unorm))
+        #expect(gpu1.libraryIdentifier == gpu2.libraryIdentifier)
+    }
 }
 #endif

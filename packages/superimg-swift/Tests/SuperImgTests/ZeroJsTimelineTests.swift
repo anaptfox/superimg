@@ -149,4 +149,126 @@ struct ZeroJsTimelineTests {
         print("Zero-JS 300-frame benchmark: p50=\(String(format: "%.4f", bench.p50Milliseconds))ms p95=\(String(format: "%.4f", bench.p95Milliseconds))ms")
         #expect(bench.p95Milliseconds < 0.5)
     }
+
+    @Test func opacityScalePreservesPeriodicChannelWhileDirectOpacityOverrides() throws {
+        let baseFrame = DisplayListFrame(width: 100, height: 100, ops: [
+            DisplayOp(id: "glow", kind: .ellipse, bounds: .init(x: 10, y: 10, width: 80, height: 80),
+                      opacity: 0.8, fill: .solid(color: "#e3b252")),
+        ])
+        let timeline = NativeCompiledTimeline(
+            kind: "@foxworth/superimg/native-timeline",
+            schemaVersion: 1,
+            width: 100,
+            height: 100,
+            fps: 60,
+            duration: 1.0,
+            baseFrame: baseFrame,
+            channels: [
+                NativeTimelineChannel(opId: "glow", property: "opacity", keyframes: [
+                    .init(time: 0.0, value: .number(0.6), easing: "linear"),
+                    .init(time: 0.5, value: .number(1.0), easing: "linear"),
+                    .init(time: 1.0, value: .number(0.6), easing: "linear"),
+                ]),
+            ],
+            initialState: "scaled",
+            states: [
+                .init(name: "scaled", overrides: [
+                    .init(opId: "glow", opacityScale: 0.5),
+                ]),
+                .init(name: "direct", overrides: [
+                    .init(opId: "glow", opacity: 0.84),
+                ]),
+                .init(name: "hidden", overrides: [
+                    .init(opId: "glow", opacityScale: 0.0),
+                ]),
+                .init(name: "unscaled", overrides: []),
+            ],
+            transitions: [
+                .init(from: "*", to: "direct", trigger: "toDirect", duration: 0.2, easing: "linear"),
+                .init(from: "*", to: "hidden", trigger: "hide", duration: 0.2, easing: "linear"),
+                .init(from: "*", to: "unscaled", trigger: "restore", duration: 0.2, easing: "linear"),
+            ]
+        )
+
+        var player = SuperImgZeroJsTimelinePlayer(timeline: timeline)
+        // opacityScale multiplies the live channel value so breathing continues.
+        #expect(abs((player.sample(at: 0.0).ops[0].opacity ?? 0) - 0.30) < 1e-4)
+        #expect(abs((player.sample(at: 0.5).ops[0].opacity ?? 0) - 0.50) < 1e-4)
+
+        // Direct opacity retains the tested replacement contract.
+        #expect(player.fireTrigger("toDirect", atSeconds: 0.0, immediate: true) == true)
+        #expect(abs((player.sample(at: 0.0).ops[0].opacity ?? 0) - 0.84) < 1e-4)
+        #expect(abs((player.sample(at: 0.5).ops[0].opacity ?? 0) - 0.84) < 1e-4)
+
+        // Fade smoothly to hidden (0.0) and then smoothly back to the unscaled live channel.
+        #expect(player.fireTrigger("hide", atSeconds: 0.5) == true)
+        #expect(abs((player.sample(at: 0.6).ops[0].opacity ?? 0) - 0.42) < 1e-4)
+        #expect(abs((player.sample(at: 0.7).ops[0].opacity ?? 0) - 0.0) < 1e-4)
+
+        #expect(player.fireTrigger("restore", atSeconds: 0.7) == true)
+        // At t=0.8 (halfway through restore): channel is at 0.76 -> halfway between 0.0 and 0.76 = 0.38.
+        #expect(abs((player.sample(at: 0.8).ops[0].opacity ?? 0) - 0.38) < 1e-4)
+        // At t=0.9 (completed): channel is at 0.68.
+        #expect(abs((player.sample(at: 0.9).ops[0].opacity ?? 0) - 0.68) < 1e-4)
+    }
+
+    @Test func loopSafeTransitionTimingNeverSnapsBackOrReplaysAcrossLoopWrap() throws {
+        let baseFrame = DisplayListFrame(width: 100, height: 100, ops: [
+            DisplayOp(id: "glow", kind: .ellipse, bounds: .init(x: 10, y: 10, width: 80, height: 80),
+                      opacity: 1.0, fill: .solid(color: "#e3b252")),
+        ])
+        let timeline = NativeCompiledTimeline(
+            kind: "@foxworth/superimg/native-timeline",
+            schemaVersion: 1,
+            width: 100,
+            height: 100,
+            fps: 60,
+            duration: 1.0,
+            baseFrame: baseFrame,
+            channels: [
+                NativeTimelineChannel(opId: "glow", property: "x", keyframes: [
+                    .init(time: 0.0, value: .number(10), easing: "linear"),
+                    .init(time: 1.0, value: .number(50), easing: "linear"),
+                ]),
+            ],
+            initialState: "opening",
+            states: [
+                .init(name: "opening", overrides: [.init(opId: "glow", opacity: 0.2)]),
+                .init(name: "connecting", overrides: [.init(opId: "glow", opacity: 1.0)]),
+            ],
+            transitions: [
+                .init(from: "opening", to: "connecting", trigger: "connect", duration: 0.20, easing: "linear"),
+            ]
+        )
+
+        // 1) Monotonic time with loopChannels: true crosses the 1.0s loop boundary seamlessly.
+        var player = SuperImgZeroJsTimelinePlayer(timeline: timeline)
+        #expect(player.fireTrigger("connect", atSeconds: 0.95) == true)
+
+        let acrossLoop = player.sample(at: 1.05, loopChannels: true)
+        // Channel wrapped to 0.05 -> x = 10 + 40 * 0.05 = 12.
+        #expect(abs(acrossLoop.ops[0].bounds.x - 12.0) < 1e-4)
+        // Transition elapsed = 1.05 - 0.95 = 0.10 (50%) -> opacity = 0.6.
+        #expect(abs((acrossLoop.ops[0].opacity ?? 0) - 0.6) < 1e-4)
+
+        let settledLoop2 = player.sample(at: 2.0, loopChannels: true)
+        #expect(abs(settledLoop2.ops[0].bounds.x - 10.0) < 1e-4)
+        #expect(abs((settledLoop2.ops[0].opacity ?? 0) - 1.0) < 1e-4)
+
+        let loop3AtTriggerTime = player.sample(at: 2.95, loopChannels: true)
+        #expect(abs((loop3AtTriggerTime.ops[0].opacity ?? 0) - 1.0) < 1e-4)
+
+        // 2) Separate monotonic transitionTime preserves state across channel seeks to 0.
+        let afterSeek = player.sample(at: 0.0, transitionTime: 1.25)
+        #expect(abs(afterSeek.ops[0].bounds.x - 10.0) < 1e-4)
+        #expect(abs((afterSeek.ops[0].opacity ?? 0) - 1.0) < 1e-4)
+
+        // 3) Wrapped 1-arg sample(at:) does not snap back to previousState when wrapping past duration.
+        let wrappedMid = player.sample(at: 0.05)
+        #expect(abs((wrappedMid.ops[0].opacity ?? 0) - 0.6) < 1e-4)
+
+        // 4) settleTransitionIfCompleted prevents replay even if a caller later reuses earlier timestamps.
+        player.settleTransitionIfCompleted(at: 1.20)
+        #expect(abs((player.sample(at: 0.95).ops[0].opacity ?? 0) - 1.0) < 1e-4)
+    }
 }

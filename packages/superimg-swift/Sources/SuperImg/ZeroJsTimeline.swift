@@ -42,14 +42,27 @@ public struct NativeTimelineStateOverride: Decodable, Equatable, Sendable {
     public let opId: String
     public let x: Double?
     public let y: Double?
+    /// Direct replacement opacity in `[0, 1]`. Replaces any `opacity` channel value on this op.
+    /// Use `opacityScale` to modulate a running `opacity` channel multiplicatively instead.
     public let opacity: Double?
+    /// Multiplicative scale factor applied to the op's evaluated (base or channel) opacity.
+    /// Preserves periodic/keyframed `opacity` channels while letting states brighten, dim, or fade to `0`.
+    public let opacityScale: Double?
     public let fillColor: String?
 
-    public init(opId: String, x: Double? = nil, y: Double? = nil, opacity: Double? = nil, fillColor: String? = nil) {
+    public init(
+        opId: String,
+        x: Double? = nil,
+        y: Double? = nil,
+        opacity: Double? = nil,
+        opacityScale: Double? = nil,
+        fillColor: String? = nil
+    ) {
         self.opId = opId
         self.x = x
         self.y = y
         self.opacity = opacity
+        self.opacityScale = opacityScale
         self.fillColor = fillColor
     }
 }
@@ -142,28 +155,75 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
     }
 
     /// Fire a declarative state-machine trigger (e.g. `"tap:cta"`, `"toggle"`) with zero JS evaluation.
+    /// Pass `immediate: true` to settle into the target state immediately without interpolating.
     @discardableResult
-    public mutating func fireTrigger(_ trigger: String, atSeconds: Double) -> Bool {
+    public mutating func fireTrigger(_ trigger: String, atSeconds: Double, immediate: Bool = false) -> Bool {
         guard let current = currentState, let transitions = timeline.transitions else { return false }
         for tr in transitions where (tr.from == current || tr.from == "*") && tr.trigger == trigger {
-            previousState = current
-            currentState = tr.to
-            transitionStartTime = atSeconds
-            transitionDuration = max(0, tr.duration)
-            transitionEasing = tr.easing
+            if immediate || tr.duration <= 1e-9 {
+                previousState = nil
+                currentState = tr.to
+                transitionStartTime = atSeconds
+                transitionDuration = 0
+                transitionEasing = nil
+            } else {
+                previousState = current
+                currentState = tr.to
+                transitionStartTime = atSeconds
+                transitionDuration = max(0, tr.duration)
+                transitionEasing = tr.easing
+            }
             return true
         }
         return false
     }
 
+    /// Clear any active state transition once `transitionTime` has passed its end time,
+    /// preventing completed transitions from ever replaying if a caller later wraps time.
+    public mutating func settleTransitionIfCompleted(at transitionTime: Double) {
+        guard previousState != nil else { return }
+        if transitionDuration <= 1e-9 || (transitionTime - transitionStartTime) >= transitionDuration {
+            previousState = nil
+            transitionDuration = 0
+            transitionEasing = nil
+        }
+    }
+
     /// Sample the compiled timeline at `timeSeconds` in pure Swift (0 JSContext overhead).
-    public func sample(at timeSeconds: Double) -> DisplayListFrame {
+    ///
+    /// - Parameters:
+    ///   - timeSeconds: Channel evaluation time in seconds. When `loopChannels` is `true` and
+    ///     `timeline.duration > 0`, channel sampling wraps modulo `timeline.duration` while state
+    ///     transitions continue advancing against monotonic `transitionTime` (or `timeSeconds`).
+    ///   - transitionTime: Optional monotonic clock in seconds for evaluating active state
+    ///     transitions independently of channel looping or seeks. Defaults to `timeSeconds`.
+    ///   - loopChannels: When `true`, wraps channel sampling modulo `timeline.duration`.
+    public func sample(
+        at timeSeconds: Double,
+        transitionTime: Double? = nil,
+        loopChannels: Bool = false
+    ) -> DisplayListFrame {
+        let channelTime: Double
+        if loopChannels, timeline.duration > 1e-9 {
+            let wrapped = timeSeconds.truncatingRemainder(dividingBy: timeline.duration)
+            channelTime = wrapped < 0 ? wrapped + timeline.duration : wrapped
+        } else {
+            channelTime = timeSeconds
+        }
+
         let activeStateOverrides = currentState.flatMap { stateMap[$0] }
         let prevStateOverrides = previousState.flatMap { stateMap[$0] }
+        let transitionClock = transitionTime ?? timeSeconds
         let transitionT: Double
         if transitionDuration > 1e-9, previousState != nil {
-            let raw = (timeSeconds - transitionStartTime) / transitionDuration
-            transitionT = Self.applyEasing(raw, easing: transitionEasing)
+            var elapsed = transitionClock - transitionStartTime
+            // Guard callers that wrap timeSeconds back to 0 at timeline.duration without
+            // supplying a separate monotonic transitionTime.
+            if transitionTime == nil, !loopChannels, elapsed < 0,
+               transitionClock >= 0, transitionStartTime >= 0, timeline.duration > 1e-9 {
+                elapsed += timeline.duration
+            }
+            transitionT = Self.applyEasing(elapsed / transitionDuration, easing: transitionEasing)
         } else {
             transitionT = 1.0
         }
@@ -203,7 +263,7 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
 
             if let list = opChannels {
                 for ch in list {
-                    let val = Self.evalChannel(ch, at: timeSeconds)
+                    let val = Self.evalChannel(ch, at: channelTime)
                     switch (ch.property, val) {
                     case ("x", .number(let n)): x = n
                     case ("y", .number(let n)): y = n
@@ -234,29 +294,42 @@ public struct SuperImgZeroJsTimelinePlayer: Sendable {
                 }
             }
 
-            if let target = targetOverride {
-                if let tx = target.x {
-                    let fx = fromOverride?.x ?? x
-                    x = fx + (tx - fx) * transitionT
-                }
-                if let ty = target.y {
-                    let fy = fromOverride?.y ?? y
-                    y = fy + (ty - fy) * transitionT
-                }
-                if let to = target.opacity {
-                    let fo = fromOverride?.opacity ?? opacity
-                    opacity = max(0, min(1, fo + (to - fo) * transitionT))
-                }
-                if let tc = target.fillColor {
-                    let baseColor: String?
-                    if let fc = fromOverride?.fillColor {
-                        baseColor = fc
-                    } else if case .solid(let c) = fill {
-                        baseColor = c
-                    } else {
-                        baseColor = nil
+            let hasActiveTransition = previousState != nil && transitionT < 1.0
+            if targetOverride?.x != nil || (hasActiveTransition && fromOverride?.x != nil) {
+                let fx = fromOverride?.x ?? x
+                let tx = targetOverride?.x ?? x
+                x = fx + (tx - fx) * transitionT
+            }
+            if targetOverride?.y != nil || (hasActiveTransition && fromOverride?.y != nil) {
+                let fy = fromOverride?.y ?? y
+                let ty = targetOverride?.y ?? y
+                y = fy + (ty - fy) * transitionT
+            }
+            let targetAffectsOpacity = targetOverride?.opacity != nil || targetOverride?.opacityScale != nil
+            let fromAffectsOpacity = hasActiveTransition && (fromOverride?.opacity != nil || fromOverride?.opacityScale != nil)
+            if targetAffectsOpacity || fromAffectsOpacity {
+                func resolveOpacity(_ ov: NativeTimelineStateOverride?, base: Double) -> Double {
+                    var resolved = ov?.opacity ?? base
+                    if let scale = ov?.opacityScale {
+                        resolved *= scale
                     }
-                    fill = .solid(color: baseColor.map { Self.lerpColor($0, tc, transitionT) } ?? tc)
+                    return max(0, min(1, resolved))
+                }
+                let fo = resolveOpacity(fromOverride, base: opacity)
+                let to = resolveOpacity(targetOverride, base: opacity)
+                opacity = max(0, min(1, fo + (to - fo) * transitionT))
+            }
+            if targetOverride?.fillColor != nil || (hasActiveTransition && fromOverride?.fillColor != nil) {
+                let baseColor: String?
+                if case .solid(let c) = fill {
+                    baseColor = c
+                } else {
+                    baseColor = nil
+                }
+                let fromColor = fromOverride?.fillColor ?? baseColor
+                let targetColor = targetOverride?.fillColor ?? baseColor
+                if let tc = targetColor {
+                    fill = .solid(color: fromColor.map { Self.lerpColor($0, tc, transitionT) } ?? tc)
                 }
             }
 

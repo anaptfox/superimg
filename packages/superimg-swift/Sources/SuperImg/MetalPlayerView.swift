@@ -58,23 +58,30 @@ private struct PlayerTicket: Sendable {
     let immediate: Bool
 }
 
-/// Runtime backend selected automatically when loading a `.superimg/` bundle.
+/// Runtime backend selected automatically when loading a `.superimg/` bundle or mounting a timeline.
 public enum SuperImgPlaybackBackend: String, Sendable, Equatable {
     case rustPrepared
     case javascriptCore
+    case zeroJsTimeline
 }
 
-/// Unified `.superimg/` playback source selecting the fastest available native evaluator:
-/// Rust prepared scene when manifest-verified `prepared.json` is present and Rust symbols
-/// are loadable, otherwise JavaScriptCore `SuperImgArtifact`.
+/// Unified playback source selecting the fastest available native evaluator:
+/// Rust prepared scene, Zero-JS compiled native timeline, or JavaScriptCore `SuperImgArtifact`.
 public enum SuperImgPlaybackSource: Sendable {
     case prepared(SuperImgPreparedScene)
     case artifact(SuperImgArtifact)
+    case timeline(NativeCompiledTimeline)
+
+    internal enum Identity: Equatable {
+        case object(ObjectIdentifier)
+        case timeline(NativeCompiledTimeline)
+    }
 
     public var backend: SuperImgPlaybackBackend {
         switch self {
         case .prepared: return .rustPrepared
         case .artifact: return .javascriptCore
+        case .timeline: return .zeroJsTimeline
         }
     }
 
@@ -82,6 +89,7 @@ public enum SuperImgPlaybackSource: Sendable {
         switch self {
         case .prepared(let scene): return scene.fps
         case .artifact(let artifact): return max(1, artifact.info.fps)
+        case .timeline(let timeline): return max(1, timeline.fps)
         }
     }
 
@@ -89,6 +97,7 @@ public enum SuperImgPlaybackSource: Sendable {
         switch self {
         case .prepared(let scene): return max(1, Int(scene.totalFrames))
         case .artifact(let artifact): return max(1, artifact.info.totalFrames)
+        case .timeline(let timeline): return max(1, Int((timeline.duration * max(1, timeline.fps)).rounded()))
         }
     }
 
@@ -96,6 +105,7 @@ public enum SuperImgPlaybackSource: Sendable {
         switch self {
         case .prepared(let scene): return scene.assets
         case .artifact(let artifact): return artifact.assets
+        case .timeline: return [:]
         }
     }
 
@@ -103,13 +113,15 @@ public enum SuperImgPlaybackSource: Sendable {
         switch self {
         case .prepared(let scene): return scene.videoAssets
         case .artifact(let artifact): return artifact.videoAssets
+        case .timeline: return [:]
         }
     }
 
-    internal var identity: ObjectIdentifier {
+    internal var identity: Identity {
         switch self {
-        case .prepared(let scene): return ObjectIdentifier(scene)
-        case .artifact(let artifact): return ObjectIdentifier(artifact)
+        case .prepared(let scene): return .object(ObjectIdentifier(scene))
+        case .artifact(let artifact): return .object(ObjectIdentifier(artifact))
+        case .timeline(let timeline): return .timeline(timeline)
         }
     }
 
@@ -159,6 +171,15 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
         if case .prepared(let scene) = source { return scene }
         return nil
     }
+    public var timeline: NativeCompiledTimeline? {
+        if case .timeline(let timeline) = source { return timeline }
+        return nil
+    }
+    public var currentTimelineState: String? {
+        lock.lock()
+        defer { lock.unlock() }
+        return timelinePlayer?.currentState
+    }
 
     private let layerBox: SendableMetalLayerBox
     private let renderQueue = DispatchQueue(label: "superimg.metal-player.render", qos: .userInteractive)
@@ -169,6 +190,7 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
     private var gpu: SuperImgGPURenderer?
     private var gpuPrepared = false
     private var fallback: SuperImgMetalRenderer?
+    private var timelinePlayer: SuperImgZeroJsTimelinePlayer?
     private var assets: [String: SuperImgImageAsset]
     private var videoProvider: SuperImgVideoFrameProvider?
     private var state: SuperImgPreparedPlayerState
@@ -221,6 +243,32 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
         )
     }
 
+    public convenience init(
+        timeline: NativeCompiledTimeline,
+        layer: CAMetalLayer,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        state: SuperImgPreparedPlayerState = .init(),
+        isLooping: Bool = true,
+        preferredFramesPerSecond: Int? = nil,
+        maxInFlight: Int = 2,
+        gpuRenderer: SuperImgGPURenderer? = nil,
+        onError: (@Sendable (Error) -> Void)? = nil
+    ) throws {
+        try self.init(
+            source: .timeline(timeline),
+            layer: layer,
+            assets: assets,
+            videoProvider: videoProvider,
+            state: state,
+            isLooping: isLooping,
+            preferredFramesPerSecond: preferredFramesPerSecond,
+            maxInFlight: maxInFlight,
+            gpuRenderer: gpuRenderer,
+            onError: onError
+        )
+    }
+
     public init(
         source: SuperImgPlaybackSource,
         layer: CAMetalLayer,
@@ -246,12 +294,19 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
         self.gate = SuperImgRenderGate(maxInFlight: maxInFlight)
         self.preferredHz = max(1, preferredFramesPerSecond ?? Int(source.fps.rounded()))
         self.pacer = SuperImgFramePacer(framesPerSecond: source.fps)
-        self.fallback = SuperImgMetalRenderer(device: dev)
-        self.gpu = gpuRenderer
-        self.gpuPrepared = gpuRenderer != nil
+        if case .timeline(let timeline) = source {
+            self.timelinePlayer = SuperImgZeroJsTimelinePlayer(timeline: timeline)
+        }
         self.onError = onError
 
-        if gpuRenderer == nil {
+        if let gpuRenderer {
+            self.gpu = gpuRenderer
+            self.gpuPrepared = true
+        } else if SuperImgGPURenderer.hasCachedPipelines(for: dev),
+                  let cached = try? SuperImgGPURenderer(device: dev) {
+            self.gpu = cached
+            self.gpuPrepared = true
+        } else {
             // Prepare Metal shaders off the main thread so first mount never stalls UI layout.
             let targetDevice = dev
             renderQueue.async { [weak self] in
@@ -389,6 +444,26 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
         guard seconds.isFinite else { return }
         let idx = Int((seconds * source.fps).rounded())
         seek(toFrame: idx)
+    }
+
+    /// Fire a declarative Zero-JS timeline state trigger thread-safely.
+    /// Uses a monotonic transition clock so transitions stay smooth across channel loops and seeks.
+    @discardableResult
+    public func fireTrigger(_ trigger: String, immediate: Bool = false) -> Bool {
+        let now = CACurrentMediaTime()
+        lock.lock()
+        guard timelinePlayer != nil else {
+            lock.unlock()
+            return false
+        }
+        let changed = timelinePlayer!.fireTrigger(trigger, atSeconds: now, immediate: immediate)
+        let playing = isPlaying
+        let frameIndex = lastFrameIndex
+        lock.unlock()
+        if changed && !playing {
+            renderImmediate(frameIndex: frameIndex)
+        }
+        return changed
     }
 
     public func renderNow(frameIndex: Int? = nil) {
@@ -621,6 +696,22 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
                 throw SuperImgError.evaluation("Artifact sample aborted")
             }
             return try result.get()
+        case .timeline:
+            let channelSeconds = Double(frameIndex) / max(1, source.fps)
+            let transitionSeconds = CACurrentMediaTime()
+            lock.lock()
+            let looping = isLooping
+            let frame = timelinePlayer?.sample(
+                at: channelSeconds,
+                transitionTime: transitionSeconds,
+                loopChannels: looping
+            )
+            timelinePlayer?.settleTransitionIfCompleted(at: transitionSeconds)
+            lock.unlock()
+            guard let frame else {
+                throw SuperImgError.invalidFrame("Zero-JS timeline player unavailable")
+            }
+            return frame
         }
     }
 
@@ -685,7 +776,18 @@ public final class SuperImgPreparedPlaybackDriver: @unchecked Sendable {
                 }
             }
 
-            if let fallback = snap.fallback {
+            let fallbackRenderer: SuperImgMetalRenderer?
+            if let existing = snap.fallback {
+                fallbackRenderer = existing
+            } else {
+                let created = SuperImgMetalRenderer(device: device)
+                lock.lock()
+                if fallback == nil { fallback = created }
+                fallbackRenderer = fallback
+                lock.unlock()
+            }
+
+            if let fallback = fallbackRenderer {
                 let drawableSize = CGSize(width: drawable.texture.width, height: drawable.texture.height)
                 let scale = max(1, drawableSize.width / max(1, CGFloat(committedFrame.width)))
                 try fallback.draw(
@@ -740,7 +842,8 @@ public final class SuperImgMetalPlayerView: UIView {
 
     public private(set) var driver: SuperImgPreparedPlaybackDriver?
     private var desiredPlaying = false
-    private var mountedSceneId: ObjectIdentifier?
+    private var mountedSceneId: SuperImgPlaybackSource.Identity?
+    private var lastAppliedTrigger: String?
 
     public override init(frame: CGRect) {
         super.init(frame: frame)
@@ -759,7 +862,7 @@ public final class SuperImgMetalPlayerView: UIView {
         m.device = MTLCreateSystemDefaultDevice()
         m.pixelFormat = .bgra8Unorm
         m.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        m.framebufferOnly = false
+        m.framebufferOnly = true
         m.contentsScale = traitCollection.displayScale > 0 ? traitCollection.displayScale : 1
     }
 
@@ -775,6 +878,24 @@ public final class SuperImgMetalPlayerView: UIView {
         try mount(
             source: .prepared(scene),
             state: state,
+            assets: assets,
+            videoProvider: videoProvider,
+            isPlaying: isPlaying,
+            isLooping: isLooping,
+            preferredFramesPerSecond: preferredFramesPerSecond
+        )
+    }
+
+    public func mount(
+        timeline: NativeCompiledTimeline,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        isPlaying: Bool = true,
+        isLooping: Bool = true,
+        preferredFramesPerSecond: Int? = nil
+    ) throws {
+        try mount(
+            source: .timeline(timeline),
             assets: assets,
             videoProvider: videoProvider,
             isPlaying: isPlaying,
@@ -807,6 +928,7 @@ public final class SuperImgMetalPlayerView: UIView {
             )
             driver = newDriver
             mountedSceneId = id
+            lastAppliedTrigger = nil
         } else {
             driver?.update(
                 state: state,
@@ -829,6 +951,22 @@ public final class SuperImgMetalPlayerView: UIView {
         driver?.stop()
         driver = nil
         mountedSceneId = nil
+        lastAppliedTrigger = nil
+    }
+
+    @discardableResult
+    public func fireTrigger(_ trigger: String, immediate: Bool = false) -> Bool {
+        driver?.fireTrigger(trigger, immediate: immediate) ?? false
+    }
+
+    public var currentTimelineState: String? {
+        driver?.currentTimelineState
+    }
+
+    internal func applyTriggerIfNeeded(_ trigger: String?, immediate: Bool) {
+        guard let trigger, trigger != lastAppliedTrigger else { return }
+        lastAppliedTrigger = trigger
+        _ = fireTrigger(trigger, immediate: immediate)
     }
 
     public func play() {
@@ -911,7 +1049,8 @@ public final class SuperImgMetalPlayerView: NSView {
 
     public private(set) var driver: SuperImgPreparedPlaybackDriver?
     private var desiredPlaying = false
-    private var mountedSceneId: ObjectIdentifier?
+    private var mountedSceneId: SuperImgPlaybackSource.Identity?
+    private var lastAppliedTrigger: String?
 
     public override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
@@ -933,7 +1072,7 @@ public final class SuperImgMetalPlayerView: NSView {
         m.device = MTLCreateSystemDefaultDevice()
         m.pixelFormat = .bgra8Unorm
         m.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
-        m.framebufferOnly = false
+        m.framebufferOnly = true
     }
 
     public func mount(
@@ -948,6 +1087,24 @@ public final class SuperImgMetalPlayerView: NSView {
         try mount(
             source: .prepared(scene),
             state: state,
+            assets: assets,
+            videoProvider: videoProvider,
+            isPlaying: isPlaying,
+            isLooping: isLooping,
+            preferredFramesPerSecond: preferredFramesPerSecond
+        )
+    }
+
+    public func mount(
+        timeline: NativeCompiledTimeline,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        isPlaying: Bool = true,
+        isLooping: Bool = true,
+        preferredFramesPerSecond: Int? = nil
+    ) throws {
+        try mount(
+            source: .timeline(timeline),
             assets: assets,
             videoProvider: videoProvider,
             isPlaying: isPlaying,
@@ -980,6 +1137,7 @@ public final class SuperImgMetalPlayerView: NSView {
             )
             driver = newDriver
             mountedSceneId = id
+            lastAppliedTrigger = nil
         } else {
             driver?.update(
                 state: state,
@@ -1002,6 +1160,22 @@ public final class SuperImgMetalPlayerView: NSView {
         driver?.stop()
         driver = nil
         mountedSceneId = nil
+        lastAppliedTrigger = nil
+    }
+
+    @discardableResult
+    public func fireTrigger(_ trigger: String, immediate: Bool = false) -> Bool {
+        driver?.fireTrigger(trigger, immediate: immediate) ?? false
+    }
+
+    public var currentTimelineState: String? {
+        driver?.currentTimelineState
+    }
+
+    internal func applyTriggerIfNeeded(_ trigger: String?, immediate: Bool) {
+        guard let trigger, trigger != lastAppliedTrigger else { return }
+        lastAppliedTrigger = trigger
+        _ = fireTrigger(trigger, immediate: immediate)
     }
 
     public func play() {
@@ -1091,6 +1265,7 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
     public let isLooping: Bool
     public let preferredFramesPerSecond: Int?
     public let seekFrame: Int?
+    public let timelineTrigger: String?
     public let onEntityTap: ((DisplayHitMatch) -> Void)?
     public let onError: (@Sendable (Error) -> Void)?
 
@@ -1115,6 +1290,34 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond,
             seekFrame: seekFrame,
+            timelineTrigger: nil,
+            onEntityTap: onEntityTap,
+            onError: onError
+        )
+    }
+
+    public init(
+        timeline: NativeCompiledTimeline,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        isPlaying: Bool = true,
+        isLooping: Bool = true,
+        preferredFramesPerSecond: Int? = nil,
+        seekFrame: Int? = nil,
+        timelineTrigger: String? = nil,
+        onEntityTap: ((DisplayHitMatch) -> Void)? = nil,
+        onError: (@Sendable (Error) -> Void)? = nil
+    ) {
+        self.init(
+            source: .timeline(timeline),
+            state: .init(),
+            assets: assets,
+            videoProvider: videoProvider,
+            isPlaying: isPlaying,
+            isLooping: isLooping,
+            preferredFramesPerSecond: preferredFramesPerSecond,
+            seekFrame: seekFrame,
+            timelineTrigger: timelineTrigger,
             onEntityTap: onEntityTap,
             onError: onError
         )
@@ -1129,6 +1332,7 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
         isLooping: Bool = true,
         preferredFramesPerSecond: Int? = nil,
         seekFrame: Int? = nil,
+        timelineTrigger: String? = nil,
         onEntityTap: ((DisplayHitMatch) -> Void)? = nil,
         onError: (@Sendable (Error) -> Void)? = nil
     ) {
@@ -1140,6 +1344,7 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
         self.isLooping = isLooping
         self.preferredFramesPerSecond = preferredFramesPerSecond
         self.seekFrame = seekFrame
+        self.timelineTrigger = timelineTrigger
         self.onEntityTap = onEntityTap
         self.onError = onError
     }
@@ -1157,6 +1362,7 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond
         )
+        view.applyTriggerIfNeeded(timelineTrigger, immediate: true)
         if let seekFrame { view.seek(toFrame: seekFrame) }
         return view
     }
@@ -1164,6 +1370,7 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
     public func updateUIView(_ uiView: SuperImgMetalPlayerView, context: Context) {
         uiView.onEntityTap = onEntityTap
         uiView.onError = onError
+        let previousDriver = uiView.driver
         try? uiView.mount(
             source: source,
             state: state,
@@ -1173,6 +1380,8 @@ public struct SuperImgMetalPlayer: UIViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond
         )
+        let replaced = uiView.driver !== previousDriver
+        uiView.applyTriggerIfNeeded(timelineTrigger, immediate: replaced || !isPlaying)
         if let seekFrame, !isPlaying { uiView.seek(toFrame: seekFrame) }
     }
 
@@ -1191,6 +1400,7 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
     public let isLooping: Bool
     public let preferredFramesPerSecond: Int?
     public let seekFrame: Int?
+    public let timelineTrigger: String?
     public let onEntityTap: ((DisplayHitMatch) -> Void)?
     public let onError: (@Sendable (Error) -> Void)?
 
@@ -1215,6 +1425,34 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond,
             seekFrame: seekFrame,
+            timelineTrigger: nil,
+            onEntityTap: onEntityTap,
+            onError: onError
+        )
+    }
+
+    public init(
+        timeline: NativeCompiledTimeline,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        isPlaying: Bool = true,
+        isLooping: Bool = true,
+        preferredFramesPerSecond: Int? = nil,
+        seekFrame: Int? = nil,
+        timelineTrigger: String? = nil,
+        onEntityTap: ((DisplayHitMatch) -> Void)? = nil,
+        onError: (@Sendable (Error) -> Void)? = nil
+    ) {
+        self.init(
+            source: .timeline(timeline),
+            state: .init(),
+            assets: assets,
+            videoProvider: videoProvider,
+            isPlaying: isPlaying,
+            isLooping: isLooping,
+            preferredFramesPerSecond: preferredFramesPerSecond,
+            seekFrame: seekFrame,
+            timelineTrigger: timelineTrigger,
             onEntityTap: onEntityTap,
             onError: onError
         )
@@ -1229,6 +1467,7 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
         isLooping: Bool = true,
         preferredFramesPerSecond: Int? = nil,
         seekFrame: Int? = nil,
+        timelineTrigger: String? = nil,
         onEntityTap: ((DisplayHitMatch) -> Void)? = nil,
         onError: (@Sendable (Error) -> Void)? = nil
     ) {
@@ -1240,6 +1479,7 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
         self.isLooping = isLooping
         self.preferredFramesPerSecond = preferredFramesPerSecond
         self.seekFrame = seekFrame
+        self.timelineTrigger = timelineTrigger
         self.onEntityTap = onEntityTap
         self.onError = onError
     }
@@ -1257,6 +1497,7 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond
         )
+        view.applyTriggerIfNeeded(timelineTrigger, immediate: true)
         if let seekFrame { view.seek(toFrame: seekFrame) }
         return view
     }
@@ -1264,6 +1505,7 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
     public func updateNSView(_ nsView: SuperImgMetalPlayerView, context: Context) {
         nsView.onEntityTap = onEntityTap
         nsView.onError = onError
+        let previousDriver = nsView.driver
         try? nsView.mount(
             source: source,
             state: state,
@@ -1273,6 +1515,8 @@ public struct SuperImgMetalPlayer: NSViewRepresentable {
             isLooping: isLooping,
             preferredFramesPerSecond: preferredFramesPerSecond
         )
+        let replaced = nsView.driver !== previousDriver
+        nsView.applyTriggerIfNeeded(timelineTrigger, immediate: replaced || !isPlaying)
         if let seekFrame, !isPlaying { nsView.seek(toFrame: seekFrame) }
     }
 

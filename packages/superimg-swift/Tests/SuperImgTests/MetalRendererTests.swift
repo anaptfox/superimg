@@ -1,5 +1,9 @@
 import CoreGraphics
 import Foundation
+#if canImport(Metal)
+import Metal
+import QuartzCore
+#endif
 import Testing
 @testable import SuperImg
 
@@ -208,5 +212,78 @@ extension MetalRendererTests {
             #expect(pixels == reference)
         }
         #expect(metal.cacheStats().prefixHits == 2)
+    }
+
+    @MainActor
+    @Test func drawsBGRADrawableViaBlitWithoutCIContextAndCachesSmallGradientPrefix() throws {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let metal = SuperImgMetalRenderer(device: device) else { return }
+        // CIContext must not be eagerly constructed during init.
+        #expect(!metal.hasCIContext)
+
+        let layer = CAMetalLayer()
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = false
+        layer.drawableSize = CGSize(width: 120, height: 120)
+
+        for i in 0..<4 {
+            let frame = DisplayListFrame(width: 120, height: 120, ops: [
+                DisplayOp(
+                    id: "horizon-glow",
+                    kind: .ellipse,
+                    bounds: .init(x: 10, y: 40, width: 100, height: 50),
+                    opacity: 0.72,
+                    fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                        .init(color: "#d9a64760", offset: 0.0),
+                        .init(color: "#d9a64700", offset: 1.0),
+                    ])
+                ),
+                DisplayOp(
+                    id: "grain-halo",
+                    kind: .ellipse,
+                    bounds: .init(x: 20, y: 20, width: 80, height: 80),
+                    opacity: 0.7 + Double(i) * 0.05,
+                    fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                        .init(color: "#e3b25280", offset: 0.0),
+                        .init(color: "#e3b25200", offset: 1.0),
+                    ])
+                ),
+            ])
+            let drawable = try #require(layer.nextDrawable())
+            try metal.draw(frame, into: drawable, drawableSize: layer.drawableSize, scale: 1)
+        }
+
+        // Exact-size BGRA drawables hit the MTLBlitCommandEncoder fast path with zero CIContext use.
+        #expect(metal.drawPathStats.blit == 4)
+        #expect(metal.drawPathStats.ci == 0)
+        #expect(!metal.hasCIContext)
+        // Small 1-op radial-gradient prefix warms on frame 1 and hits on frames 2 and 3.
+        #expect(metal.cacheStats().prefixHits >= 2)
+
+        // Aspect-fit mismatch on a framebufferOnly=true BGRA drawable uses the GPU quad blit, not CIContext.
+        let fitLayer = CAMetalLayer()
+        fitLayer.device = device
+        fitLayer.pixelFormat = .bgra8Unorm
+        fitLayer.framebufferOnly = true
+        fitLayer.drawableSize = CGSize(width: 180, height: 120)
+        let fitDrawable = try #require(fitLayer.nextDrawable())
+        let solidFrame = DisplayListFrame(width: 120, height: 120, ops: [
+            DisplayOp(id: "solid", kind: .rect, bounds: .init(x: 0, y: 0, width: 120, height: 120), fill: .solid(color: "#336699"))
+        ])
+        try metal.draw(solidFrame, into: fitDrawable, drawableSize: fitLayer.drawableSize, scale: 1)
+        #expect(metal.drawPathStats.quadBlit == 1)
+        #expect(metal.drawPathStats.ci == 0)
+        #expect(!metal.hasCIContext)
+
+        // Verify BGRA staging texture byte layout swaps R and B relative to RGBA staging texture.
+        let rgbaTex = try metal.renderTexture(solidFrame, scale: 1, pixelFormat: .rgba8Unorm)
+        let bgraTex = try metal.renderTexture(solidFrame, scale: 1, pixelFormat: .bgra8Unorm)
+        var rgbaPixel = [UInt8](repeating: 0, count: 4)
+        var bgraPixel = [UInt8](repeating: 0, count: 4)
+        rgbaTex.getBytes(&rgbaPixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+        bgraTex.getBytes(&bgraPixel, bytesPerRow: 4, from: MTLRegionMake2D(0, 0, 1, 1), mipmapLevel: 0)
+        #expect(rgbaPixel == [0x33, 0x66, 0x99, 0xff])
+        #expect(bgraPixel == [0x99, 0x66, 0x33, 0xff])
     }
 }

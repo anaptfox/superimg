@@ -121,5 +121,149 @@ struct MetalPlayerViewTests {
         )
         #expect(fallback.backend == .javascriptCore)
     }
+
+    @MainActor
+    @Test func zeroJsTimelinePlaysOffMainThreadFiresTriggersAndLoopsCleanly() async throws {
+        guard let device = MTLCreateSystemDefaultDevice() else { return }
+
+        let baseFrame = DisplayListFrame(width: 240, height: 240, ops: [
+            DisplayOp(
+                id: "horizon-glow",
+                kind: .ellipse,
+                bounds: .init(x: 12, y: 96, width: 216, height: 108),
+                opacity: 0.72,
+                fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                    .init(color: "#d9a6473d", offset: 0.0),
+                    .init(color: "#d9a64714", offset: 0.48),
+                    .init(color: "#d9a64700", offset: 1.0),
+                ])
+            ),
+            DisplayOp(
+                id: "grain-halo",
+                kind: .ellipse,
+                bounds: .init(x: 24, y: 24, width: 192, height: 192),
+                opacity: 0.84,
+                entity: "halo",
+                fill: .radialGradient(cx: 0.5, cy: 0.5, r: 0.5, stops: [
+                    .init(color: "#e3b25262", offset: 0.0),
+                    .init(color: "#e3b25222", offset: 0.48),
+                    .init(color: "#e3b25200", offset: 1.0),
+                ])
+            ),
+        ])
+
+        let timeline = NativeCompiledTimeline(
+            kind: "@foxworth/superimg/native-timeline",
+            schemaVersion: 1,
+            width: 240,
+            height: 240,
+            fps: 60,
+            duration: 0.20,
+            baseFrame: baseFrame,
+            channels: [
+                NativeTimelineChannel(opId: "grain-halo", property: "opacity", keyframes: [
+                    .init(time: 0.0, value: .number(0.70), easing: "easeInOut"),
+                    .init(time: 0.10, value: .number(0.95), easing: "easeInOut"),
+                    .init(time: 0.20, value: .number(0.70), easing: "easeInOut"),
+                ]),
+            ],
+            initialState: "opening",
+            states: [
+                .init(name: "opening", overrides: [
+                    .init(opId: "grain-halo", opacityScale: 0.85),
+                ]),
+                .init(name: "connecting", overrides: [
+                    .init(opId: "grain-halo", opacityScale: 1.0),
+                ]),
+                .init(name: "settling", overrides: [
+                    .init(opId: "horizon-glow", opacityScale: 0.0),
+                    .init(opId: "grain-halo", opacityScale: 0.0),
+                ]),
+            ],
+            transitions: [
+                .init(from: "opening", to: "connecting", trigger: "connect", duration: 0.06, easing: "easeInOut"),
+                .init(from: "connecting", to: "settling", trigger: "settle", duration: 0.05, easing: "easeOut"),
+                .init(from: "opening", to: "settling", trigger: "settle", duration: 0.05, easing: "easeOut"),
+            ]
+        )
+
+        let source = SuperImgPlaybackSource.timeline(timeline)
+        #expect(source.backend == .zeroJsTimeline)
+        #expect(source.totalFrames == 12)
+
+        let layer = CAMetalLayer()
+        layer.device = device
+        layer.pixelFormat = .bgra8Unorm
+        layer.framebufferOnly = true
+        layer.drawableSize = CGSize(width: 240, height: 240)
+
+        let gpu = try SuperImgGPURenderer(device: device)
+        let driver = try SuperImgPreparedPlaybackDriver(
+            timeline: timeline,
+            layer: layer,
+            isLooping: true,
+            preferredFramesPerSecond: 60,
+            gpuRenderer: gpu
+        )
+        #expect(driver.backend == .zeroJsTimeline)
+        #expect(driver.currentTimelineState == "opening")
+
+        driver.seek(toFrame: 0)
+        let firstDeadline = CACurrentMediaTime() + 3.0
+        while driver.stats.completedFrames < 1 && CACurrentMediaTime() < firstDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(driver.stats.completedFrames >= 1)
+        #expect(driver.stats.fallbackDraws == 0)
+        #expect(gpu.statistics.layerDraws == 0)
+        #expect(driver.hitTest(CGPoint(x: 120, y: 120), in: CGSize(width: 240, height: 240))?.entity == "halo")
+
+        // Play across multiple loop boundaries while firing a state trigger thread-safely.
+        driver.play()
+        try await Task.sleep(for: .milliseconds(40))
+        #expect(driver.fireTrigger("connect") == true)
+        #expect(driver.currentTimelineState == "connecting")
+
+        // Wait past >1 full 200ms loop + 60ms transition.
+        try await Task.sleep(for: .milliseconds(300))
+        driver.pause()
+        let drainDeadline = CACurrentMediaTime() + 2.0
+        while driver.stats.inFlight > 0 && CACurrentMediaTime() < drainDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(driver.stats.completedFrames > 5)
+        #expect(driver.stats.fallbackDraws == 0)
+        #expect(gpu.statistics.layerDraws == 0)
+        let connectingFrame = try #require(driver.currentFrame)
+        let haloOpacity = try #require(connectingFrame.ops.first(where: { $0.id == "grain-halo" })?.opacity)
+        // Connecting state preserves the [0.70, 0.95] breathing channel at scale 1.0 across loops.
+        #expect(haloOpacity >= 0.69 && haloOpacity <= 0.96)
+
+        // Immediate trigger while paused snaps cleanly and triggers a redraw.
+        let beforeSettle = driver.stats.completedFrames
+        #expect(driver.fireTrigger("settle", immediate: true) == true)
+        #expect(driver.currentTimelineState == "settling")
+        let settleDeadline = CACurrentMediaTime() + 2.0
+        while driver.stats.completedFrames <= beforeSettle && CACurrentMediaTime() < settleDeadline {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let settledFrame = try #require(driver.currentFrame)
+        for op in settledFrame.ops {
+            #expect(abs(op.opacity ?? 1) < 1e-4)
+        }
+        driver.stop()
+
+        // Verify SuperImgMetalPlayerView mounts Zero-JS timelines, preserves driver identity on same timeline,
+        // and uses framebufferOnly = true.
+        let view = SuperImgMetalPlayerView(frame: CGRect(x: 0, y: 0, width: 240, height: 240))
+        #expect(view.metalLayer.framebufferOnly == true)
+        try view.mount(timeline: timeline, isPlaying: false, isLooping: true)
+        let firstDriver = try #require(view.driver)
+        try view.mount(timeline: timeline, isPlaying: false, isLooping: true)
+        #expect(view.driver === firstDriver)
+        #expect(view.fireTrigger("connect", immediate: true) == true)
+        #expect(view.currentTimelineState == "connecting")
+        view.unmount()
+    }
 }
 #endif

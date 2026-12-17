@@ -22,13 +22,15 @@ import AppKit
 public final class SuperImgMetalRenderer: @unchecked Sendable {
     public let device: MTLDevice
     private let commandQueue: MTLCommandQueue
-    private let ciContext: CIContext
+    private var _ciContext: CIContext?
+    private var _emptyCube: MTLTexture?
     private static let sRGBColorSpace = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
 
     private let lock = NSLock()
     private var cachedWidth: Int = 0
     private var cachedHeight: Int = 0
     private var cachedScale: CGFloat = 0
+    private var cachedPixelFormat: MTLPixelFormat = .rgba8Unorm
     private var lastOps: [DisplayOp] = []
     // Hold the previous immutable images while comparing their identities. Object
     // identifiers alone can be reused after an image is released.
@@ -46,6 +48,21 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
     private var prefixHits = 0
     private var prefixMisses = 0
     private var totalCachedOpsReused = 0
+    private var _blitDraws = 0
+    private var _quadBlitDraws = 0
+    private var _ciDraws = 0
+
+    internal var drawPathStats: (blit: Int, quadBlit: Int, ci: Int) {
+        lock.lock()
+        defer { lock.unlock() }
+        return (_blitDraws, _quadBlitDraws, _ciDraws)
+    }
+
+    internal var hasCIContext: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return _ciContext != nil
+    }
 
     public init?(device: MTLDevice? = MTLCreateSystemDefaultDevice()) {
         guard let mtlDevice = device,
@@ -54,14 +71,27 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
         }
         self.device = mtlDevice
         self.commandQueue = queue
-        self.ciContext = CIContext(
-            mtlDevice: mtlDevice,
+    }
+
+    private func ciContextLocked() -> CIContext {
+        if let existing = _ciContext { return existing }
+        let created = CIContext(
+            mtlDevice: device,
             options: [
                 .workingColorSpace: Self.sRGBColorSpace,
                 .outputColorSpace: Self.sRGBColorSpace,
                 .cacheIntermediates: true,
             ]
         )
+        _ciContext = created
+        return created
+    }
+
+    private func emptyCubeLocked() -> MTLTexture? {
+        if let existing = _emptyCube { return existing }
+        let created = MetalVideoMapping.cube(device: device, side: 1)
+        _emptyCube = created
+        return created
     }
 
     public func cacheStats() -> CacheStats {
@@ -94,7 +124,24 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
         videoProvider: SuperImgVideoFrameProvider? = nil,
         scale: CGFloat = 1
     ) throws -> MTLTexture {
+        try renderTexture(
+            frame,
+            assets: assets,
+            videoProvider: videoProvider,
+            scale: scale,
+            pixelFormat: .rgba8Unorm
+        )
+    }
+
+    internal func renderTexture(
+        _ frame: DisplayListFrame,
+        assets: [String: SuperImgImageAsset] = [:],
+        videoProvider: SuperImgVideoFrameProvider? = nil,
+        scale: CGFloat = 1,
+        pixelFormat: MTLPixelFormat
+    ) throws -> MTLTexture {
         try frame.validate()
+        let targetFormat: MTLPixelFormat = pixelFormat == .bgra8Unorm ? .bgra8Unorm : .rgba8Unorm
         lock.lock()
         defer { lock.unlock() }
 
@@ -102,18 +149,22 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
             frame,
             assets: assets,
             videoProvider: videoProvider,
-            scale: scale
+            scale: scale,
+            pixelFormat: targetFormat
         )
         guard let rawData = ctx.data else {
             throw SuperImgError.invalidFrame("Missing staging bitmap backing store")
         }
 
         let tex: MTLTexture
-        if let existing = reusableTexture, existing.width == pixelWidth, existing.height == pixelHeight {
+        if let existing = reusableTexture,
+           existing.width == pixelWidth,
+           existing.height == pixelHeight,
+           existing.pixelFormat == targetFormat {
             tex = existing
         } else {
             let desc = MTLTextureDescriptor.texture2DDescriptor(
-                pixelFormat: .rgba8Unorm,
+                pixelFormat: targetFormat,
                 width: pixelWidth,
                 height: pixelHeight,
                 mipmapped: false
@@ -141,11 +192,19 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
         videoProvider: SuperImgVideoFrameProvider? = nil,
         scale: CGFloat = 1
     ) throws {
-        let tex = try renderTexture(frame, assets: assets, videoProvider: videoProvider, scale: scale)
+        let preferredFormat: MTLPixelFormat = drawable.texture.pixelFormat == .bgra8Unorm ? .bgra8Unorm : .rgba8Unorm
+        let tex = try renderTexture(
+            frame,
+            assets: assets,
+            videoProvider: videoProvider,
+            scale: scale,
+            pixelFormat: preferredFormat
+        )
         guard let cmdBuf = commandQueue.makeCommandBuffer() else {
             throw SuperImgError.invalidFrame("Unable to create Metal command buffer")
         }
-        if drawable.texture.width == tex.width,
+        if !drawable.texture.isFramebufferOnly,
+           drawable.texture.width == tex.width,
            drawable.texture.height == tex.height,
            drawable.texture.pixelFormat == tex.pixelFormat,
            let blit = cmdBuf.makeBlitCommandEncoder() {
@@ -161,21 +220,49 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
                 destinationOrigin: MTLOrigin(x: 0, y: 0, z: 0)
             )
             blit.endEncoding()
-        } else if let ciImage = CIImage(mtlTexture: tex, options: [.colorSpace: Self.sRGBColorSpace]) {
-            let oriented = ciImage.transformed(
-                by: CGAffineTransform(translationX: 0, y: CGFloat(tex.height)).scaledBy(x: 1, y: -1)
-            )
-            guard let fit = DisplayListFrame.aspectFit(
-                CGSize(width: tex.width, height: tex.height), in: drawableSize
-            ) else { throw SuperImgError.invalidFrame("Invalid drawable size") }
-            let fitted = oriented.transformed(by: fit)
-            ciContext.render(
-                fitted,
-                to: drawable.texture,
-                commandBuffer: cmdBuf,
-                bounds: CGRect(origin: .zero, size: drawableSize),
-                colorSpace: Self.sRGBColorSpace
-            )
+            lock.lock()
+            _blitDraws += 1
+            lock.unlock()
+        } else {
+            var encodedQuad = false
+            lock.lock()
+            let cube = emptyCubeLocked()
+            lock.unlock()
+            if let cube,
+               (try? SuperImgGPURenderer.encodeAspectFitBlit(
+                   source: tex,
+                   into: drawable.texture,
+                   commandBuffer: cmdBuf,
+                   device: device,
+                   emptyCube: cube
+               )) == true {
+                encodedQuad = true
+                lock.lock()
+                _quadBlitDraws += 1
+                lock.unlock()
+            }
+            if !encodedQuad,
+               drawable.texture.usage.contains(.shaderWrite),
+               let ciImage = CIImage(mtlTexture: tex, options: [.colorSpace: Self.sRGBColorSpace]) {
+                let oriented = ciImage.transformed(
+                    by: CGAffineTransform(translationX: 0, y: CGFloat(tex.height)).scaledBy(x: 1, y: -1)
+                )
+                guard let fit = DisplayListFrame.aspectFit(
+                    CGSize(width: tex.width, height: tex.height), in: drawableSize
+                ) else { throw SuperImgError.invalidFrame("Invalid drawable size") }
+                let fitted = oriented.transformed(by: fit)
+                lock.lock()
+                let ctx = ciContextLocked()
+                _ciDraws += 1
+                lock.unlock()
+                ctx.render(
+                    fitted,
+                    to: drawable.texture,
+                    commandBuffer: cmdBuf,
+                    bounds: CGRect(origin: .zero, size: drawableSize),
+                    colorSpace: Self.sRGBColorSpace
+                )
+            }
         }
         cmdBuf.present(drawable)
         cmdBuf.commit()
@@ -233,23 +320,44 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
 
     // MARK: - Static-Prefix Subtree Caching
 
+    private static func shouldCachePrefix(_ ops: ArraySlice<DisplayOp>, totalCount: Int) -> Bool {
+        guard !ops.isEmpty else { return false }
+        if ops.count >= 4 || ops.count == totalCount { return true }
+        return ops.contains(where: isExpensivePrefixOp)
+    }
+
+    private static func isExpensivePrefixOp(_ op: DisplayOp) -> Bool {
+        if (op.feather ?? 0) > 0 || op.shadow != nil || op.mask != nil { return true }
+        if op.kind == .text || op.kind == .image { return true }
+        if case .linearGradient = op.fill { return true }
+        if case .radialGradient = op.fill { return true }
+        return false
+    }
+
     private func renderIntoStagingContextLocked(
         _ frame: DisplayListFrame,
         assets: [String: SuperImgImageAsset],
         videoProvider: SuperImgVideoFrameProvider?,
-        scale: CGFloat
+        scale: CGFloat,
+        pixelFormat: MTLPixelFormat
     ) throws -> (CGContext, Int, Int) {
-        let pixelWidth = Int(ceil(frame.width * Double(scale)))
-        let pixelHeight = Int(ceil(frame.height * Double(scale)))
+        let rawWidth = frame.width * Double(scale)
+        let rawHeight = frame.height * Double(scale)
+        let pixelWidth = Int(ceil(max(0, rawWidth - 1e-9)))
+        let pixelHeight = Int(ceil(max(0, rawHeight - 1e-9)))
         guard pixelWidth > 0, pixelHeight > 0 else {
             throw SuperImgError.invalidFrame("Invalid Metal frame dimensions")
         }
 
-        if cachedWidth != pixelWidth || cachedHeight != pixelHeight || cachedScale != scale {
+        if cachedWidth != pixelWidth || cachedHeight != pixelHeight || cachedScale != scale || cachedPixelFormat != pixelFormat {
             cachedWidth = pixelWidth
             cachedHeight = pixelHeight
             cachedScale = scale
+            cachedPixelFormat = pixelFormat
             resetPrefix()
+            let bitmapInfo: UInt32 = pixelFormat == .bgra8Unorm
+                ? (CGBitmapInfo.byteOrder32Little.rawValue | CGImageAlphaInfo.premultipliedFirst.rawValue)
+                : CGImageAlphaInfo.premultipliedLast.rawValue
             reusableContext = CGContext(
                 data: nil,
                 width: pixelWidth,
@@ -257,7 +365,7 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
                 bitsPerComponent: 8,
                 bytesPerRow: pixelWidth * 4,
                 space: Self.sRGBColorSpace,
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                bitmapInfo: bitmapInfo
             )
         }
 
@@ -307,9 +415,8 @@ public final class SuperImgMetalRenderer: @unchecked Sendable {
                 ctx.scaleBy(x: scale, y: scale)
                 try SuperImgGraphicsRenderer.draw(tailFrame, in: ctx, assets: assets, videoProvider: videoProvider, flipY: true)
             }
-        } else if commonPrefix >= 4 || frame.ops.prefix(commonPrefix).contains(where: { ($0.feather ?? 0) > 0 }) {
-            // A single feathered shape already requires an offscreen pass and Gaussian blur.
-            // Warm the static prefix cache on the first repeated prefix detection so all subsequent frames hit!
+        } else if Self.shouldCachePrefix(frame.ops.prefix(commonPrefix), totalCount: frame.ops.count) {
+            // Warm the static prefix cache on the first repeated prefix detection so subsequent frames hit.
             prefixMisses += 1
             memset(ctxData, 0, totalBytes)
             let prefixFrame = DisplayListFrame(
@@ -378,13 +485,26 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
     /// Opt in to direct drawable rendering. Unsupported frames retain the original renderer.
     public var useGPUCompositor = false {
         didSet {
-            guard useGPUCompositor, !oldValue, compositor == nil, let renderer else { return }
+            self.framebufferOnly = useGPUCompositor
+            guard useGPUCompositor, !oldValue, compositor == nil, let dev = self.device else { return }
+            if SuperImgGPURenderer.hasCachedPipelines(for: dev) {
+                self.compositor = try? SuperImgGPURenderer(device: dev)
+                return
+            }
             // Keep drawing through the existing renderer during first-use shader compilation.
             Task { [weak self] in
                 let prepared = await Task.detached(priority: .userInitiated) {
-                    try? SuperImgGPURenderer(device: renderer.device)
+                    try? SuperImgGPURenderer(device: dev)
                 }.value
-                self?.compositor = prepared
+                guard let self else { return }
+                self.compositor = prepared
+                if self.currentFrame != nil {
+                    #if canImport(UIKit)
+                    self.setNeedsDisplay()
+                    #elseif canImport(AppKit)
+                    self.needsDisplay = true
+                    #endif
+                }
             }
         }
     }
@@ -408,7 +528,6 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
     }
 
     private func commonInit(device: MTLDevice?) {
-        self.renderer = SuperImgMetalRenderer(device: device)
         self.delegate = self
         // Both compositors emit sRGB-encoded values into unorm drawables.
         (self.layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
@@ -417,6 +536,13 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
         self.enableSetNeedsDisplay = true
         self.isPaused = true
         self.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+    }
+
+    private func ensureFallbackRenderer() -> SuperImgMetalRenderer? {
+        if let renderer { return renderer }
+        let created = SuperImgMetalRenderer(device: self.device)
+        self.renderer = created
+        return created
     }
 
     public func setFrame(
@@ -446,7 +572,6 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
 
     public func draw(in view: MTKView) {
         guard let frame = currentFrame,
-              let renderer,
               let drawable = view.currentDrawable else {
             return
         }
@@ -458,7 +583,14 @@ public final class SuperImgMetalCanvas: MTKView, MTKViewDelegate {
                 // The compositor never submits a partially encoded frame.
             }
         }
-        let scale = max(1, drawableSize.width / max(1, CGFloat(frame.width)))
+        guard let renderer = ensureFallbackRenderer() else { return }
+        let scale = max(
+            1,
+            min(
+                drawableSize.width / max(1, CGFloat(frame.width)),
+                drawableSize.height / max(1, CGFloat(frame.height))
+            )
+        )
         try? renderer.draw(
             frame,
             into: drawable,

@@ -77,7 +77,9 @@ extension SuperImgGPURenderer {
         }
         float4 color = q.colors[0];
         if (q.stops.y >= 0) {
-            float t = dot(p-q.axis.xy,q.axis.zw);
+            float t = q.uv.z > 0.5f
+                ? length(p - q.axis.xy) * q.axis.z
+                : dot(p - q.axis.xy, q.axis.zw);
             for (int i=1; i<4 && q.stops[i]>=0; i++) {
                 float weight = saturate((t-q.stops[i-1])/max(q.stops[i]-q.stops[i-1],1e-7f));
                 color = mix(color,q.colors[i],weight);
