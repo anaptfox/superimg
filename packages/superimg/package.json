@@ -325,6 +325,18 @@
       "import": "./dist/testing.js",
       "default": "./dist/testing.js"
     },
+    "./pixel": {
+      "types": "./dist/pixel.d.ts",
+      "react-server": "./dist/pixel.js",
+      "edge-light": "./dist/pixel.js",
+      "workerd": "./dist/pixel.js",
+      "deno": "./dist/pixel.js",
+      "worker": "./dist/pixel.js",
+      "browser": "./dist/pixel.js",
+      "node": "./dist/pixel.js",
+      "import": "./dist/pixel.js",
+      "default": "./dist/pixel.js"
+    },
     "./display-list": {
       "types": "./dist/display-list.d.ts",
       "react-server": "./dist/display-list.js",
@@ -395,6 +407,7 @@
     "simplex-noise": "^4.0.3"
   },
   "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2",
     "@oxc-parser/binding-darwin-arm64": "catalog:",
     "@oxc-parser/binding-darwin-x64": "catalog:",
     "@oxc-parser/binding-linux-arm64-gnu": "catalog:",
@@ -407,7 +420,7 @@
   },
   "peerDependencies": {
     "@docusaurus/core": ">=3.0.0",
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",
@@ -415,7 +428,6 @@
     "mediabunny": "catalog:",
     "next": ">=14",
     "node-av": "^6.1.1",
-    "playwright": "catalog:",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
     "react-router": ">=7",
@@ -449,9 +461,6 @@
     "node-av": {
       "optional": true
     },
-    "playwright": {
-      "optional": true
-    },
     "react": {
       "optional": true
     },
@@ -468,7 +477,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@arethetypeswrong/core": "^0.18.5",
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",

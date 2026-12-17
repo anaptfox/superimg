@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Browser } from "playwright";
+import { launchWebKit, type Browser } from "../../../scripts/webkit-runner.mjs";
 import { describe, expect, it } from "vitest";
 import { repoRoot } from "../browser-inspection/support/fixture-server.js";
 
@@ -51,12 +51,12 @@ async function stop(child: ChildProcess) {
   ]);
 }
 
-async function waitText(page: import("playwright").Page, text: string) {
+async function waitText(page: import("../../../scripts/webkit-runner.mjs").Page, text: string) {
   const expected = text.replace(/\s+/g, "");
   await expect.poll(() => page.locator("iframe").evaluateAll(frames => frames.map(frame => frame.contentDocument?.body.textContent ?? "").join(" ")).catch(() => "").then(value => value.replace(/\s+/g, "")), { timeout: 30_000 }).toContain(expected);
 }
 
-describe("collection CLI dev preview", { timeout: 180_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("collection CLI dev preview", { timeout: 180_000 }, () => {
   it("selects and exports exact startup snapshot entries, refreshes explicitly, and invalidates on source HMR", async () => {
     await mkdir(join(repoRoot, "tests/integration/output"), { recursive: true });
     const root = await mkdtemp(join(repoRoot, "tests/integration/output/dev-preview-collection-"));
@@ -74,7 +74,7 @@ describe("collection CLI dev preview", { timeout: 180_000 }, () => {
     const server = await startCliDev(mediaPath, ["--entry", "south"]);
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", error => pageErrors.push(String(error)));
@@ -191,7 +191,7 @@ describe("collection CLI dev preview", { timeout: 180_000 }, () => {
     const server = await startCliDev(mediaPath);
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", error => pageErrors.push(String(error)));

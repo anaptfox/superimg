@@ -1,18 +1,18 @@
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import { afterEach, describe, expect, it } from "vitest";
 import { fileURLToPath } from "node:url";
 import { readFile } from "node:fs/promises";
 import { ALL_FORMATS, BufferSource, Input } from "mediabunny";
 import { startDevServer, type DevServer } from "../dist/dev-server.js";
 
-describe("assembled Studio export and conversion", () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("assembled Studio export and conversion", () => {
   let server: DevServer | undefined;
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let browser: Awaited<ReturnType<typeof launchWebKit>> | undefined;
   afterEach(async () => { await browser?.close(); await server?.close(); });
 
   it("exports, pauses/resumes, downloads, inspects, trims and converts through the UI", async () => {
     server = await startDevServer(fileURLToPath(new URL("./__fixtures__/studio.media.ts", import.meta.url)), { port: 4779 });
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const page = await browser.newPage();
     const errors: string[] = [];
     page.on("pageerror", (error) => errors.push(error.message));

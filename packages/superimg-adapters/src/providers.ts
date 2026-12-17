@@ -12,7 +12,6 @@ export interface OciRuntimeManifest {
   tag: string;
   capabilities: {
     ffmpeg: boolean;
-    playwright: boolean;
     resvg: boolean;
   };
   /** Synchronous /render admission controls. */
@@ -39,7 +38,6 @@ export interface PlanDeployOptions {
   imageName: string;
   tag?: string;
   nodeVersion: string;
-  playwrightVersion: string;
   withFfmpeg?: boolean;
   concurrency?: number;
   maxQueue?: number;
@@ -70,7 +68,6 @@ export function planDeploy(options: PlanDeployOptions): DeployPlan {
     tag,
     capabilities: {
       ffmpeg: withFfmpeg,
-      playwright: profile === "node" || profile === "node-media",
       resvg: true,
     },
     concurrency,
@@ -81,11 +78,9 @@ export function planDeploy(options: PlanDeployOptions): DeployPlan {
     },
   };
 
-  const { nodeVersion, playwrightVersion } = options;
-  for (const [name, version] of Object.entries({ nodeVersion, playwrightVersion })) {
-    if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(version)) {
-      throw new Error(`OCI deploy requires an exact ${name}`);
-    }
+  const { nodeVersion } = options;
+  if (!/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(nodeVersion)) {
+    throw new Error("OCI deploy requires an exact nodeVersion");
   }
   const image = `${imageName}:${tag}`;
 
@@ -96,7 +91,7 @@ export function planDeploy(options: PlanDeployOptions): DeployPlan {
     files: [
       {
         path: "Dockerfile",
-        contents: dockerfileForProfile(profile, nodeVersion, playwrightVersion),
+        contents: dockerfileForProfile(profile, nodeVersion),
       },
       {
         path: "runtime-manifest.json",
@@ -140,7 +135,6 @@ export function planDeploy(options: PlanDeployOptions): DeployPlan {
 function dockerfileForProfile(
   profile: DeployRuntimeProfile,
   nodeVersion: string,
-  playwrightVersion: string,
 ): string {
   const ffmpegLine =
     profile === "node-media"
@@ -150,19 +144,12 @@ function dockerfileForProfile(
   return `# syntax=docker/dockerfile:1
 # SuperImg OCI render image — profile=${profile}
 # Build context: assembled by \`superimg deploy\` (package.json, dist/, runtime-manifest.json)
-FROM node:${nodeVersion}-bookworm-slim AS node-runtime
-
-FROM mcr.microsoft.com/playwright:v${playwrightVersion}-jammy
-
-COPY --from=node-runtime /usr/local/ /usr/local/
+FROM node:${nodeVersion}-bookworm-slim
 RUN node --version | grep -Fqx 'v${nodeVersion}'
 
 WORKDIR /app
 
 ${ffmpegLine}
-
-# Use browsers shipped with this Playwright base image (not a host-mounted cache).
-ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright
 
 # Production Node deps for the synchronous container entry (Linux-native sharp / oxc).
 COPY package.json ./

@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { expect, it } from "vitest";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import sharp from "sharp";
 
 const execFile = promisify(execFileCallback);
@@ -75,7 +75,7 @@ async function nativeAcceptance(project: string): Promise<void> {
   let previewOutput = "";
   child.stdout.on("data", (data) => { previewOutput += String(data); });
   child.stderr.on("data", (data) => { previewOutput += String(data); });
-  const browser = await chromium.launch({ headless: true });
+  const browser = process.env.SUPERIMG_WEBKIT_DRIVER ? await launchWebKit() : undefined;
   try {
     const origin = `http://127.0.0.1:${port}`;
     await expect.poll(async () => {
@@ -86,15 +86,17 @@ async function nativeAcceptance(project: string): Promise<void> {
     expect(config).toMatchObject({ previewKind: "media", mediaKind: "image", width: 1200, height: 630 });
     const url = previewOutput.match(/running at (https?:\/\/\S+)/i)?.[1];
     expect(url, previewOutput).toBeTruthy();
-    const page = await browser.newPage();
-    await page.goto(`${origin}${new URL(url!).search}`);
-    await expect.poll(async () => page.evaluate(async () => {
-      if (!window.superimgInspection) return undefined;
-      return (await window.superimgInspection.inspect({ surfaceId: "dev-preview" })).compilation?.status;
-    }), { timeout: 30_000 }).toBe("succeeded");
-    await expect.poll(async () => page.locator("iframe").count()).toBeGreaterThan(0);
+    if (browser) {
+      const page = await browser.newPage();
+      await page.goto(`${origin}${new URL(url!).search}`);
+      await expect.poll(async () => page.evaluate(async () => {
+        if (!window.superimgInspection) return undefined;
+        return (await window.superimgInspection.inspect({ surfaceId: "dev-preview" })).compilation?.status;
+      }), { timeout: 30_000 }).toBe("succeeded");
+      await expect.poll(async () => page.locator("iframe").count()).toBeGreaterThan(0);
+    }
   } finally {
-    await browser.close();
+    await browser?.close();
     if (child.exitCode === null) {
       const closed = new Promise<void>((resolve) => child.once("exit", () => resolve()));
       child.kill("SIGTERM");

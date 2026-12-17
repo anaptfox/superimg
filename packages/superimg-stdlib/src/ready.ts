@@ -1,5 +1,5 @@
 /**
- * Capture readiness helpers — pure string builders for Playwright export.
+ * Capture readiness helpers — pure string builders for document hosts.
  *
  * Happy path needs no API (fonts + images auto-wait). Use these for custom
  * canvas/WebGL when you leave pure HTML. Prefer `token()` so attr + done match.

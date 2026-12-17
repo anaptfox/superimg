@@ -4,8 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("execa", () => ({ execa: vi.fn().mockResolvedValue({ stdout: "ffmpeg test" }) }));
 vi.mock("@superimg/node", () => ({
-  getRuntimeStatus: vi.fn().mockResolvedValue({ browsersPath: "/browser", browsersPathSource: "test" }),
-  chromiumHealth: vi.fn().mockReturnValue({ status: "ok" }),
+  doctor: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("../utils/find-project-root.js", () => ({ findProjectRoot: () => "/fake-project" }));
 vi.mock("../utils/discover-videos.js", () => ({ discoverVideos: () => [] }));

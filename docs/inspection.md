@@ -306,11 +306,7 @@ from browser measurements. Complex paint and opaque content remain unverified.
 See the [Vector drawing guide](vector-drawing.md) for the geometry warnings
 and the `Html()` acknowledgement.
 
-`just cli inspect report media.media.ts --rendered-layout` opts into a Node Chromium
-measurement at the selected frame, edition and data. It uses prepared resources
-and fulfilled resolution. Ordinary semantic inspection remains browser-free;
-hosts without that capability report its absence explicitly. Inspect metadata
-retains rendered observations; check reports retain findings and coverage.
+The native CLI reports structural measurements. Use the live player for DOM geometry and page traces.
 
 Add `--profile` to `check` or `inspect` for a separate JSON diagnostics record on
 stderr. It contains command-local inclusive phase durations, invocation counts,
@@ -319,10 +315,7 @@ and evaluation have separate counts; reusing a prepared value adds no compiler
 invocations. Durations can overlap and must not be summed. `wallTimeMs` covers
 the command action and its module load; `processElapsedMs` includes Node startup
 through the final observation. The benchmark launcher measures process exit and
-build orchestration separately. With `--rendered-layout`, `--trace` records an optional
-Playwright trace ZIP and reports its artifact directory. Tracing is off by default.
-Bounded console/error/request observations cover the operation window; they do
-not turn browser text or request failures into a visual verdict.
+build orchestration separately.
 
 ## Checking a cut before delivery
 

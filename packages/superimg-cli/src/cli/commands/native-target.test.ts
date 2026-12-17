@@ -1,3 +1,5 @@
+import { readMediaArtifact } from "@superimg/core/ir-node";
+import { evaluateNativeTimeline } from "@superimg/core/runtime";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -210,6 +212,107 @@ describe("--target native check and compile", { concurrent: false }, () => {
     expect(swiftSrc).toContain("public enum Trigger: String");
     expect(compileReport.zeroJsTimelinePath).toBeDefined();
     expect(existsSync(compileReport.zeroJsTimelinePath!)).toBe(true);
+  }, 30_000);
+
+  it.each([24, 60])("checks every encoded frame of a loop at %i fps, including a one-frame jump", async fps => {
+    const { root, path } = await createTemplate("loop", `
+      import { video, Frame } from "@foxworth/superimg";
+      export default video({
+        size: { width: 320, height: 180 }, fps: ${fps}, duration: "121f", temporal: "loop",
+        render(ctx) {
+          return Frame({ width: 320, height: 180 },
+            Frame({ id: "dot", width: 5, height: 5, fill: "#123456",
+              x: ctx.time.frame === 1 ? 200 : ctx.time.next }));
+        },
+      });
+    `);
+    const report = await runCompile(path, { target: "native", zeroJs: true, output: join(root, "loop.superimg") });
+    expect(report).toMatchObject({ zeroJsStatus: "exact", zeroJsFramesChecked: 121 });
+    const timeline = JSON.parse(await readFile(report.zeroJsTimelinePath!, "utf8"));
+    expect(timeline.duration).toBeCloseTo(121 / fps, 12);
+    expect(timeline.fps).toBe(fps);
+    for (let i = 0; i < 121; i++) {
+      const frame = evaluateNativeTimeline(timeline, i / fps);
+      expect(frame.ops[0]!.bounds.x).toBeCloseTo(i === 1 ? 200 : (i + 1) % 121, 9);
+    }
+  }, 30_000);
+
+  it("keeps the artifact but publishes no timeline when a transient node appears between old samples", async () => {
+    const { root, path } = await createTemplate("flash", `
+      import { video, Frame } from "@foxworth/superimg";
+      export default video({
+        size: { width: 100, height: 100 }, fps: 60, duration: "121f",
+        render(ctx) {
+          return Frame({ id: "stage", width: 100, height: 100, fill: "#000000" },
+            ctx.time.frame === 1 ? Frame({ id: "flash", width: 10, height: 10, fill: "#ffffff" }) : null);
+        },
+      });
+    `);
+    const report = await runCompile(path, { target: "native", zeroJs: true, output: join(root, "flash.superimg") });
+    expect(report).toMatchObject({ ok: true, zeroJsStatus: "unsupported", zeroJsReason: "DYNAMIC_TOPOLOGY_COUNT" });
+    expect(report.zeroJsTimelinePath).toBeUndefined();
+    expect(existsSync(join(report.path, "timeline.sidl.json"))).toBe(false);
+    expect(existsSync(join(report.path, "program.mjs"))).toBe(true);
+  }, 30_000);
+
+  it("compiles prepared.json into the .superimg bundle with --prepared and --prepared-options", async () => {
+    const outRoot = await mkdtemp(join(tmpdir(), "superimg-native-prepared-"));
+    roots.push(outRoot);
+    const outDir = join(outRoot, "LaunchCard.superimg");
+    const launchCard = join(REPO_ROOT, "examples/apple-swiftui-demo/scene/LaunchCard.media.ts");
+    const optionsFile = join(REPO_ROOT, "examples/apple-swiftui-demo/scene/LaunchCard.options.json");
+
+    const report = await runCompile(launchCard, {
+      target: "native",
+      output: outDir,
+      preparedOptions: optionsFile,
+      json: true,
+    });
+    expect(report).toMatchObject({
+      ok: true,
+      target: "native",
+      nativePortable: true,
+      preparedStatus: "exact",
+      preparedFrames: 180,
+    });
+    expect(report.preparedScenePath).toBe(join(outDir, "prepared.json"));
+    expect(existsSync(report.preparedScenePath!)).toBe(true);
+    expect(report.preparedVariants?.length).toBe(6);
+    const prepared = JSON.parse(await readFile(report.preparedScenePath!, "utf8"));
+    expect(prepared.version).toBe(1);
+    expect(prepared.frames).toBe(180);
+    expect(prepared.fps).toBe(60);
+
+    // Verify prepared.json is hashed inside artifact.json and passes full manifest verification.
+    const verified = await readMediaArtifact(outDir);
+    expect(verified.manifest.artifactHash).toBe(report.artifactHash);
+    expect(verified.manifest.files.some((file) => file.path === "prepared.json")).toBe(true);
+    await writeFile(report.preparedScenePath!, '{"tampered":true}', "utf8");
+    await expect(readMediaArtifact(outDir)).rejects.toThrow(/mismatch/i);
+  }, 60_000);
+
+  it("keeps the .superimg artifact and reports unsupported when --prepared cannot prepare a looping scene", async () => {
+    const { root, path } = await createTemplate("loop-prepared", `
+      import { video, Frame } from "@foxworth/superimg";
+      export default video({
+        size: { width: 120, height: 120 }, fps: 30, duration: "10f", temporal: "loop",
+        render(ctx) {
+          return Frame({ id: "stage", width: 120, height: 120, fill: "#000000" },
+            Frame({ id: "dot", width: 8, height: 8, fill: "#ffffff", x: ctx.time.frame * 4 }));
+        },
+      });
+    `);
+    const report = await runCompile(path, {
+      target: "native",
+      prepared: true,
+      output: join(root, "loop-prepared.superimg"),
+    });
+    expect(report.ok).toBe(true);
+    expect(report.preparedStatus).toBe("unsupported");
+    expect(report.preparedReason).toBeTruthy();
+    expect(report.preparedScenePath).toBeUndefined();
+    expect(existsSync(join(report.path, "prepared.json"))).toBe(false);
+    expect(existsSync(join(report.path, "program.mjs"))).toBe(true);
   }, 30_000);
 
   it("rejects unknown --target values", async () => {

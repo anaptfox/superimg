@@ -58,7 +58,7 @@ after changing its packages, even when the browser remains open.
 
 The ordinary dev **Inspector** can Capture media, Use as baseline, Compare media
 and Save evidence without browser automation. It labels SnapDOM rasterization
-separately from Chromium screenshot capture. Saved evidence includes image bytes,
+separately from page screenshot capture. Saved evidence includes image bytes,
 hash, consistency/freshness and SnapDOM warnings/geometry after export completes.
 Node selection shows canonical identity, bounds, computed typography, source
 mapping and detail pixels. Technical findings must match accepted source/frame.

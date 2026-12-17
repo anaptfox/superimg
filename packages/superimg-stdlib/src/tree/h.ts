@@ -17,6 +17,33 @@ export function isMediaElement(value: unknown): value is MediaElement {
   );
 }
 
+/**
+ * Fail-loud runtime guard for boundaries that expect a portable `MediaElement`
+ * tree (created by `Frame`, `Stack`, `Text`, `Fill`, `Vector`, etc.).
+ */
+export function assertMediaElement(
+  value: unknown,
+  caller = "render()",
+): asserts value is MediaElement {
+  if (isMediaElement(value)) return;
+  if (typeof value === "string") {
+    const trimmed = value.trimStart();
+    const looksLikeMarkup = trimmed.startsWith("<");
+    const kind = trimmed.startsWith("<svg")
+      ? "a raw SVG string"
+      : looksLikeMarkup
+        ? "a raw HTML/SVG string"
+        : "a string";
+    throw new TypeError(
+      `${caller} returned ${kind} instead of a portable MediaElement tree. Return composed primitives (Frame, Stack, Text, Fill, Vector/vector.*) instead of raw markup strings — or wrap non-portable third-party HTML in Html({ html }).`,
+    );
+  }
+  const actual = value === null ? "null" : Array.isArray(value) ? "array" : typeof value;
+  throw new TypeError(
+    `${caller} returned ${actual} instead of a portable MediaElement tree. Return a MediaElement created by Frame, Stack, Text, Fill, or Vector.`,
+  );
+}
+
 function flattenChildren(children: readonly MediaChild[]): MediaChild[] {
   const out: MediaChild[] = [];
   for (const child of children) {

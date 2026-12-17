@@ -114,7 +114,7 @@ SnapDOM DOM rasterization and the same portable accepted-capture guard; it does
 not require agent-browser. The packet pairs output bytes with copied warnings,
 frozen capture geometry, requested/actual sizing and a bounded DOM context.
 Warnings are read after export/context completes. Backend identity distinguishes
-these captures from Chromium screenshot evidence.
+these captures from page screenshot evidence.
 
 Choose **Use as baseline**, make the edit through normal HMR, capture again, then
 **Compare media**. Selection, frame, canvas and backend must remain comparable.
@@ -142,7 +142,7 @@ The wrapper adds no retry. Upstream 0.39.1 does not replay mutations after reque
 bytes were sent; it can retry read-only commands and failures before sending.
 Inspect the resulting page state before another input when an outcome is unknown.
 Inspect changed configuration, replaced daemons and failed preview servers before
-continuing. Chromium launch denial is not a reason to reinstall the browser.
+continuing.
 Leave a requested live browser open. Close only the owned session:
 `agent-browser --session my-inspection close`.
 
@@ -156,7 +156,7 @@ errors and transport failures remain separate observations.
 
 Use `--trace` only when diagnosing a capture. It records a Chrome JSON trace around
 selection/capture and saves `trace.json`, including a trace-stop error if one
-occurs. Node host opt-in inspection traces are separately labeled Playwright ZIPs.
+occurs.
 Recording must start before a failure to preserve its activity, and trace overhead
 belongs outside ordinary benchmark trials.
 
@@ -174,10 +174,3 @@ install a fake browser clock in latency measurements. Use the
 and compatible baselines. The native headed browser remains the baseline live
 view; stream viewers have separate qualification. A live session does not imply
 background monitoring.
-
-The unavailable-WebMCP acceptance fixture also passes
-`--args --disable-blink-features=WebMCP`. agent-browser's `--no-webmcp` disables
-its observation and experimental enable flags; it does not guarantee that a
-newer Chromium hides the page API. The fixture records its explicit launch
-configuration and checks API absence, an empty native catalog and working
-ordinary JavaScript playback.

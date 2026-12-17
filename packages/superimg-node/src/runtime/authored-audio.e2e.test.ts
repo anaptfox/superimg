@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createRuntime, startExport } from "@superimg/core/runtime";
 import { MEDIA_ELEMENT, video, type MediaElement } from "@superimg/types";
-import type { PlaywrightEngine } from "@superimg/playwright/engine";
-import { NodeVideoEncoder } from "@superimg/playwright";
+import type { DocumentEngine } from "./adapter.js";
+import { NodeVideoEncoder } from "@superimg/encode/node-encoder";
 import sharp from "sharp";
 import { ALL_FORMATS, AudioSampleSink, BufferSource, Input } from "mediabunny";
 import { registerDtsDecoder } from "@mediabunny/dts";
@@ -64,7 +64,7 @@ function authoredVideo() {
   });
 }
 
-function audioEngine(): PlaywrightEngine {
+function audioEngine(): DocumentEngine {
   const screenshot = sharp({ create: { width: 16, height: 16, channels: 4, background: "black" } }).png().toBuffer();
   return {
     async init() {},
@@ -79,7 +79,7 @@ function audioEngine(): PlaywrightEngine {
       };
     },
     async dispose() {},
-  } as unknown as PlaywrightEngine;
+  } as unknown as DocumentEngine;
 }
 
 function wavDataUrl(): string {

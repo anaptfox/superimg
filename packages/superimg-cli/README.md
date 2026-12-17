@@ -16,7 +16,7 @@ superimg export ./board.arrange.json --for 1920x1080.png --json
 superimg export ./board.arrange.json --for 1920x1080.png --at 4s --json
 ```
 
-`check` reports **admission only**, without launching Chromium or reading
+`check` reports **admission only**, without rasterizing frames or reading
 specimen assets. Export also performs admission and runtime preflight, so a
 separate check is optional.
 

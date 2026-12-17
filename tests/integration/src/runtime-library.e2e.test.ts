@@ -7,7 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, describe, expect, it } from "vitest";
 import { Fill, Frame, Html, Stack, Text, image, video, googleFont } from "@foxworth/superimg";
-import { doctor, isSuperImgError, render, renderResponse, setup, shutdown } from "@foxworth/superimg/runtime";
+import { doctor, isSuperImgError, render, renderResponse, shutdown } from "@foxworth/superimg/runtime";
 import { renderToHtml } from "@foxworth/superimg/runtime/html";
 
 const execFile = promisify(execFileCb);
@@ -145,7 +145,7 @@ await render(card, { as: "png", data: { title: "Hi" } });
 console.log("OK");
 `;
 
-const missingChromiumScript = `
+const unsupportedHtmlScript = `
 import { Fill, Frame, Html, image } from ${JSON.stringify(indexUrl)};
 import { render } from ${JSON.stringify(runtimeUrl)};
 const card = image({
@@ -154,7 +154,7 @@ const card = image({
     return Frame(
       { width: 64, height: 64 },
       Fill({ color: "#F4F1EA" }),
-      Html({ width: 64, height: 64, html: "<div id='force-chromium' style='color:#111827'>x</div>" }),
+      Html({ width: 64, height: 64, html: "<div id='force-html' style='color:#111827'>x</div>" }),
     );
   },
 });
@@ -174,13 +174,8 @@ try {
 `;
 
 describe("superimg runtime as a library", () => {
-  let emptyBrowsers: string | undefined;
-
   afterAll(async () => {
     await shutdown();
-    if (emptyBrowsers !== undefined) {
-      await rm(emptyBrowsers, { recursive: true, force: true });
-    }
   });
 
   it("renders a png with no init()", async () => {
@@ -254,12 +249,8 @@ describe("superimg runtime as a library", () => {
     expect(result.elapsedMs).toBeLessThanOrEqual(15_000);
   });
 
-  it("reports CHROMIUM_MISSING when the browsers path is an empty repo dir", async () => {
-    emptyBrowsers = await mkdtemp(join(repoRoot, "tests/integration/.e2e-browsers-"));
-    const result = await runNode(missingChromiumScript, {
-      ...process.env,
-      SUPERIMG_BROWSERS_PATH: emptyBrowsers,
-    }, 30_000);
+  it("rejects Html without a provider", async () => {
+    const result = await runNode(unsupportedHtmlScript, process.env, 30_000);
     let parsed: { code?: unknown; installCommand?: unknown } = {};
     try {
       parsed = JSON.parse(result.stdout) as { code?: unknown; installCommand?: unknown };
@@ -267,16 +258,15 @@ describe("superimg runtime as a library", () => {
       parsed = {};
     }
 
-    expect(parsed.code, `exit ${result.code} timedOut ${result.timedOut}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`).toBe("CHROMIUM_MISSING");
-    expect(String(parsed.installCommand), result.stdout).toContain("superimg setup");
+    expect(parsed.code, `exit ${result.code} timedOut ${result.timedOut}\nstdout: ${result.stdout}\nstderr: ${result.stderr}`).toBe("UNSUPPORTED_NATIVE_PAINT");
+    expect(parsed.installCommand).toBeNull();
   });
 
-  it("doctor reports a usable chromium runtime", async () => {
+  it("doctor reports a usable native runtime", async () => {
     const report = await doctor();
 
     expect(report.ok).toBe(true);
-    expect(report.chromium.status).toBe("ok");
-    expect(setup).toBeTypeOf("function");
+    expect(report.renderer).toBe("native");
   });
 
   it("profiles one actual CLI check dispatch", async () => {

@@ -233,8 +233,13 @@ export function compareObservations(
       }
     }
   }
-  const evidence = { changes, before, after, missing, matched };
+  const scope: TrajectoryDiffReport["scope"] = {
+    fields: ["bounds", "opacity", "text", "overlap", "clipping"],
+    moveThresholdPx: move, opacityThreshold: opacity, overlapAreaThreshold: area,
+    normalizeCanvas: options.normalizeCanvas ?? false,
+  };
+  const evidence = { changes, before, after, missing, matched, scope };
   if (missing.length) return { ...evidence, status: "incomplete" };
   if (changes.length) return { ...evidence, status: "changed" };
-  return { ...evidence, status: "equal" };
+  return { ...evidence, status: "unchanged-at-samples" };
 }

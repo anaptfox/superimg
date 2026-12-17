@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import { preview } from "vite";
 import { createHash } from "node:crypto";
 import { readFileSync, readdirSync, mkdirSync, writeFileSync, existsSync, statSync } from "node:fs";
@@ -16,16 +16,15 @@ it.skipIf(process.env.SUPERIMG_STUDIO_PERF !== "1")("records production Studio i
   mkdirSync(output, { recursive: true });
   const fingerprint = () => [...["../../packages/superimg-interactive/src/InteractivePlayer.tsx", "../../packages/superimg-interactive/src/scene-controller.ts", "tests/scene-studio.performance.browser.test.ts", "tests/scene-studio.performance.test.ts", "tests/scene-studio.performance.config.ts"], ...["dist", "src"].flatMap(directory => readdirSync(resolve(root, directory), { recursive: true, withFileTypes: true }).filter(item => item.isFile()).map(item => resolve(item.parentPath, item.name)))].map(path => ({ path, sha256: createHash("sha256").update(readFileSync(resolve(root, path))).digest("hex") }));
   const beforeSources = fingerprint();
-  if (process.env.SUPERIMG_BROWSERS_PATH) process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.SUPERIMG_BROWSERS_PATH;
   const server = await preview({ root, configFile: resolve(root, "vite.config.ts"), logLevel: "error", preview: { host: "127.0.0.1", port: 0 } });
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let browser: Awaited<ReturnType<typeof launchWebKit>> | undefined;
   const rows: unknown[] = [];
   const pageErrors: { run: number; operation: string; message: string }[] = [];
   let completed = false;
   let failure: string | undefined;
   const buildLogs = ["build-render.log", "build-studio.log", "check-final.log"].map(name => ({ name, ...(existsSync(resolve(output, "..", name)) ? { sha256: createHash("sha256").update(readFileSync(resolve(output, "..", name))).digest("hex"), modifiedAt: statSync(resolve(output, "..", name)).mtime.toISOString() } : { missing: true }) }));
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     for (let run = 0; run < 3; run++) {
       const context = await browser.newContext({ viewport: { width: 1440, height: 1100 }, reducedMotion: "reduce" });
       const page = await context.newPage();
@@ -134,7 +133,7 @@ it.skipIf(process.env.SUPERIMG_STUDIO_PERF !== "1")("records production Studio i
     try {
       const afterSources = fingerprint();
       if (JSON.stringify(afterSources) !== JSON.stringify(beforeSources)) { completed = false; failure = "Source or artifact drift during run"; }
-      writeFileSync(resolve(output, "baseline.json"), JSON.stringify({ completed, status: completed ? pageErrors.length ? "completed-with-pageerrors" : "completed" : "failed-partial", failure, pageErrors, buildLogs, browser: browser?.version(), viewport: [1440, 1100], reducedMotion: "reduce", mode: "production preview", cache: "3 fresh contexts in one browser process; navigation fetches not explicitly cache-disabled", boundary: "Playwright driver action through DOM semantic/readiness condition; includes automation/polling, not accepted-frame, paint or INP latency", rows, beforeSources, afterSources }, null, 2), { flag: "wx" });
+      writeFileSync(resolve(output, "baseline.json"), JSON.stringify({ completed, status: completed ? pageErrors.length ? "completed-with-pageerrors" : "completed" : "failed-partial", failure, pageErrors, buildLogs, browser: browser?.version(), viewport: [1440, 1100], reducedMotion: "reduce", mode: "production preview", cache: "3 fresh contexts in one browser process; navigation fetches not explicitly cache-disabled", boundary: "WebKit driver action through DOM semantic/readiness condition; includes automation/polling, not accepted-frame, paint or INP latency", rows, beforeSources, afterSources }, null, 2), { flag: "wx" });
       expect(afterSources).toEqual(beforeSources);
     } finally {
       try { await browser?.close(); }

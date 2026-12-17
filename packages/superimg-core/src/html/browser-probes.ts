@@ -35,7 +35,7 @@ export interface BrowserResourceProbeInput extends BrowserProbeTarget {
 }
 export interface BrowserResourceProbeResult { ok: boolean; open: string[]; error?: string; aborted?: boolean }
 
-/** Self-contained so Playwright can serialize this same function into its page. */
+/** Self-contained so a document host can serialize the probe into its page. */
 export async function waitForBrowserResources(input: BrowserResourceProbeInput): Promise<BrowserResourceProbeResult> {
   const doc = input.document ?? input.root?.ownerDocument ?? document;
   const view = doc.defaultView;

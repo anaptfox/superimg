@@ -277,6 +277,7 @@ describe("package.json exports map", () => {
     const keys = Object.keys(pkg.exports);
     for (const required of [
       ".",
+      "./pixel",
       "./stdlib",
       "./compose",
       "./scene",

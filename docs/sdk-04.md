@@ -50,15 +50,15 @@ On a rendering host, use `const bundle = await exportMedia(plan)` from `/runtime
 
 - `planOutputs` accepts one deterministic definition. Use `for` for exact delivery targets or `editions` and `format` for authored canvases. The root edition has the coordinate `default`. Match targets by edition, variant and rendition IDs. The planner sorts variants.
 - Select variants explicitly when several are declared. Without a selection the base content is used. Square export requires square artwork. Alternate dimensions preserve the clock. A shorter cut needs its own timing.
-- The plan snapshots sample and variant data. Keep render closures pure and referenced assets stable. Planning cannot certify codec availability or the final pixels.
+- Explicit edition IDs survive a size collision with the root. A size-only request keeps the default artwork on an exact root match. The plan snapshots sample, selected input and variant data. Keep render closures pure and referenced assets stable. Planning cannot certify codec availability or the final pixels.
 
 ## Compare observed frames
 
-Before 0.4, a comparison could look equal if one side ran out of samples. Replace checks of `diff.equal` or an empty changes array with a switch on `diff.status`.
+Replace `diff.equal`, `diff.status === "equal"` and checks for an empty changes array with a switch on `diff.status`. Inspect `diff.scope` for the fields and thresholds compared. For a specific drawing revision or an encoded delivery, see [checkEdit and openMovie](api.md#check-a-revision-and-inspect-the-delivered-movie).
 
 | Status | Meaning |
 | --- | --- |
-| `equal` | All requested pairs were comparable and no tracked change crossed the thresholds. |
+| `unchanged-at-samples` | All requested pairs were comparable and no tracked change crossed the thresholds. |
 | `changed` | Coverage was complete and at least one tracked property changed. |
 | `incomplete` | Examine `missing` and any observed `changes`. Resample before accepting the edit. |
 
@@ -155,4 +155,4 @@ node scripts/migrate-04.mjs --write path/to/consumer/src
 
 Review unscoped packages, generated source strings and ambiguous re-exports manually. For deck playback import `defineDeck` and `isDeck` from `@foxworth/podium` and `mountDeck` from `@foxworth/podium/player`. After `const view = mountDeck(container, deck)`, await `view.session.ready`, attach `view.inspection`, preserve `view.session.getState().currentId` across reloads and call `view.dispose()` on teardown. Check the Podium peer range before upgrading.
 
-Review CLI interaction callers against `@foxworth/superimg-interactions`. The Node `/plugins` entry requires `@foxworth/boundary@^0.2.0` and `@foxworth/sigil@^0.1.0` alongside the matching SDK.
+Review CLI interaction callers against `@foxworth/superimg-interactions`. The Node `/plugins` entry requires `@foxworth/boundary@^0.3.0` and `@foxworth/sigil@^0.5.0-rc.2` alongside the matching SDK. Author sealed transforms with `@foxworth/superimg-node/plugin-authoring`; its `ask` constructors fix edit proposals to request mode and `SuperImgPluginAsk` is derived from them with `AskOf`. Inline plugin `source` now builds as a single guest file (`imports: "guest-only"`, only static `@foxworth/sigil/mod` imports); pass `imports: "project"` or use `entryPath` for project-relative imports. A guest-only `source` may also import exactly the host modules listed in `helpers` (paths resolve from `projectRoot`; a custom list replaces the SDK default, so add `"@foxworth/sigil/mod": true` to keep it) and can be wrapped by an `adapter: { path, export }`. Formatted receipts include the bundle's SHA-256 fingerprint. Runners use managed temporary images (`imageRoot` sets their parent; `imageDir` keeps a caller-owned persistent directory). Transform results attribute proposals through Sigil's validated `proposalRef` (`id` + `proposalDigest`) and report proposals without one in `unattributedProposals`. `verifyPluginStateless` calls take `{ fn, input }`. Stateful plugins realize `step` (`defineStep` from `/plugin-authoring`): `host.stepPlugin(id, { scope, event, shouldCommit? })` runs the export, its asks and the state commit in one Sigil `runLocked` turn per scope, so concurrent steps on a scope never lose an update. `getPluginState`, `restorePluginState` and `clearPluginState` manage per-scope state, `maxStateBytes` caps it, and `inspectorView` receives the scope's committed `state`. Persisting state across restarts stays with the host.

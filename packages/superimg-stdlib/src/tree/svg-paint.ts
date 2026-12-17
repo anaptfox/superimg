@@ -271,6 +271,7 @@ interface StyleScan {
   borderInvalid: boolean;
   borderRadius?: number;
   borderRadiusInvalid: boolean;
+  scale?: number;
   motion?: SvgMotion;
   unsupportedStyle: string[];
   rawStyle: boolean;
@@ -322,6 +323,16 @@ function absorbStyleDeclaration(scan: StyleScan, key: string, value: unknown): b
     if (typeof value === "number" && Number.isFinite(value) && value >= 0) scan.borderRadius = value;
     else scan.borderRadiusInvalid = true;
     return true;
+  }
+  if (key === "transform" && typeof value === "string") {
+    const m = value.trim().match(/^scale\(\s*([+-]?(?:\d+\.?\d*|\.\d+))\s*\)$/);
+    if (m) {
+      const s = Number(m[1]);
+      if (Number.isFinite(s)) {
+        scan.scale = (scan.scale ?? 1) * s;
+        return true;
+      }
+    }
   }
   return false;
 }
@@ -392,12 +403,20 @@ export function resolvePaint(el: MediaElement): ResolvedPaint {
     scan.opacity = undefined;
   }
   const propMotion = readMotion(el.props.motion);
-  const motion = propMotion ?? scan.motion;
+  let motion = propMotion ?? scan.motion;
   if (propMotion && scan.motion) {
     motion!.opacity = propMotion.opacity * scan.motion.opacity;
   } else if (propMotion && scan.opacity !== undefined) {
     motion!.opacity = propMotion.opacity * scan.opacity;
     scan.opacity = undefined;
+  }
+  if (scan.scale !== undefined) {
+    if (motion) {
+      motion = { ...motion, scale: motion.scale * scan.scale };
+    } else {
+      motion = { x: 0, y: 0, scale: scan.scale, rotate: 0, opacity: scan.opacity ?? 1, blur: 0, filter: "" };
+      scan.opacity = undefined;
+    }
   }
 
   let gradient: ParsedGradient | undefined;

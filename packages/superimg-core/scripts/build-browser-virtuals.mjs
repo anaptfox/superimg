@@ -144,6 +144,7 @@ async function main() {
   requireFile(join(stdlibDist, "code", "index.js"), "stdlib code/index.js");
   requireFile(join(stdlibDist, "cue", "index.js"), "stdlib cue");
   requireFile(join(stdlibDist, "text.js"), "stdlib text.js");
+  requireFile(join(stdlibDist, "pixel.js"), "stdlib pixel");
   requireFile(join(stdlibDist, "charts", "index.js"), "stdlib charts");
 
   console.log("Building browser virtual modules from real sources...");
@@ -158,6 +159,7 @@ async function main() {
     stdlibBarrelCode,
     arrangeCode,
     sceneCode,
+    pixelCode,
     chartsCode,
     stdlibCode,
     codeStudioCode,
@@ -169,6 +171,7 @@ async function main() {
     bundleEntry(join(stdlibDist, "index.js"), "stdlib barrel"),
     bundleEntry(join(stdlibDist, "arrange", "index.js"), "arrange"),
     bundleEntry(join(stdlibDist, "tree", "index.js"), "scene"),
+    bundleEntry(join(stdlibDist, "pixel.js"), "pixel"),
     bundleEntry(join(stdlibDist, "charts", "index.js"), "charts"),
     bundleEntry(join(stdlibDist, "code.js"), "stdlib code"),
     bundleEntry(join(stdlibDist, "code", "index.js"), "code studio"),
@@ -186,6 +189,7 @@ async function main() {
     "\0stdlib-code-studio": codeStudioCode,
     "\0stdlib-cue": readFileSync(join(stdlibDist, "cue", "index.js"), "utf8"),
     "\0stdlib-text": readFileSync(join(stdlibDist, "text.js"), "utf8"),
+    "\0stdlib-pixel": pixelCode,
     "\0stdlib-charts": chartsCode,
     "\0stdlib-noop": "export {}",
   };

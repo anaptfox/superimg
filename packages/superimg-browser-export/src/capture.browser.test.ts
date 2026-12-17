@@ -7,7 +7,7 @@ function pixel(image: ImageData, x: number, y: number): readonly number[] {
   return Array.from(image.data.slice(offset, offset + 4));
 }
 
-describe("SnapDOM capture in Chromium", () => {
+describe("SnapDOM capture in WebKit", () => {
   it("captures text, SVG, and canvas pixels with explicit CSS-region dimensions", async () => {
     const root = document.createElement("div");
     root.style.cssText = "position:fixed;left:0;top:0;box-sizing:border-box;width:120px;height:80px;background:#102030;color:white;font:20px sans-serif;padding:10px";

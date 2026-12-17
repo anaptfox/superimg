@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { afterEach, expect, it, vi } from 'vitest';
-import { chromium, type Browser } from 'playwright';
+import { launchWebKit, type Browser } from '../../../scripts/webkit-runner.mjs';
 import { startDevServer, type DevServer } from './dev-server.js';
 import { bundleMediaProgramPair } from '@superimg/core/bundler';
 vi.mock(import('@superimg/core/bundler'), async (original) => {
@@ -137,8 +137,8 @@ it('home collection pages keep source snapshots and tab selections isolated thro
     const dir = join(fixture.root, name);
     await mkdir(dir);
     await writeFile(join(dir, 'entries.server.ts'), `import { appendFileSync } from 'node:fs';\nexport function entries() { appendFileSync(new URL('./provider.log', import.meta.url), 'called\\n'); return [{ id: '${name}-one', title: '${label} one' }, { id: '${name}-two', title: '${label} two' }]; }`);
-    await writeFile(join(dir, 'render.ts'), `import { Html } from '@foxworth/superimg';\nexport function render(ctx) { return Html({ width: 'fill', height: 'fill', html: '<main>' + ctx.data.title + '</main>' }); }`);
-    await writeFile(join(dir, `${name}.media.ts`), `import { collection, image } from '@foxworth/superimg';\nimport { entries } from './entries.server';\nimport { render } from './render';\nexport default collection({ entries, media: image({ size: { width: 64, height: 64 }, render }) });`);
+    await writeFile(join(dir, 'render.ts'), `import { Text } from '@foxworth/superimg';\nexport function render(ctx) { return Text({ size: 10 }, ctx.data.title); }`);
+    await writeFile(join(dir, `${name}.media.ts`), `import { collection, image } from '@foxworth/superimg';\nimport { entries } from './entries.server';\nimport { render } from './render';\nexport default collection({ entries, media: image({ size: { width: 64, height: 64 }, background: "#fff", render }) });`);
   }
   const listener = createServer();
   await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -189,7 +189,7 @@ it('home collection pages keep source snapshots and tab selections isolated thro
   expect(await exported.json()).toMatchObject({ schemaVersion: 0, targetId: 'project-output', publicationId: expect.any(String), manifestDigest: expect.any(String), manifest: expect.any(Object) });
   expect((await readFile(join(fixture.root, 'alpha', 'provider.log'), 'utf8')).trim().split('\n')).toHaveLength(1);
   expect((await readFile(join(fixture.root, 'beta', 'provider.log'), 'utf8')).trim().split('\n')).toHaveLength(1);
-  await writeFile(join(fixture.root, 'alpha', 'render.ts'), `import { Html } from '@foxworth/superimg';\nexport function render(ctx) { return Html({ width: 'fill', height: 'fill', html: '<main>Changed ' + ctx.data.title + '</main>' }); }`);
+  await writeFile(join(fixture.root, 'alpha', 'render.ts'), `import { Text } from '@foxworth/superimg';\nexport function render(ctx) { return Text({ size: 10 }, 'Changed ' + ctx.data.title); }`);
   expect(await (await fetch(tabA)).json()).toMatchObject({ sourceKind: 'collection', previewKind: 'collection-unavailable', collection: { stale: true, snapshotId: null } });
 });
 
@@ -204,12 +204,12 @@ export function entries() {
   appendFileSync(new URL('./provider.log', import.meta.url), 'called\\n');
   return JSON.parse(readFileSync(new URL('./rows.json', import.meta.url), 'utf8'));
 }`);
-  await writeFile(join(sourceDir, 'render.ts'), `import { Html } from '@foxworth/superimg';
-export function render(ctx) { return Html({ width: 'fill', height: 'fill', html: '<main>' + ctx.data.title + '</main>' }); }`);
+  await writeFile(join(sourceDir, 'render.ts'), `import { Text } from '@foxworth/superimg';
+export function render(ctx) { return Text({ size: 10 }, ctx.data.title); }`);
   await writeFile(join(sourceDir, 'cards.media.ts'), `import { collection, image } from '@foxworth/superimg';
 import { entries } from './entries.server';
 import { render } from './render';
-export default collection({ entries, media: image({ size: { width: 64, height: 64 }, render }) });`);
+export default collection({ entries, media: image({ size: { width: 64, height: 64 }, background: "#fff", render }) });`);
 
   const listener = createServer();
   await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -262,15 +262,15 @@ export default collection({ entries, media: image({ size: { width: 64, height: 6
   expect((await readFile(join(sourceDir, 'provider.log'), 'utf8')).trim().split('\n')).toHaveLength(2);
 });
 
-it('home UI materializes and exports two collection sources independently across tabs', async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)('home UI materializes and exports two collection sources independently across tabs', async () => {
   fixture.root = await mkdtemp(join(tmpdir(), 'superimg-home-tabs-'));
   await writeFile(join(fixture.root, 'package.json'), '{"type":"module"}');
   for (const [name, label] of [['alpha', 'Alpha'], ['beta', 'Beta']] as const) {
     const dir = join(fixture.root, name);
     await mkdir(dir);
     await writeFile(join(dir, 'entries.server.ts'), `import { appendFileSync } from 'node:fs';\nexport function entries() { appendFileSync(new URL('./provider.log', import.meta.url), 'called\\n'); return [{ id: '${name}-one', title: '${label} one' }, { id: '${name}-two', title: '${label} two' }]; }`);
-    await writeFile(join(dir, 'render.ts'), `import { Html } from '@foxworth/superimg';\nexport function render(ctx) { return Html({ width: 'fill', height: 'fill', html: '<main>' + ctx.data.title + '</main>' }); }`);
-    await writeFile(join(dir, `${name}.media.ts`), `import { collection, image } from '@foxworth/superimg';\nimport { entries } from './entries.server';\nimport { render } from './render';\nexport default collection({ entries, media: image({ size: { width: 64, height: 64 }, render }) });`);
+    await writeFile(join(dir, 'render.ts'), `import { Text } from '@foxworth/superimg';\nexport function render(ctx) { return Text({ size: 10 }, ctx.data.title); }`);
+    await writeFile(join(dir, `${name}.media.ts`), `import { collection, image } from '@foxworth/superimg';\nimport { entries } from './entries.server';\nimport { render } from './render';\nexport default collection({ entries, media: image({ size: { width: 64, height: 64 }, background: "#fff", render }) });`);
   }
   const listener = createServer();
   await new Promise<void>(resolve => listener.listen(0, '127.0.0.1', resolve));
@@ -278,7 +278,7 @@ it('home UI materializes and exports two collection sources independently across
   if (!address || typeof address === 'string') throw Error('Missing test port');
   await new Promise<void>(resolve => listener.close(() => resolve()));
   server = await startDevServer(undefined, { port: address.port, projectRoot: fixture.root });
-  browser = await chromium.launch({ headless: true });
+  browser = await launchWebKit({ headless: true });
   const context = await browser.newContext();
   const firstTab = await context.newPage();
   const secondTab = await context.newPage();

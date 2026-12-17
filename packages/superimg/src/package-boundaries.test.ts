@@ -211,7 +211,7 @@ describe("superimg package boundaries", () => {
   });
 
   it("enforces security rails: no --no-sandbox, no CI npm publish, and clean public dependency boundaries", () => {
-    for (const dir of ["packages/superimg-playwright/src", "packages/superimg-cli/src"]) {
+    for (const dir of ["packages/superimg-encode/src", "packages/superimg-cli/src"]) {
       for (const abs of listFilesRecursive(join(repoRoot, dir))) {
         if (!/\.(?:[cm]?[jt]sx?)$/u.test(abs) || /\.test\./u.test(abs)) continue;
         const code = readFileSync(abs, "utf8")

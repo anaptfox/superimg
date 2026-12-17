@@ -1,6 +1,6 @@
 /**
  * Frame-accurate embedded video for headless render.
- * Emits marked <img> placeholders; Playwright injects ffmpeg-extracted frames.
+ * Emits marked <img> placeholders; the host must supply decoded frames. Use Video for native export.
  */
 
 import { css } from "./tree/style-serialize.js";

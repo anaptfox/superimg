@@ -1,6 +1,6 @@
 //! Assemble a self-contained container runtime for OCI deploy context.
 //! Copies dist entry + local import closure + a production package.json so the
-//! image can `npm install` Linux-native deps (sharp and playwright).
+//! image can `npm install` Linux-native deps (Sharp and the media codecs).
 
 import {
   cpSync,
@@ -103,7 +103,6 @@ export function assembleOciRuntime(options: AssembleOciRuntimeOptions): {
   packageJsonPath: string;
   distDir: string;
   nodeVersion: string;
-  playwrightVersion: string;
 } {
   const distSrc = options.cliDistDir ?? defaultCliDistDir();
   if (!existsSync(join(distSrc, "container.js"))) {
@@ -162,7 +161,6 @@ export function assembleOciRuntime(options: AssembleOciRuntimeOptions): {
   return {
     files, packageJsonPath, distDir: distOut,
     nodeVersion: release.nodeVersion,
-    playwrightVersion: release.dependencies.playwright,
   };
 }
 

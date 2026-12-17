@@ -70,17 +70,37 @@ export function defineInteractive<TData = JsonObject>(
   input: DefineInteractiveInput<TData>,
 ): InteractiveDefinition<TData> {
   assertInteractiveInput(input);
+  const resolvedGuide: SceneGuide<TData> = input.guide ?? {
+    id: "live",
+    steps: [
+      {
+        id: "live",
+        label: "Live",
+        duration: "1s",
+        scene: {},
+      },
+    ],
+  };
   // Validate the complete guide at definition time, including duplicate ids,
   // positive durations, and the minimum one-frame-per-step invariant.
-  resolveInteractiveClock(input.guide);
+  resolveInteractiveClock(resolvedGuide);
   const size =
     input.size !== undefined ? resolveInteractiveSize(input.size) : undefined;
+  const resolvedSample =
+    input.sample !== undefined
+      ? input.sample
+      : input.inputs !== undefined
+        ? (input.inputs.defaults() as TData)
+        : undefined;
   const definition: InteractiveDefinition<TData> &
     NonNullable<CompileResult["interactive"]> = Object.freeze({
     kind: "interactive" as const,
-    guide: input.guide,
+    guide: resolvedGuide,
     ...(size !== undefined ? { size } : {}),
-    ...(input.sample !== undefined ? { sample: input.sample } : {}),
+    ...(resolvedSample !== undefined ? { sample: resolvedSample } : {}),
+    ...(input.inputs !== undefined ? { inputs: input.inputs } : {}),
+    ...(input.stateMachine !== undefined ? { stateMachine: input.stateMachine } : {}),
+    ...(input.stateKey !== undefined ? { stateKey: input.stateKey } : {}),
     render: input.render,
     createCompositionRuntime(
       this: InteractiveDefinition<TData> | void,
@@ -194,7 +214,8 @@ export interface RecordPathOptions extends LowerInteractiveOptions {
   /** Canvas size override (defaults to interactive definition size). */
   readonly size?: CanvasSize;
   /** Optional pure state machine evaluated against keyframe triggers/data at each frame. */
-  readonly stateMachine?: StateMachineDefinition;
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly stateMachine?: StateMachineDefinition<any, any>;
   /** Property key under `ctx.data` where the full `StateMachineEvaluation` is attached (default `"stateMachine"`). */
   readonly stateKey?: string;
 }
@@ -236,11 +257,22 @@ export function recordPath<TData extends Record<string, unknown> = Record<string
     throw new RangeError("recordPath() durationSeconds must be a positive finite number");
   }
 
+  const guideLayout = layoutInteractiveGuide(definition.guide, clock.durationSeconds, fps);
   const stepsById = new Map(definition.guide.steps.map((s) => [s.id, s]));
   const baseRuntime = lowerInteractiveRuntime(definition, {
     ...(options.sceneRenderer ? { sceneRenderer: options.sceneRenderer } : {}),
     ...(options.sceneStyle !== undefined ? { sceneStyle: options.sceneStyle } : {}),
   });
+
+  const resolvedStateMachine = options.stateMachine ?? definition.stateMachine;
+  const resolvedStateKey = options.stateKey ?? definition.stateKey ?? "stateMachine";
+  const stateEvents: StateMachineEvent[] = resolvedStateMachine
+    ? ordered.map((kf) => ({
+        atSeconds: kf.atSeconds,
+        ...(kf.trigger !== undefined ? { trigger: kf.trigger } : {}),
+        ...(kf.data ? { inputs: kf.data as Record<string, unknown> } : {}),
+      }))
+    : [];
 
   const media: VideoDefinition<TData> = {
     kind: "media",
@@ -250,7 +282,8 @@ export function recordPath<TData extends Record<string, unknown> = Record<string
     animated: true,
     ...(definition.mediaCapabilities?.version === 0
       ? { mediaCapabilities: definition.mediaCapabilities }
-      : {}),
+      : { mediaCapabilities: { version: 0 as const, names: ["director", "track"] } }),
+    [Symbol.for("superimg.stdlib-capability-source")]: definition,
     config: {
       width: size.width,
       height: size.height,
@@ -260,15 +293,12 @@ export function recordPath<TData extends Record<string, unknown> = Record<string
     },
     ...(definition.sample !== undefined ? { sample: definition.sample } : {}),
     render(ctx) {
-      const t = ctx.timeline.seconds;
-      const stateEvents: StateMachineEvent[] = options.stateMachine
-        ? ordered.map((kf) => ({
-            atSeconds: kf.atSeconds,
-            ...(kf.trigger !== undefined ? { trigger: kf.trigger } : {}),
-            ...(kf.data ? { inputs: kf.data as Record<string, unknown> } : {}),
-          }))
-        : [];
+      const t =
+        typeof ctx.timeline.seconds === "number"
+          ? ctx.timeline.seconds
+          : ctx.timeline.frame / fps;
       const baseData: Record<string, unknown> = {
+        ...((definition.inputs?.defaults() ?? {}) as Record<string, unknown>),
         ...((definition.sample ?? {}) as Record<string, unknown>),
         ...((ctx.data ?? {}) as Record<string, unknown>),
       };
@@ -294,19 +324,64 @@ export function recordPath<TData extends Record<string, unknown> = Record<string
         }
       }
 
-      if (options.stateMachine) {
+      if (resolvedStateMachine) {
         const evalResult = evaluateStateMachine(
-          options.stateMachine,
+          resolvedStateMachine,
           stateEvents,
           t,
           baseData,
         );
-        const stateKey = options.stateKey ?? "stateMachine";
         mergedData = {
           ...mergedData,
           ...evalResult.values,
-          [stateKey]: evalResult,
+          [resolvedStateKey]: evalResult,
         };
+      }
+
+      const guideStepData = interactiveStepAtFrame(guideLayout, ctx.timeline.frame)?.data;
+      const guideScene = interactiveSceneAtFrame(guideLayout, ctx.timeline.frame);
+      const effectiveScene = mergeSceneInput(guideScene, mergedScene);
+      const hasSceneOverrides =
+        effectiveScene.state !== undefined ||
+        (effectiveScene.operations !== undefined && effectiveScene.operations.length > 0) ||
+        effectiveScene.camera !== undefined;
+
+      // Fast portable path: when no semantic scene mutations or custom HTML
+      // scene renderer are active, invoke `definition.render()` directly so
+      // pure 7-primitive rigs stay 100% native-portable for browser-free MP4/PNG export.
+      if (!options.sceneRenderer && !hasSceneOverrides) {
+        const directData =
+          guideStepData && typeof guideStepData === "object"
+            ? {
+                ...mergedData,
+                ...(guideStepData as Record<string, unknown>),
+                ...ordered
+                  .filter((kf) => kf.atSeconds <= t + 1e-6)
+                  .reduce<Record<string, unknown>>((acc, kf) => {
+                    if (kf.step) {
+                      const s = stepsById.get(kf.step);
+                      if (s?.data && typeof s.data === "object") Object.assign(acc, s.data);
+                    }
+                    if (kf.data && typeof kf.data === "object") Object.assign(acc, kf.data);
+                    return acc;
+                  }, {}),
+                ...(resolvedStateMachine
+                  ? {
+                      ...((mergedData[resolvedStateKey] as { values?: Record<string, unknown> } | undefined)?.values ?? {}),
+                      [resolvedStateKey]: mergedData[resolvedStateKey],
+                    }
+                  : {}),
+              }
+            : mergedData;
+        const scene = createInteractiveSceneAuthoring(ctx.sceneId, {});
+        const direct = definition.render({
+          ...ctx,
+          data: directData as TData,
+          scene,
+        });
+        if (isMediaElement(direct) && scene.snapshot().nodes.length === 0) {
+          return direct;
+        }
       }
 
       baseRuntime.setInteractiveScene(mergedScene);
@@ -675,14 +750,66 @@ export function assertInteractiveDefinition<TData = unknown>(
   }
 }
 
+/** One mapped event entry returned by a `keyframesFromEvents()` mapper. */
+export interface MappedEventKeyframe<
+  TData extends Record<string, unknown> = Record<string, unknown>,
+> {
+  readonly atSeconds: number;
+  readonly trigger?: string;
+  readonly data?: Partial<TData>;
+  readonly step?: string;
+}
+
+/**
+ * Project an arbitrary timestamped event log (for example an Othermorrow Canon
+ * trace) into sorted `InteractivePathKeyframe[]` for `recordPath()`.
+ */
+export function keyframesFromEvents<
+  TEvent,
+  TData extends Record<string, unknown> = Record<string, unknown>,
+>(
+  events: readonly TEvent[],
+  mapEvent: (
+    event: TEvent,
+    index: number,
+  ) => MappedEventKeyframe<TData> | null | undefined,
+): InteractivePathKeyframe<TData>[] {
+  const mapped: { kf: InteractivePathKeyframe<TData>; idx: number }[] = [];
+  for (let idx = 0; idx < events.length; idx++) {
+    const raw = mapEvent(events[idx]!, idx);
+    if (raw === null || raw === undefined) continue;
+    if (
+      typeof raw.atSeconds !== "number" ||
+      !Number.isFinite(raw.atSeconds) ||
+      raw.atSeconds < 0
+    ) {
+      throw new RangeError(
+        `keyframesFromEvents() mapped event[${idx}].atSeconds must be a non-negative finite number`,
+      );
+    }
+    const atSeconds = raw.atSeconds === 0 ? 0 : raw.atSeconds;
+    const kf: InteractivePathKeyframe<TData> = {
+      atSeconds,
+      ...(raw.trigger !== undefined ? { trigger: raw.trigger } : {}),
+      ...(raw.data !== undefined ? { data: raw.data } : {}),
+      ...(raw.step !== undefined ? { step: raw.step } : {}),
+    };
+    mapped.push({ kf, idx });
+  }
+  mapped.sort((a, b) =>
+    a.kf.atSeconds !== b.kf.atSeconds ? a.kf.atSeconds - b.kf.atSeconds : a.idx - b.idx,
+  );
+  return mapped.map((entry) => entry.kf);
+}
+
 function assertInteractiveInput<TData>(
   input: DefineInteractiveInput<TData>,
 ): void {
   if (!input || typeof input !== "object") {
     throw new TypeError("defineInteractive() requires an options object");
   }
-  if (!input.guide || typeof input.guide !== "object") {
-    throw new TypeError("defineInteractive() requires a guide");
+  if (input.guide !== undefined && (!input.guide || typeof input.guide !== "object")) {
+    throw new TypeError("defineInteractive() guide must be an object when provided");
   }
   if (typeof input.render !== "function") {
     throw new TypeError("defineInteractive() requires render(ctx)");

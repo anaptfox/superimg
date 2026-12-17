@@ -13,6 +13,15 @@ import {
 } from './text';
 
 describe('truncate', () => {
+  it('respects a maximum length of zero', () => {
+    expect(truncate('Hello', 0)).toBe('');
+  });
+
+  it('clips long suffixes without splitting a surrogate pair', () => {
+    expect(truncate('Hello', 2)).toBe('..');
+    expect(truncate('Hello', 2, 'a🙂')).toBe('a');
+  });
+
   it('truncates long strings', () => {
     expect(truncate('Hello World', 5)).toBe('He...');
   });

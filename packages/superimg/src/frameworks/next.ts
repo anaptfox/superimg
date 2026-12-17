@@ -35,7 +35,6 @@ export {
 
 export const NEXT_CLIENT_FORBIDDEN = [
   "@foxworth/superimg-cli",
-  "@superimg/playwright",
   "playwright",
   "sharp",
   "@mediabunny/server",

@@ -79,6 +79,10 @@
       "types": "./dist/sdk-types/plugins.d.ts",
       "import": "./dist/plugins.js"
     },
+    "./plugin-authoring": {
+      "types": "./dist/plugin-authoring.d.ts",
+      "import": "./dist/plugin-authoring.js"
+    },
     "./config": {
       "types": "./dist/config.d.ts",
       "import": "./dist/config.js"
@@ -94,6 +98,10 @@
     "./takes": {
       "types": "./dist/takes.d.ts",
       "import": "./dist/takes.js"
+    },
+    "./surface": {
+      "types": "./dist/surface.d.ts",
+      "import": "./dist/surface.js"
     }
   },
   "scripts": {
@@ -119,26 +127,24 @@
     "mediabunny": "catalog:",
     "node-av": "^6.2.0",
     "oxc-parser": "catalog:",
-    "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
     "three": "0.187.0"
   },
   "peerDependencies": {
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
-    "@foxworth/sigil": "^0.1.0",
+    "@foxworth/sigil": "^0.5.0-rc.2",
     "@foxworth/superimg": "workspace:*"
   },
   "devDependencies": {
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
-    "@foxworth/sigil": "^0.1.0",
+    "@foxworth/sigil": "^0.5.0-rc.2",
     "@foxworth/superimg": "workspace:*",
     "@superimg/core": "workspace:*",
     "@superimg/interactive": "workspace:*",
     "@superimg/node": "workspace:*",
-    "@superimg/playwright": "workspace:*",
     "@superimg/stdlib": "workspace:*",
     "@superimg/types": "workspace:*"
   },
@@ -152,5 +158,8 @@
     "@foxworth/sigil": {
       "optional": true
     }
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
   }
 }

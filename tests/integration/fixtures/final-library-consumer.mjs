@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { prepareMediaInput, prepareCuts, exportCuts, extractFrames, extractWaveform } from '@foxworth/superimg-node/media-preparation';
 import { projectMappedCaptions } from '@foxworth/superimg/transcript';
@@ -101,7 +101,7 @@ try {
   const command = { schemaVersion: 0, source: 'selected.media.ts', kind: 'set-node-text', target: { nodeId: text.targetId, textBindingId: text.bindingId }, value: { text: 'After' }, expected: { intentHash: binding.manifest.intentHash, sourceHashes: { ...binding.sourceHashes } }, observation: { frame: 2, coordinates: selected.coordinates } };
   const editPlan = await engine.plan(command, {});
   assert.equal(await readFile('selected.media.ts', 'utf8'), editSource); assert.equal(writes, 0);
-  const preview = await previewNodeEdit(engine, command, {}, { targets: ['320x180.png'], adapter: { defaultFonts: false } });
+  const preview = await previewNodeEdit(engine, command, {}, { targets: ['320x180.png'] });
   let beforeHash, afterHash;
   try {
     const [row] = await preview.compare(2, 'png');
@@ -119,13 +119,13 @@ try {
   const reloadedText = reloaded.manifest.bindings.find(b => b.propertyPath === 'text'); assert.equal(reloadedText.value, 'After');
   const reloadedSource = await compileNodeEditableSource(process.cwd(), { source: 'selected.media.ts', context: {} });
   const freshCommand = { ...command, target: { nodeId: reloadedText.targetId, textBindingId: reloadedText.bindingId }, value: { text: 'Before' }, expected: { intentHash: reloaded.manifest.intentHash, sourceHashes: { ...reloaded.sourceHashes } }, observation: { frame: 2, coordinates: reloadedSource.coordinates } };
-  const reloadedPreview = await previewNodeEdit(engine, freshCommand, {}, { targets: ['320x180.png'], adapter: { defaultFonts: false } });
+  const reloadedPreview = await previewNodeEdit(engine, freshCommand, {}, { targets: ['320x180.png'] });
   try { const [row] = await reloadedPreview.compare(2, 'png'); assert.ok(row.before); assert.equal(hash(row.before.bytes), afterHash); } finally { await reloadedPreview.dispose(); }
   await assert.rejects(engine.apply(editPlan, {})); assert.equal(writes, 1);
   const inversePlan = await engine.plan(freshCommand, {}); const inverseResult = await engine.apply(inversePlan, {});
   assert.equal((await engine.verify(inversePlan, inverseResult, {})).ok, true); assert.equal(writes, 2);
   assert.equal((await engine.bindings('selected.media.ts', {})).manifest.bindings.find(b => b.propertyPath === 'text').value, 'Before');
-  const clipSource = `import {video,Frame,Html} from '@foxworth/superimg'; export default video({size:{width:32,height:32},fps:4,duration:'1s',render:ctx=>Frame({id:'box',x:0,y:0,width:32,height:32},Html({id:'clip',width:32,height:32,html:ctx.std.video.sync({src:${JSON.stringify(resolve('avc-aac.mp4'))},at:ctx.timeline.seconds,width:32,height:32},ctx.fps).html}))});`;
+  const clipSource = `import {video,Frame,Video} from '@foxworth/superimg'; export default video({size:{width:32,height:32},fps:4,duration:'1s',assets:{clip:{type:'video',url:${JSON.stringify(pathToFileURL('avc-aac.mp4').href)}}},render:ctx=>Frame({id:'box',x:0,y:0,width:32,height:32},Video({id:'clip',width:32,height:32,src:ctx.asset('clip'),at:ctx.timeline.seconds,fit:'fill'}))});`;
   await writeFile('clip.media.ts', clipSource);
   const clipBindings = await engine.bindings('clip.media.ts', {});
   const x = clipBindings.manifest.bindings.find(b => b.targetId.endsWith('::box') && b.propertyPath === 'initial.transform.x');

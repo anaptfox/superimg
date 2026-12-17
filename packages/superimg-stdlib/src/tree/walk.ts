@@ -76,6 +76,8 @@ export interface TreeNodeSemantics {
   relations?: TreeRelations;
   /** Lightweight non-reversible fingerprint for opaque Html overlays (used to distinguish reusable slots from identity flicker). */
   contentHash?: string;
+  /** Sampled pixel artwork fingerprint for temporal heuristics, independent of slot identity. */
+  rasterHash?: string;
   opaque?: boolean;
   opaqueAcknowledged?: boolean;
   /** True when the container explicitly opted into empty frames (`optional: true`). */
@@ -523,6 +525,10 @@ function collect(
     ...(lines && textContent && parentContent ? { textGeometry: { lines, content: textContent, parentContent, constraints: context.parentConstraints ?? { width: false, height: false }, metrics: typography?.metricsExact ? "font" as const : "heuristic" as const, flow: context.flow ?? [], supported: geometrySupported, clipped: clip !== undefined, transient } } : {}),
     ...(path ? { geometry: path.geometry } : {}),
     ...(relations ? { relations } : {}),
+    ...(el.type === "Image" && el.props.pixelArt === true &&
+      typeof el.props.src === "string" && el.props.src.startsWith("data:image/png;base64,")
+      ? { rasterHash: fnv1aHex(el.props.src) }
+      : {}),
     ...(el.type === "Html"
       ? {
           opaque: true,

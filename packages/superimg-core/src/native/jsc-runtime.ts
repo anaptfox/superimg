@@ -44,6 +44,7 @@ function createPreparedNativeStdlib(): StaticStdlib {
     color,
     text,
     responsive,
+    createResponsive: responsive.createResponsive,
     code,
     layoutTimeline,
     oscillate,
@@ -159,7 +160,7 @@ export interface NativeInteractiveState {
   stateMachine: ReturnType<typeof evaluateStateMachine> | null;
 }
 
-export function createNativeRuntime() {
+export function createNativeRuntime(observeTree?: (tree: unknown) => void) {
   const baseStdlib = createPreparedNativeStdlib();
   const sessions = new Map<
     string,
@@ -397,6 +398,7 @@ export function createNativeRuntime() {
       });
       const render = edition?.render ?? template.render;
       const tree = render(ctx as never);
+      observeTree?.(tree);
       return lowerDisplayList(tree, {
         width,
         height,

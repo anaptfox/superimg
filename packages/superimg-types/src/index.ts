@@ -570,6 +570,8 @@ export type {
   RuntimeAt,
   MediaRuntimeCapabilities,
   InitOptions,
+  HtmlSurfaceProvider,
+  DisplayListRenderer,
   Runtime,
   RuntimeMediaCoordinates,
   RuntimeRenditionCoordinates,

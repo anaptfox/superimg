@@ -76,7 +76,7 @@ export function snapToBeat(
   subdivision = 1,
 ): number {
   const beat = 60 / bpm / Math.max(1, subdivision);
-  if (beat <= 0) return seconds;
+  if (!Number.isFinite(beat) || beat <= 0) return seconds;
   return Math.round(seconds / beat) * beat;
 }
 

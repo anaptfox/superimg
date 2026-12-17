@@ -3,8 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 const state = vi.hoisted(() => ({ root: undefined as string | undefined }));
 vi.mock("execa", () => ({ execa: vi.fn().mockResolvedValue({ stdout: "ffmpeg test" }) }));
 vi.mock("@superimg/node", () => ({
-  getRuntimeStatus: vi.fn().mockResolvedValue({ browsersPath: "/browser", browsersPathSource: "test" }),
-  chromiumHealth: vi.fn().mockReturnValue({ status: "ok" }),
+  doctor: vi.fn().mockResolvedValue({ ok: true }),
 }));
 vi.mock("../utils/find-project-root.js", () => ({ findProjectRoot: () => { if (state.root === undefined) throw new Error("no project"); return state.root; } }));
 vi.mock("../utils/discover-videos.js", () => ({ discoverVideos: () => ["clip.media.ts"] }));
@@ -19,7 +18,7 @@ describe("standalone doctor", () => {
       await doctorCommand({ json: true });
       const report = JSON.parse(String(log.mock.calls[0]?.[0]));
       expect(report.summary.fails).toBe(0);
-      expect(report.checks.map((check: { code: string }) => check.code)).toContain("CHROMIUM_OK");
+      expect(report.checks.map((check: { code: string }) => check.code)).toContain("NATIVE_RENDERER");
       expect(report.checks.map((check: { code: string }) => check.code)).toContain("OUTPUT_WRITABLE");
       expect(report.checks.map((check: { code: string }) => check.code)).not.toContain("NO_PROJECT_ROOT");
       expect(report.checks.map((check: { code: string }) => check.code)).not.toContain("TEMPLATES");

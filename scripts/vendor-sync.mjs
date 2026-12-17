@@ -7,11 +7,16 @@
 //!   node scripts/vendor-sync.mjs --force              # re-pull and rebuild all pinned packages
 //!   node scripts/vendor-sync.mjs --update             # pull latest `main`, update vendor.lock.json
 //!   node scripts/vendor-sync.mjs --package @foxworth/boundary --ref main
+//!   node scripts/vendor-sync.mjs --package @foxworth/sigil --ref main
+//!
+//! Clones with `gh repo clone` (falling back to SSH), so the author needs read access to each repo.
+//! Sidecars packed next to the archive (`<tgz>.receipt.json`, `.manifest.json`, `.qualification.json`)
+//! are copied alongside it, and a receipt's tarball digest must match the packed bytes.
 //!   node scripts/vendor-sync.mjs --check              # fail if any tarball is missing from vendor/
 
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -154,8 +159,17 @@ for (const [pkgName, entry] of entries) {
     }
 
     const digest = sha256File(packedAbs);
-    const targetRel = entry.tarball.replace(entry.version, version);
+    const receiptAbs = `${packedAbs}.receipt.json`;
+    const receipt = existsSync(receiptAbs) ? JSON.parse(readFileSync(receiptAbs, "utf8")) : null;
+    if (receipt?.tarball?.sha256 && receipt.tarball.sha256 !== `sha256:${digest}`) {
+      throw new Error(`${pkgName} receipt digest ${receipt.tarball.sha256} does not match packed sha256:${digest}`);
+    }
+    const targetRel = entry.tarball
+      .replace(/\/[0-9a-f]{64}\//u, `/${digest}/`)
+      .replace(entry.version, version);
     const destAbs = join(root, targetRel);
+    const destDir = dirname(destAbs);
+    const sourceJsonDir = /^[0-9a-f]{64}$/u.test(basename(destDir)) ? dirname(destDir) : destDir;
 
     console.log(`→ Packed ${pkgName}@${version} (${commit.slice(0, 7)}) sha256:${digest}`);
     if (opts.dryRun) {
@@ -163,7 +177,7 @@ for (const [pkgName, entry] of entries) {
       continue;
     }
 
-    mkdirSync(dirname(destAbs), { recursive: true });
+    mkdirSync(destDir, { recursive: true });
     cpSync(packedAbs, destAbs);
 
     if (entry.packedReceipt) {
@@ -172,9 +186,15 @@ for (const [pkgName, entry] of entries) {
         cpSync(receiptSrc, `${destAbs}.receipt.json`);
       }
     }
+    const packedName = basename(packedAbs);
+    for (const sidecar of readdirSync(dirname(packedAbs))) {
+      if (sidecar.startsWith(`${packedName}.`) && sidecar.endsWith(".json")) {
+        cpSync(join(dirname(packedAbs), sidecar), join(destDir, `${basename(destAbs)}${sidecar.slice(packedName.length)}`));
+      }
+    }
 
     writeFileSync(
-      join(dirname(destAbs), "source.json"),
+      join(sourceJsonDir, "source.json"),
       JSON.stringify(
         {
           package: pkgName,
@@ -191,11 +211,19 @@ for (const [pkgName, entry] of entries) {
       "utf8",
     );
 
-    if (entry.ref !== commit || entry.version !== version || entry.tarball !== targetRel || entry.repo !== repo) {
+    const contentDigest = receipt?.contentDigest;
+    if (
+      entry.ref !== commit || entry.version !== version || entry.tarball !== targetRel || entry.repo !== repo ||
+      entry.archiveSha256 !== `sha256:${digest}` || entry.contentDigest !== contentDigest || entry.sourceWorktreeDirty !== dirty
+    ) {
       entry.repo = repo;
       entry.ref = commit;
       entry.version = version;
       entry.tarball = targetRel;
+      entry.archiveSha256 = `sha256:${digest}`;
+      if (contentDigest) entry.contentDigest = contentDigest;
+      else delete entry.contentDigest;
+      entry.sourceWorktreeDirty = dirty;
       lockMutated = true;
     }
 

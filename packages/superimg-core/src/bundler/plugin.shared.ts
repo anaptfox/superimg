@@ -12,6 +12,7 @@ export const BUNDLED_STDLIB_SUBPATHS = [
   "code-studio",
   "cue",
   "text",
+  "pixel",
   "charts",
 ] as const;
 
@@ -100,6 +101,14 @@ export function buildSuperimgPlugin(
         const target = handlers.resolveStdlibSubpath("scene");
         if (!target || target === STDLIB_NOOP_ID) {
           throw new Error("@foxworth/superimg/scene is unavailable. Rebuild the scene authoring modules.");
+        }
+        return target;
+      }
+
+      if (source === "@foxworth/superimg/pixel") {
+        const target = handlers.resolveStdlibSubpath("pixel");
+        if (!target || target === STDLIB_NOOP_ID) {
+          throw new Error("@foxworth/superimg/pixel is unavailable. Rebuild the pixel authoring module.");
         }
         return target;
       }

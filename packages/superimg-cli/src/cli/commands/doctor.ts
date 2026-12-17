@@ -4,7 +4,7 @@ import { execa } from "execa";
 import { existsSync, readFileSync, writeFileSync, unlinkSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
 import pc from "picocolors";
-import { chromiumHealth, getRuntimeStatus } from "@superimg/node";
+import { doctor } from "@superimg/node";
 import { findProjectRoot } from "../utils/find-project-root.js";
 import { discoverVideos } from "../utils/discover-videos.js";
 
@@ -15,10 +15,7 @@ type Status = "ok" | "warn" | "fail";
 export type DoctorCode =
   | "NODE_VERSION"
   | "FFMPEG"
-  | "CHROMIUM_MISSING"
-  | "CHROMIUM_LAUNCH_DENIED"
-  | "CHROMIUM_PATH_IGNORED"
-  | "CHROMIUM_OK"
+  | "NATIVE_RENDERER"
   | "SUPERIMG_VERSION"
   | "SUPERIMG_NOT_INSTALLED"
   | "TEMPLATES"
@@ -101,56 +98,12 @@ async function checkFfmpeg(): Promise<Check> {
   }
 }
 
-function chromiumPathDetail(status: Awaited<ReturnType<typeof getRuntimeStatus>>): string {
-  const source = status.browsersPathSource;
-  return `${status.browsersPath} (${source})`;
-}
-
-async function checkChromium(): Promise<Check[]> {
-  const status = await getRuntimeStatus();
-  const chromium = chromiumHealth(status);
-  const checks: Check[] = [];
-  if (status.ignoredPlaywrightPath) {
-    checks.push({
-      status: "warn",
-      code: "CHROMIUM_PATH_IGNORED",
-      label: "Playwright browsers path",
-      detail: `ignored ${status.ignoredPlaywrightPath}; using ${chromiumPathDetail(status)}`,
-      hint: "PLAYWRIGHT_BROWSERS_PATH was 0, relative, or under the process temp dir. SuperImg uses a durable cache instead. Set SUPERIMG_BROWSERS_PATH to an absolute directory to override.",
-    });
-  }
-  if (chromium.status === "ok") {
-    checks.push({
-      status: "ok",
-      code: "CHROMIUM_OK",
-      label: "SuperImg Chromium runtime",
-      detail: chromium.executablePath
-        ? `${chromiumPathDetail(status)} → ${chromium.executablePath}`
-        : chromiumPathDetail(status),
-    });
-    return checks;
-  }
-  if (chromium.status === "launch-denied") {
-    checks.push({
-      status: "fail",
-      code: "CHROMIUM_LAUNCH_DENIED",
-      label: "SuperImg Chromium runtime",
-      detail: chromiumPathDetail(status),
-      hint: "Chromium is installed but could not launch. Check that the cache directory is writable, set SUPERIMG_BROWSERS_PATH if home is read-only, and on Linux run playwright install-deps. An OS agent sandbox can also block the binary — do not re-run setup.",
-    });
-    return checks;
-  }
-  checks.push({
-    status: "fail",
-    code: "CHROMIUM_MISSING",
-    label: "SuperImg Chromium runtime",
-    detail: chromiumPathDetail(status),
-    hint: [
-      "Run: npx superimg setup",
-      "Offline? retry with network; CI: cache the account Playwright dir or set SUPERIMG_BROWSERS_PATH.",
-    ].join(" "),
-  });
-  return checks;
+async function checkRenderer(): Promise<Check> {
+  const report = await doctor();
+  return {
+    code: "NATIVE_RENDERER", status: report.ok ? "ok" : "fail",
+    label: "Native renderer", detail: report.ok ? "resvg ready" : "Could not initialize resvg",
+  };
 }
 
 function checkSuperimgDrift(projectRoot: string): Check {
@@ -280,7 +233,7 @@ export async function doctorCommand(options: { json?: boolean } = {}) {
   const checks: Check[] = [
     await checkNode(),
     await checkFfmpeg(),
-    ...(await checkChromium()),
+    await checkRenderer(),
     ...(projectRoot === undefined ? [] : [checkSuperimgDrift(projectRoot), checkVideos(projectRoot)]),
     checkOutputWritable(projectRoot ?? process.cwd()),
     checkFontsHint(),

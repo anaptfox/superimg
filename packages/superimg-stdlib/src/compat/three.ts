@@ -21,7 +21,7 @@ export interface ThreeSceneOpts {
   animate: string;
   background?: string;
   /**
-   * Capture wait label (Playwright). Default: derived from size + scene source.
+   * Capture wait label. Default: derived from size + scene source.
    * Set `wait: false` to disable readiness gating for this scene.
    */
   wait?: string | false;
@@ -40,7 +40,7 @@ function sceneLabel(opts: ThreeSceneOpts, wait: string | false | undefined): str
 
 /**
  * Emit a canvas + inline three.js scene for HTML-medium templates.
- * Playwright captures the rendered WebGL frame.
+ * Rendering requires a WebGL-capable document host.
  *
  * - Single `renderer.render()` per frame (no RAF / setAnimationLoop).
  * - Setup/GPU resources are retained while the scene signature is unchanged.

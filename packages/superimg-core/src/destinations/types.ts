@@ -89,6 +89,8 @@ export interface CustomDestinationTarget {
   readonly width: number;
   readonly height: number;
   readonly format?: OutputFormat;
+  /** Optional explicit edition identity ("default" or a declared edition key). */
+  readonly editionId?: string;
   /** Exact target policy. Overrides a shared runtime export policy. */
   readonly encoding?: Omit<EncodingOptions, "format">;
 }

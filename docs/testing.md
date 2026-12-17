@@ -2,14 +2,13 @@
 
 The repository pins Node.js 26.13.1 in `.node-version` and `.nvmrc`, and
 pnpm 12.18.0 in the root `package.json`. From the repository root, install the
-workspace and the Chromium revision used by Playwright:
+workspace dependencies.
 
 ```bash
 pnpm install --frozen-lockfile
-pnpm exec playwright install chromium
 ```
 
-On Linux, add `--with-deps` to install Chromium's system libraries. The full
+Native tests need no browser installation. For optional WebKit checks, configure the external driver and provider described in [the benchmark guide](../tooling/benchmarks/README.md). The full
 gate also runs the packed consumer checks, which require registry access and
 FFmpeg. See [packed consumer prerequisites](./codec-consumer-testing.md).
 
@@ -29,7 +28,7 @@ superimg export episodes --entry introduction --for youtube
 
 Interactive scene checks are exported from `@foxworth/superimg/interactive`.
 
-Coverage floors live in each package `vitest.config.ts`. Package-wide: stdlib 75% statements / 65% branches, core 50% / 45%. **New product files** (tree primitives, `tree-check`, Chromium preflight) must stay at **90% statements**. Do not raise the package floor to chase old heuristic files (`motion-critique`).
+Coverage floors live in each package `vitest.config.ts`. Package-wide: stdlib 75% statements / 65% branches, core 50% / 45%. **New product files** (tree primitives, `tree-check`, native preflight) must stay at **90% statements**. Do not raise the package floor to chase old heuristic files (`motion-critique`).
 
 Repository gates:
 
@@ -69,7 +68,7 @@ The static trace report is written to `.vitest/index.html` in the package.
 
 Trace View collection defaults off. Its replay is diagnostic evidence, with
 known limits around adopted stylesheets, external resources, and custom element
-code. It does not turn tests that launch Playwright directly into Vitest Browser
+code. It does not turn tests that launch WebKit directly into Vitest Browser
 Mode tests.
 
 For Node suites, Vitest 5 can persist transformed modules between processes.
@@ -100,3 +99,9 @@ vitest.workerd.config.ts --coverage --testTimeout=30000`. Coverage
 instrumentation can push the longer export cases past their ordinary 5-second
 test timeout, so this raises the limit for the diagnostic run. This is separate
 from the default conformance gate.
+
+## Native export smoke test
+
+After `just build-render`, run `node scripts/verify-native-exports.mjs documentary-reel thread` to paint specific examples. With no arguments the script paints one PNG per entry in `examples/_templates.json`. It samples animated scenes at their midpoint and checks PNG signatures and dimensions. A passing frame does not establish visual parity or cover every point in an animation.
+
+The five interface examples with explicit HTML leaves require the local Blitz package. Run `just blitz-wasm` and `pnpm --filter @superimg/blitz build` before checking the entire catalog. Other entries use the native renderer without a fallback.

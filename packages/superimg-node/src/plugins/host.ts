@@ -1,5 +1,5 @@
 //! Layer 2: Sealed executable Sigil plugin host built on Boundary two-seam
-//! contracts (`createModHostSession` + `createControlRequester` + `verifyStateless`).
+//! contracts (`createPluginHostSession` + `definePluginHost` + `verifyStateless`).
 //!
 //! Security & isolation guarantees:
 //! - Plugins execute in a sealed, step-budgeted Sigil isolate (never imported directly into the host).
@@ -8,12 +8,17 @@
 //! - `proposeEdit` is bound strictly in Boundary `mode: "request"` via `createControlRequester`
 //!   — plugins can propose edits for owner review, NEVER mutate project files directly.
 //! - `upgradePluginAsks` refuses silent permission widening (`needs-reapproval` + `ReceiptDiff`).
+//! - Proposal records are attributed only through Sigil's validated `proposalRef`
+//!   (`id` + `proposalDigest`); outcomes without one stay unattributed, never guessed.
+//! - `stepPlugin` runs the stateful `step` export, its asks, and the state commit in one
+//!   `runLocked` turn per scope, so concurrent steps on a scope never lose an update.
+//! - Runner images are temporary and owned by each runner unless the caller supplies `imageDir`.
 //! - `toRolldownPlugins()` adapts `transform` plugins into Rolldown plugins spliced before
 //!   `superimg-input-snapshot` in `@superimg/core`'s bundler.
 
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { extname, relative, resolve, sep } from "node:path";
 import {
   admitAll,
   type Admission,
@@ -22,10 +27,10 @@ import {
 import {
   createControlRequester,
   digestControlRealization,
+  type ControlHost,
   type ControlJournal,
   type ProposalRecord,
 } from "@foxworth/boundary/control";
-import { contributeControlRequests } from "@foxworth/boundary/control/host";
 import {
   buildMod,
   buildSource,
@@ -34,18 +39,19 @@ import {
   type BuiltMod,
   type Engine,
   type Json,
+  type RunnerOptions,
   type TraceCall,
   type VerifyStatelessResult,
 } from "@foxworth/sigil";
 import {
-  createModHostSession,
+  createPluginHostSession,
+  definePluginHost,
   formatReceipt,
-  formatReceiptDiff,
-  installHostAsks,
-  type ModAskUse,
-  type ModHostSession,
-  type ModReceipt,
-  type ReceiptDiff,
+  type PluginHostSession,
+  type PluginReceipt,
+  type CommitRevisionResult,
+  type RevisionApproval,
+  type StagedRevision,
 } from "@foxworth/sigil/host";
 import type { CraftCritic, CraftCriticContext, CraftFinding } from "@superimg/core";
 import {
@@ -66,6 +72,20 @@ export interface RegisterSuperImgPluginOptions {
   readonly version: string;
   /** Inline TypeScript or JavaScript plugin source. Mutually exclusive with `entryPath` / `built`. */
   readonly source?: string;
+  /**
+   * How inline `source` resolves imports. `"guest-only"` (default) builds one guest file whose only
+   * imports are static `@foxworth/sigil/mod` helpers, independent of the working directory.
+   * `"project"` bundles project-relative imports from `projectRoot`. `entryPath` always bundles normally.
+   */
+  readonly imports?: SuperImgPluginSourceImports;
+  /**
+   * Host modules a guest-only `source` may import, by specifier (e.g. `"../lib/shared.ts"` or a package name).
+   * Values are file paths (relative paths resolve from `projectRoot`) or file URLs. A custom list replaces the
+   * SDK default, so add `"@foxworth/sigil/mod": true` to keep it. Requires `imports: "guest-only"`.
+   */
+  readonly helpers?: SuperImgPluginHelpers;
+  /** Wrap a guest-only `source` with an adapter module's named export (path resolves from `projectRoot`). */
+  readonly adapter?: SuperImgPluginAdapter;
   /** Path to a plugin entry file to build & seal via Sigil. */
   readonly entryPath?: string;
   /** Pre-built sealed Sigil bundle. */
@@ -74,8 +94,8 @@ export interface RegisterSuperImgPluginOptions {
   readonly extensions?: readonly string[];
   /** Export aliases realized by this plugin. */
   readonly realizedExports?: readonly SuperImgPluginExportAlias[];
-  /** Host asks declared by this plugin (`proposeEdit` is always forced to `mode: "request"`). */
-  readonly uses?: readonly ModAskUse<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions>[];
+  /** Selected host asks. `proposeEdit` can only be selected as a request. */
+  readonly asks?: SuperImgPluginAskSelection;
   /** Read footprints visible to this plugin. */
   readonly reads?: readonly string[];
   /** Optional initial pack/preset JSON data. */
@@ -86,6 +106,47 @@ export interface RegisterSuperImgPluginOptions {
   readonly limit?: number;
   /** Optional per-call deadline in ms. */
   readonly deadlineMs?: number;
+  /** Hard byte ceiling for each scope's `step` state (Sigil default 64 KiB). */
+  readonly maxStateBytes?: number;
+}
+
+export interface SuperImgPluginStepOptions {
+  /** State and lock scope, e.g. a project, take, or session id. */
+  readonly scope: string;
+  /** JSON event passed to the plugin's `step` export. */
+  readonly event: Json;
+  /**
+   * Decide inside the scope lock whether to commit the returned state (e.g. the host's
+   * snapshot is still current). Asks already ran; returning `false` only skips the save.
+   */
+  readonly shouldCommit?: (output: { readonly state: Json }) => boolean;
+}
+
+export interface SuperImgPluginStepResult {
+  readonly scope: string;
+  /** State returned by the plugin for this step. */
+  readonly state: Json;
+  /** Whether `state` was committed for `scope`. */
+  readonly committed: boolean;
+  readonly findings: readonly CraftFinding[];
+  readonly outcomes: readonly Json[];
+  readonly proposals: readonly ProposalRecord[];
+  readonly unattributedProposals: readonly Json[];
+  readonly revision: string;
+}
+
+export type SuperImgPluginSourceImports = "guest-only" | "project";
+export type SuperImgPluginHelpers = Readonly<Record<string, string | URL | true>>;
+export interface SuperImgPluginAdapter {
+  readonly path: string | URL;
+  readonly export: string;
+}
+
+
+
+export interface SuperImgPluginAskSelection {
+  readonly direct?: readonly ("readProjectFile" | "recordFinding")[];
+  readonly request?: readonly "proposeEdit"[];
 }
 
 export interface SuperImgPluginInfo {
@@ -94,20 +155,33 @@ export interface SuperImgPluginInfo {
   readonly bundleSha256: string;
   readonly extensions: readonly string[];
   readonly realizedExports: readonly SuperImgPluginExportAlias[];
-  readonly receipt: ModReceipt;
+  readonly receipt: PluginReceipt;
   readonly formattedReceipt: string;
 }
 
 export interface SuperImgTransformResult {
+  readonly filePath: string;
   readonly code: string;
   readonly loader?: "ts" | "js";
   readonly dependencies: ReadonlyArray<{ readonly path: string; readonly sha256: string }>;
   readonly findings: readonly CraftFinding[];
+  /** Ordered outcomes for asks emitted by this transform, pinned to its revision. */
+  readonly outcomes: readonly Json[];
+  /** Host records matched by validated `proposalRef` (`id` + `proposalDigest`), in outcome order. */
   readonly proposals: readonly ProposalRecord[];
+  /** Proposed outcomes that carried no `proposalRef`; their attribution is unknown. */
+  readonly unattributedProposals: readonly Json[];
+  readonly revision: string;
 }
 
 export interface SuperImgPluginHostOptions {
   readonly projectRoot: string;
+  /** Existing writable parent for each runner's temporary image directory (defaults to the OS temp dir). Removed on close. */
+  readonly imageRoot?: string;
+  /** Caller-owned persistent image directory. Never removed by the host. Mutually exclusive with `imageRoot`. */
+  readonly imageDir?: string;
+  /** Maximum inline guest source size for `imports: "guest-only"` builds. */
+  readonly maxSourceBytes?: number;
   readonly runtime?: "node" | "bare";
   readonly admitAsks?: Admission<SuperImgPluginAskContext>;
   readonly limit?: number;
@@ -144,61 +218,31 @@ export function resolveContainedProjectFile(projectRoot: string, requestedPath: 
   return canonicalTarget;
 }
 
-function normalizeUses(
-  uses: readonly ModAskUse<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions>[] | undefined,
-): ModAskUse<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions>[] {
-  if (!uses) return [];
-  return uses.map((entry) => {
-    if (typeof entry === "string") {
-      // `proposeEdit` is structurally request-only — plugins may never bind it in direct mode.
-      if (entry === "proposeEdit") {
-        return { ask: "proposeEdit", mode: "request" } as const;
-      }
-      return entry;
-    }
-    if (entry.ask === "proposeEdit" && entry.mode !== "request") {
-      throw new Error('SuperImg plugin security policy: "proposeEdit" may only be bound in mode: "request".');
-    }
-    return entry;
+function selectPluginAsks(selection: SuperImgPluginAskSelection | undefined) {
+  return SUPERIMG_PLUGIN_CONTRACT.askModule.select({
+    direct: [...(selection?.direct ?? [])],
+    request: [...(selection?.request ?? [])],
   });
 }
 
 function createHostAskInstallation(projectRoot: string): {
   readonly installation: InteractionInstallation<SuperImgPluginAskContext>;
   readonly proposals: ProposalRecord[];
+  readonly proposalsById: ReadonlyMap<string, ProposalRecord>;
   readonly appliedEdits: () => number;
 } {
   let applied = 0;
   let nextProposal = 0;
   const proposals: ProposalRecord[] = [];
-  let installation!: InteractionInstallation<SuperImgPluginAskContext>;
-
-  const forbidden = async (): Promise<never> => {
-    throw new Error("SuperImg plugin attempted to cross into owner-only admin authority");
-  };
-
-  const journal: ControlJournal = {
-    nextId: () => `superimg-proposal-${++nextProposal}`,
+  const proposalsById = new Map<string, ProposalRecord>();
+  const journal: Pick<ControlJournal, "nextId" | "createProposal"> = {
+    nextId: (_kind: string) => `superimg-proposal-${++nextProposal}`,
     createProposal: async (record) => {
+      if (proposalsById.has(record.id)) throw new Error(`Duplicate SuperImg proposal id "${record.id}".`);
       proposals.push(record);
-      return { kind: "created", record };
+      proposalsById.set(record.id, record);
+      return { kind: "created", record } as const;
     },
-    getProposal: async (id) => proposals.find((p) => p.id === id),
-    findProposalByDigest: async (digest) => proposals.find((p) => p.proposalDigest === digest),
-    listProposals: async () => [...proposals],
-    createApproval: forbidden,
-    getApproval: forbidden,
-    listApprovals: forbidden,
-    createGrant: forbidden,
-    getGrant: forbidden,
-    findGrantByProposalDigest: forbidden,
-    createAttempt: forbidden,
-    compareAndSwapAttempt: forbidden,
-    getAttempt: forbidden,
-    findAttemptByProposalDigest: forbidden,
-    createReceipt: forbidden,
-    getReceipt: forbidden,
-    findReceiptByProposalDigest: forbidden,
   };
 
   const editControl = digestControlRealization<SuperImgPluginAskContext>(
@@ -246,94 +290,130 @@ function createHostAskInstallation(projectRoot: string): {
     },
   );
 
-  const requester = createControlRequester<string, SuperImgPluginAskContext>(
-    {
-      journal,
-      clock: { now: () => Date.now() },
-      executor: { owner: "superimg-host" },
-      policy: {
-        identify: (actor) => actor,
-        request: () => ({ allow: true }),
-        approve: forbidden,
-        grant: forbidden,
-        execute: forbidden,
-        reconcile: forbidden,
-        preflight: forbidden,
+  const host = definePluginHost({
+    contract: SUPERIMG_PLUGIN_CONTRACT,
+    installationId: "superimg-host-asks",
+    version: "1",
+    direct: {
+      readProjectFile: (input: { path: string }, ctx: SuperImgPluginAskContext) => {
+        const resolved = resolveContainedProjectFile(projectRoot, input.path);
+        const bytes = readFileSync(resolved);
+        const sha256 = createHash("sha256").update(bytes).digest("hex");
+        const relPath = relative(canonicalRealpath(projectRoot), resolved).split(sep).join("/");
+        ctx.dependencies.set(resolved, sha256);
+        return { path: relPath, text: bytes.toString("utf8"), sha256 };
       },
+      recordFinding: (input: Parameters<typeof recordFindingImplementation>[0], ctx: SuperImgPluginAskContext) => recordFindingImplementation(input, ctx),
     },
-    {
-      inspect: () => ({
-        installationId: installation.installationId,
-        installationDigest: installation.manifest.installationDigest,
-        programDigest: installation.manifest.program.programDigest,
-      }),
-      resolve: (target) => ({
-        target,
-        hook: editControl.hook,
-        parseInput: (v) => v,
-        parseState: (v) => v,
-        parsePreview: (v) => v,
-        parseOutput: (v) => v,
-      }),
-    },
-  );
-
-  const requests = contributeControlRequests(SUPERIMG_PLUGIN_CONTRACT.asks, requester, {
-    proposeEdit: {
-      interaction: SUPERIMG_PLUGIN_CONTRACT.asks.handles.proposeEdit,
-      control: editControl,
-      executionRealizationId: "superimg.proposeEdit:execute:1",
-      actor: (ctx) => ctx.pluginId,
+    request: {
+      requester: (inspect: ControlHost<SuperImgPluginAskContext>["inspect"]) =>
+        createControlRequester<string, SuperImgPluginAskContext>(
+          {
+            journal,
+            clock: { now: () => Date.now() },
+            policy: {
+              identify: (actor) => actor,
+              request: () => ({ allow: true }),
+            },
+          },
+          {
+            inspect,
+            resolve: (target) => ({
+              target,
+              hook: editControl.hook,
+              parseInput: (v) => v,
+              parseState: (v) => v,
+              parsePreview: (v) => v,
+              parseOutput: (v) => v,
+            }),
+          },
+        ),
+      contributions: {
+        proposeEdit: {
+          interaction: SUPERIMG_PLUGIN_CONTRACT.asks.handles.proposeEdit,
+          control: editControl,
+          executionRealizationId: "superimg.proposeEdit:execute:1",
+          actor: (ctx: SuperImgPluginAskContext) => ctx.pluginId,
+        },
+      },
     },
   });
-
-  installation = installHostAsks<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions, SuperImgPluginAskContext>(
-    SUPERIMG_PLUGIN_CONTRACT,
-    {
-      installationId: "superimg-host-asks",
-      version: "1",
-      requests,
-      requestRealizationIds: { proposeEdit: "superimg.proposeEdit:request:1" },
-      implementations: {
-        readProjectFile: (input, ctx) => {
-          const resolved = resolveContainedProjectFile(projectRoot, input.path);
-          const bytes = readFileSync(resolved);
-          const sha256 = createHash("sha256").update(bytes).digest("hex");
-          const relPath = relative(canonicalRealpath(projectRoot), resolved).split(sep).join("/");
-          ctx.dependencies.set(resolved, sha256);
-          return {
-            path: relPath,
-            text: bytes.toString("utf8"),
-            sha256,
-          };
-        },
-        recordFinding: (input, ctx) => {
-          ctx.findings.push({
-            severity: input.severity,
-            code: input.code,
-            message: input.message,
-            suggestion: input.suggestion ?? "",
-            source: "plugin",
-            ...(input.atSeconds !== undefined ? { atSeconds: input.atSeconds } : {}),
-            ...(input.partId !== undefined ? { partId: input.partId } : {}),
-            ...(input.entity !== undefined ? { entity: input.entity } : {}),
-            ...(input.sourceRef !== undefined ? { sourceRef: input.sourceRef } : {}),
-            ...(input.origin !== undefined ? { origin: input.origin } : {}),
-          });
-          return { recorded: true };
-        },
-        proposeEdit: () => {
-          throw new Error('Direct execution of "proposeEdit" is forbidden; use mode: "request".');
-        },
-      },
-    },
-  );
+  function recordFindingImplementation(input: {
+    severity: "info" | "warning" | "error";
+    code: string;
+    message: string;
+    suggestion?: string;
+    atSeconds?: number;
+    partId?: string;
+    entity?: string;
+    sourceRef?: string;
+    origin?: { file: string; line?: number; column?: number; path?: string; blockId?: string };
+  }, ctx: SuperImgPluginAskContext) {
+    ctx.findings.push({
+      severity: input.severity,
+      code: input.code,
+      message: input.message,
+      suggestion: input.suggestion ?? "",
+      source: "plugin",
+      ...(input.atSeconds !== undefined ? { atSeconds: input.atSeconds } : {}),
+      ...(input.partId !== undefined ? { partId: input.partId } : {}),
+      ...(input.entity !== undefined ? { entity: input.entity } : {}),
+      ...(input.sourceRef !== undefined ? { sourceRef: input.sourceRef } : {}),
+      ...(input.origin !== undefined ? { origin: input.origin } : {}),
+    });
+    return { recorded: true };
+  }
 
   return {
-    installation,
+    installation: host.installation,
     proposals,
+    proposalsById,
     appliedEdits: () => applied,
   };
+}
+
+interface ProposalRef {
+  readonly id: string;
+  readonly proposalDigest: string;
+}
+
+function readProposalRef(item: object): ProposalRef | undefined {
+  if (!Object.hasOwn(item, "proposalRef")) return undefined;
+  const ref = (item as { proposalRef?: unknown }).proposalRef;
+  if (typeof ref !== "object" || ref === null || Array.isArray(ref)) {
+    throw new Error("Sigil returned a malformed proposalRef.");
+  }
+  const { id, proposalDigest } = ref as Record<string, unknown>;
+  if (typeof id !== "string" || typeof proposalDigest !== "string") {
+    throw new Error("Sigil returned a malformed proposalRef.");
+  }
+  return { id, proposalDigest };
+}
+
+/**
+ * Attribute proposed outcomes to host records strictly by `proposalRef.id` and verify the
+ * record's `proposalDigest`. Outcomes without a reference are kept as unknown attribution.
+ */
+export function attributeProposals(
+  items: readonly object[],
+  records: ReadonlyMap<string, ProposalRecord>,
+): { readonly proposals: ProposalRecord[]; readonly unattributed: Json[] } {
+  const proposals: ProposalRecord[] = [];
+  const unattributed: Json[] = [];
+  for (const item of items) {
+    const ref = readProposalRef(item);
+    if (!ref) {
+      unattributed.push(item as unknown as Json);
+      continue;
+    }
+    const record = records.get(ref.id);
+    if (!record) throw new Error(`Sigil proposalRef "${ref.id}" has no matching host proposal record.`);
+    if (record.proposalDigest !== ref.proposalDigest) {
+      throw new Error(`Sigil proposalRef "${ref.id}" digest does not match the host proposal record.`);
+    }
+    proposals.push(record);
+  }
+  return { proposals, unattributed };
 }
 
 interface RegisteredPlugin {
@@ -342,7 +422,7 @@ interface RegisteredPlugin {
   bundleSha256: string;
   readonly extensions: readonly string[];
   readonly realizedExports: readonly SuperImgPluginExportAlias[];
-  readonly session: ModHostSession<
+  readonly session: PluginHostSession<
     typeof SUPERIMG_PLUGIN_CONTRACT.exportDefinitions,
     typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions,
     SuperImgPluginAskContext,
@@ -358,16 +438,23 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
   const runtime = options.runtime ?? "node";
   const admitAsks = options.admitAsks ?? admitAll;
   const hostAsks = createHostAskInstallation(projectRoot);
+  if (options.imageDir !== undefined && options.imageRoot !== undefined) {
+    throw new TypeError("Choose either a caller-owned imageDir or a temporary imageRoot, not both.");
+  }
+  const images: Pick<RunnerOptions, "images" | "imageRoot" | "imageDir"> = options.imageDir !== undefined
+    ? { imageDir: resolve(options.imageDir) }
+    : { images: "temporary", ...(options.imageRoot !== undefined ? { imageRoot: resolve(options.imageRoot) } : {}) };
   const plugins = new Map<string, RegisteredPlugin>();
   const extensionIndex = new Map<string, string>();
+  const pendingIds = new Set<string>();
+  const pendingExtensions = new Map<string, string>();
+  let closed = false;
 
   async function buildPluginBundle(
-    opts: Pick<RegisterSuperImgPluginOptions, "source" | "entryPath" | "built">,
+    opts: Pick<RegisterSuperImgPluginOptions, "source" | "entryPath" | "built" | "imports" | "helpers" | "adapter">,
   ): Promise<BuiltMod> {
     if (opts.built) return opts.built;
-    if (opts.source !== undefined) {
-      return await buildSource(opts.source, { loader: "ts", resolveDir: projectRoot });
-    }
+    if (opts.source !== undefined) return await buildInlineSource(opts.source, opts.imports, opts);
     if (opts.entryPath !== undefined) {
       const absEntry = resolve(projectRoot, opts.entryPath);
       return await buildMod(absEntry);
@@ -375,63 +462,113 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
     throw new TypeError("Plugin registration requires one of `source`, `entryPath`, or `built`.");
   }
 
+  function projectFile(target: string | URL): string | URL {
+    return typeof target === "string" && !target.startsWith("file:") ? resolve(projectRoot, target) : target;
+  }
+
+  async function buildInlineSource(
+    source: string,
+    imports: SuperImgPluginSourceImports = "guest-only",
+    guest: Pick<RegisterSuperImgPluginOptions, "helpers" | "adapter"> = {},
+  ): Promise<BuiltMod> {
+    if (imports === "project") {
+      if (guest.helpers !== undefined || guest.adapter !== undefined) {
+        throw new TypeError('Plugin `helpers` and `adapter` require imports: "guest-only".');
+      }
+      return await buildSource(source, { loader: "ts", resolveDir: projectRoot });
+    }
+    if (imports !== "guest-only") throw new TypeError(`Unknown plugin source imports mode "${String(imports)}".`);
+    let helpers: Record<string, string | URL | true> | undefined;
+    if (guest.helpers !== undefined) {
+      helpers = {};
+      for (const [name, target] of Object.entries(guest.helpers)) helpers[name] = target === true ? true : projectFile(target);
+    }
+    const adapter = guest.adapter === undefined ? undefined : { path: projectFile(guest.adapter.path), export: guest.adapter.export };
+    return await buildSource(source, {
+      loader: "ts",
+      imports: "guest-only",
+      ...(options.maxSourceBytes !== undefined ? { maxSourceBytes: options.maxSourceBytes } : {}),
+      ...(helpers !== undefined ? { helpers } : {}),
+      ...(adapter !== undefined ? { adapter } : {}),
+    });
+  }
+
+  function assertOpen(): void {
+    if (closed) throw new Error("SuperImg plugin host is closed.");
+  }
+
   function makeRunner(built: BuiltMod, limit?: number, deadlineMs?: number): Engine {
     return createRunner({
       mod: built,
       runtime,
+      ...images,
       ...(limit ?? options.limit ? { limit: limit ?? options.limit } : {}),
       ...(deadlineMs ?? options.deadlineMs ? { deadlineMs: deadlineMs ?? options.deadlineMs } : {}),
     });
   }
 
   async function registerPlugin(opts: RegisterSuperImgPluginOptions): Promise<SuperImgPluginInfo> {
-    if (plugins.has(opts.id)) {
+    assertOpen();
+    if (plugins.has(opts.id) || pendingIds.has(opts.id)) {
       throw new Error(`Plugin "${opts.id}" is already registered.`);
     }
-    const built = await buildPluginBundle(opts);
-    const engine = opts.engine ?? makeRunner(built, opts.limit, opts.deadlineMs);
-    const normalizedUses = normalizeUses(opts.uses);
+    const selection = selectPluginAsks(opts.asks);
     const realizedExports = opts.realizedExports ?? (["transform", "check", "describe", "inspectorView"] as const);
     const reads = opts.reads ?? [SUPERIMG_PLUGIN_FOOTPRINTS.MEDIA_SOURCE];
     const extensions = (opts.extensions ?? []).map((ext) => (ext.startsWith(".") ? ext.toLowerCase() : `.${ext.toLowerCase()}`));
-
     for (const ext of extensions) {
-      if (extensionIndex.has(ext)) {
-        throw new Error(`Extension "${ext}" is already owned by plugin "${extensionIndex.get(ext)}".`);
+      const owner = extensionIndex.get(ext) ?? pendingExtensions.get(ext);
+      if (owner !== undefined) {
+        throw new Error(`Extension "${ext}" is already owned by plugin "${owner}".`);
       }
     }
+    pendingIds.add(opts.id);
+    for (const ext of extensions) pendingExtensions.set(ext, opts.id);
+    let ownedEngine: Engine | undefined;
+    try {
+      const built = await buildPluginBundle(opts);
+      assertOpen();
+      ownedEngine = opts.engine ? undefined : makeRunner(built, opts.limit, opts.deadlineMs);
+      const engine = opts.engine ?? ownedEngine!;
 
-    const session = createModHostSession<
-      typeof SUPERIMG_PLUGIN_CONTRACT.exportDefinitions,
-      typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions,
-      SuperImgPluginAskContext,
-      string
-    >({
-      modId: opts.id,
-      version: opts.version,
-      contract: SUPERIMG_PLUGIN_CONTRACT,
-      engine,
-      bundleSha256: built.sha256,
-      askInstallation: hostAsks.installation,
-      uses: normalizedUses,
-      reads,
-      realizedExports,
-      admitAsks,
-      scopeKey: (scope) => scope,
-      viewFns: ["inspectorView"],
-      ...(opts.data !== undefined ? { data: opts.data } : {}),
-    });
+      const session = createPluginHostSession<
+        typeof SUPERIMG_PLUGIN_CONTRACT.exportDefinitions,
+        typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions,
+        SuperImgPluginAskContext,
+        string
+      >({
+        modId: opts.id,
+        version: opts.version,
+        contract: SUPERIMG_PLUGIN_CONTRACT,
+        engine,
+        bundleSha256: built.sha256,
+        askInstallation: hostAsks.installation,
+        selection,
+        reads,
+        realizedExports,
+        admitAsks,
+        scopeKey: (scope) => scope,
+        viewFns: ["inspectorView"],
+        ...(opts.data !== undefined ? { data: opts.data } : {}),
+        ...(opts.maxStateBytes !== undefined ? { stateBudget: { maxBytes: opts.maxStateBytes } } : {}),
+      });
+      ownedEngine = undefined;
+      return publishPlugin({ id: opts.id, version: opts.version, bundleSha256: built.sha256, extensions, realizedExports, session });
+    } catch (error) {
+      // A runner that never reached a session still owns temporary images; release them.
+      if (ownedEngine) await ownedEngine.close().catch(() => undefined);
+      throw error;
+    } finally {
+      pendingIds.delete(opts.id);
+      for (const ext of extensions) {
+        if (pendingExtensions.get(ext) === opts.id) pendingExtensions.delete(ext);
+      }
+    }
+  }
 
-    const entry: RegisteredPlugin = {
-      id: opts.id,
-      version: opts.version,
-      bundleSha256: built.sha256,
-      extensions,
-      realizedExports,
-      session,
-    };
-    plugins.set(opts.id, entry);
-    for (const ext of extensions) extensionIndex.set(ext, opts.id);
+  function publishPlugin(entry: RegisteredPlugin): SuperImgPluginInfo {
+    plugins.set(entry.id, entry);
+    for (const ext of entry.extensions) extensionIndex.set(ext, entry.id);
 
     return {
       id: entry.id,
@@ -439,8 +576,8 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       bundleSha256: entry.bundleSha256,
       extensions: entry.extensions,
       realizedExports: entry.realizedExports,
-      receipt: session.receipt,
-      formattedReceipt: formatReceipt(session.receipt, { title: `${entry.id}@${entry.version}` }),
+      receipt: entry.session.receipt,
+      formattedReceipt: formatReceipt(entry.session.receipt, { title: `${entry.id}@${entry.version}`, includeFingerprints: true }),
     };
   }
 
@@ -468,19 +605,19 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       dependencies: new Map<string, string>(),
       findings: [],
     };
-    const beforeProposals = hostAsks.proposals.length;
-
-    const result = await plugin.session.callExport("transform", filePath, ({ data }) => ({
-      filePath,
-      sourceText,
-      ext: extname(filePath).toLowerCase(),
-      projectRoot,
-      ...(data !== undefined ? { data } : {}),
-    }));
-
-    if (result.asks && result.asks.length > 0) {
-      await plugin.session.invokeAsks(result.asks, askCtx);
-    }
+    const operation = await plugin.session.run("transform", {
+      context: filePath,
+      askContext: askCtx,
+      buildInput: ({ data }) => ({
+        filePath,
+        sourceText,
+        ext: extname(filePath).toLowerCase(),
+        projectRoot,
+        ...(data !== undefined ? { data } : {}),
+      }),
+    });
+    const result = operation.output;
+    const attributed = attributeProposals(operation.proposals, hostAsks.proposalsById);
 
     if (result.dependencies) {
       for (const dep of result.dependencies) {
@@ -509,11 +646,15 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
     ];
 
     return {
+      filePath,
       code: result.code,
       ...(result.loader ? { loader: result.loader } : {}),
       dependencies: [...askCtx.dependencies.entries()].map(([path, sha256]) => ({ path, sha256 })),
       findings,
-      proposals: hostAsks.proposals.slice(beforeProposals),
+      outcomes: operation.outcomes as unknown as readonly Json[],
+      proposals: attributed.proposals,
+      unattributedProposals: attributed.unattributed,
+      revision: operation.revision.revisionDigest,
     };
   }
 
@@ -561,22 +702,24 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
         dependencies: new Map(),
         findings: [],
       };
-      const res = await plugin.session.callExport("check", sourcePath, ({ data }) => ({
-        sourcePath,
-        outline: context.outline as unknown as Json[],
-        frames: context.frames.map((f) => ({
-          seconds: f.seconds,
-          frame: f.frame,
-          visibleText: f.visibleText,
-          wordCount: f.wordCount,
-          visibleLeafCount: f.visibleLeafCount,
-          focalCentroid: f.focalCentroid,
-        })) as unknown as Json[],
-        ...(data !== undefined ? { data } : {}),
-      }));
-      if (res.asks && res.asks.length > 0) {
-        await plugin.session.invokeAsks(res.asks, askCtx);
-      }
+      const operation = await plugin.session.run("check", {
+        context: sourcePath,
+        askContext: askCtx,
+        buildInput: ({ data }) => ({
+          sourcePath,
+          outline: context.outline as unknown as Json[],
+          frames: context.frames.map((f) => ({
+            seconds: f.seconds,
+            frame: f.frame,
+            visibleText: f.visibleText,
+            wordCount: f.wordCount,
+            visibleLeafCount: f.visibleLeafCount,
+            focalCentroid: f.focalCentroid,
+          })) as unknown as Json[],
+          ...(data !== undefined ? { data } : {}),
+        }),
+      });
+      const res = operation.output;
       out.push(...askCtx.findings);
       for (const f of res.findings) {
         out.push({
@@ -621,12 +764,95 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
   ): Promise<{ readonly blocks: readonly Json[] }> {
     const plugin = plugins.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin "${pluginId}"`);
-    return await plugin.session.callView("inspectorView", input.scopeKey, ({ data }) => ({
+    return await plugin.session.callView("inspectorView", input.scopeKey, ({ data, state }) => ({
       scopeKey: input.scopeKey,
       frame: input.frame,
       seconds: input.seconds,
+      state,
       ...(data !== undefined ? { data } : {}),
     }));
+  }
+
+  function toCraftFinding(f: {
+    severity: "info" | "warning" | "error";
+    code: string;
+    message: string;
+    suggestion?: string;
+    atSeconds?: number;
+    partId?: string;
+    entity?: string;
+    sourceRef?: string;
+    origin?: { file: string; line?: number; column?: number; path?: string; blockId?: string };
+  }): CraftFinding {
+    return {
+      severity: f.severity,
+      code: f.code,
+      message: f.message,
+      suggestion: f.suggestion ?? "",
+      source: "plugin",
+      ...(f.atSeconds !== undefined ? { atSeconds: f.atSeconds } : {}),
+      ...(f.partId !== undefined ? { partId: f.partId } : {}),
+      ...(f.entity !== undefined ? { entity: f.entity } : {}),
+      ...(f.sourceRef !== undefined ? { sourceRef: f.sourceRef } : {}),
+      ...(f.origin !== undefined ? { origin: f.origin } : {}),
+    };
+  }
+
+  function statefulPlugin(pluginId: string): RegisteredPlugin {
+    const plugin = plugins.get(pluginId);
+    if (!plugin) throw new Error(`Unknown plugin "${pluginId}"`);
+    if (!plugin.realizedExports.includes("step")) {
+      throw new Error(`Plugin "${pluginId}" does not realize the stateful "step" export.`);
+    }
+    return plugin;
+  }
+
+  /**
+   * Run one stateful turn: the `step` export, the asks it returns, and the state commit
+   * all hold the scope lock, so a concurrent step on the same scope sees this one's state.
+   */
+  async function stepPlugin(pluginId: string, step: SuperImgPluginStepOptions): Promise<SuperImgPluginStepResult> {
+    const plugin = statefulPlugin(pluginId);
+    return await plugin.session.runLocked(step.scope, async (turn) => {
+      const askCtx: SuperImgPluginAskContext = { pluginId, dependencies: new Map(), findings: [] };
+      const operation = await turn.run("step", {
+        askContext: askCtx,
+        buildInput: ({ scopeKey, state, data }) => ({
+          scopeKey,
+          state,
+          event: step.event,
+          ...(data !== undefined ? { data } : {}),
+        }),
+      });
+      const output = operation.output;
+      const committed = step.shouldCommit ? step.shouldCommit({ state: output.state }) : true;
+      if (committed) turn.setState(output.state);
+      const attributed = attributeProposals(operation.proposals, hostAsks.proposalsById);
+      return {
+        scope: step.scope,
+        state: output.state,
+        committed,
+        findings: [...askCtx.findings, ...(output.findings ?? []).map(toCraftFinding)],
+        outcomes: operation.outcomes as unknown as readonly Json[],
+        proposals: attributed.proposals,
+        unattributedProposals: attributed.unattributed,
+        revision: operation.revision.revisionDigest,
+      };
+    });
+  }
+
+  /** Committed `step` state for a scope (`null` before the first commit). */
+  function getPluginState(pluginId: string, scope: string): Json {
+    return statefulPlugin(pluginId).session.getState(scope);
+  }
+
+  /** Load previously persisted state for a scope, e.g. after a restart. Budget limits apply. */
+  function restorePluginState(pluginId: string, scope: string, state: Json): void {
+    statefulPlugin(pluginId).session.setState(scope, state);
+  }
+
+  function clearPluginState(pluginId: string, scope: string): boolean {
+    return statefulPlugin(pluginId).session.deleteState(scope);
   }
 
   async function invokePluginAsk<K extends SuperImgPluginAskAlias>(
@@ -655,67 +881,59 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
     };
   }
 
-  function upgradePluginAsks(
+  async function upgradePluginAsks(
     pluginId: string,
     upgradeOpts: {
-      readonly uses: readonly ModAskUse<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions>[];
+      readonly asks: SuperImgPluginAskSelection;
       readonly reads?: readonly string[];
-      readonly allowWidening?: boolean;
+      /** Approval is created against the exact staged candidate review. */
+      readonly approve?: (review: StagedRevision) => RevisionApproval | undefined;
     },
-  ): {
-    readonly status: "rebound" | "needs-reapproval" | "unrealized";
-    readonly receipt?: ModReceipt;
-    readonly nextReceipt?: ModReceipt;
-    readonly diff?: ReceiptDiff;
-    readonly formattedDiff?: string;
-  } {
+  ): Promise<CommitRevisionResult> {
     const plugin = plugins.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin "${pluginId}"`);
-    const res = plugin.session.upgradeAsks({
-      uses: normalizeUses(upgradeOpts.uses),
+    const staged = await plugin.session.stageRevision({
+      selection: selectPluginAsks(upgradeOpts.asks),
       ...(upgradeOpts.reads ? { reads: upgradeOpts.reads } : {}),
-      admit: admitAsks,
-      ...(upgradeOpts.allowWidening !== undefined ? { allowWidening: upgradeOpts.allowWidening } : {}),
     });
-    if (res.status === "needs-reapproval") {
-      return {
-        status: "needs-reapproval",
-        nextReceipt: res.nextReceipt,
-        diff: res.diff,
-        formattedDiff: formatReceiptDiff(res.diff, { title: pluginId }),
-      };
+    if (staged.status !== "staged") return staged;
+    try {
+      const approval = upgradeOpts.approve?.(staged);
+      return plugin.session.commitRevision(staged, approval ? { approval } : {});
+    } finally {
+      await staged.dispose();
     }
-    if (res.status === "rebound") {
-      return {
-        status: "rebound",
-        receipt: res.receipt,
-        diff: res.diff,
-      };
-    }
-    return { status: "unrealized" };
   }
 
   async function rebindPlugin(
     pluginId: string,
-    next: Pick<RegisterSuperImgPluginOptions, "source" | "entryPath" | "built" | "engine">,
+    next: Pick<RegisterSuperImgPluginOptions, "source" | "entryPath" | "built" | "engine" | "imports" | "helpers" | "adapter">,
   ): Promise<{ readonly bundleSha256: string }> {
     const plugin = plugins.get(pluginId);
     if (!plugin) throw new Error(`Unknown plugin "${pluginId}"`);
     const built = await buildPluginBundle(next);
-    const engine = next.engine ?? makeRunner(built);
-    plugin.session.rebindEngine({ engine, bundleSha256: built.sha256 });
+    assertOpen();
+    const ownedEngine = next.engine ? undefined : makeRunner(built);
+    try {
+      plugin.session.rebindEngine({ engine: next.engine ?? ownedEngine!, bundleSha256: built.sha256 });
+    } catch (error) {
+      if (ownedEngine) await ownedEngine.close().catch(() => undefined);
+      throw error;
+    }
     plugin.bundleSha256 = built.sha256;
     return { bundleSha256: built.sha256 };
   }
 
+  /** Verify calls named as `{ fn, input }` (positional `args` remain available at the low level). */
   async function verifyPluginStateless(
     sourceOrBuilt: string | BuiltMod,
     calls: readonly TraceCall[],
+    verifyOpts: Pick<RegisterSuperImgPluginOptions, "imports" | "helpers" | "adapter"> = {},
   ): Promise<VerifyStatelessResult> {
     const built = typeof sourceOrBuilt === "string"
-      ? await buildSource(sourceOrBuilt, { loader: "ts", resolveDir: projectRoot })
+      ? await buildInlineSource(sourceOrBuilt, verifyOpts.imports, verifyOpts)
       : sourceOrBuilt;
-    return await verifyStateless(built, calls, { runtime });
+    return await verifyStateless(built, calls, { runtime, ...images });
   }
 
   function listPlugins(): readonly SuperImgPluginInfo[] {
@@ -726,7 +944,7 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       extensions: p.extensions,
       realizedExports: p.realizedExports,
       receipt: p.session.receipt,
-      formattedReceipt: formatReceipt(p.session.receipt, { title: `${p.id}@${p.version}` }),
+      formattedReceipt: formatReceipt(p.session.receipt, { title: `${p.id}@${p.version}`, includeFingerprints: true }),
     }));
   }
 
@@ -745,9 +963,14 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
   }
 
   async function close(): Promise<void> {
-    await Promise.all([...plugins.values()].map((p) => p.session.close()));
-    plugins.clear();
-    extensionIndex.clear();
+    if (closed) return;
+    closed = true;
+    try {
+      await Promise.all([...plugins.values()].map((p) => p.session.close()));
+    } finally {
+      plugins.clear();
+      extensionIndex.clear();
+    }
   }
 
   return {
@@ -758,6 +981,10 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
     runChecks,
     describeSource,
     getInspectorView,
+    stepPlugin,
+    getPluginState,
+    restorePluginState,
+    clearPluginState,
     invokePluginAsk,
     upgradePluginAsks,
     rebindPlugin,

@@ -1,4 +1,5 @@
 import {
+  assertMediaElement,
   resolveSceneTree,
   collectSceneDescriptions,
   checkNativePortability,
@@ -58,6 +59,95 @@ import {
   buildScenesFromCollector,
   mapResolveMarkers,
 } from "./build-from-collector.js";
+
+function appendCanonicalTreeValue(value: unknown, parts: string[], seen: Set<object>): void {
+  if (value === null) {
+    parts.push("null");
+    return;
+  }
+  switch (typeof value) {
+    case "undefined":
+      parts.push("u");
+      return;
+    case "boolean":
+      parts.push(value ? "true" : "false");
+      return;
+    case "number":
+      parts.push(Object.is(value, -0) ? "0" : String(value));
+      return;
+    case "string":
+      parts.push(JSON.stringify(value));
+      return;
+    case "bigint":
+      parts.push(`n:${value.toString()}`);
+      return;
+    case "function":
+      parts.push(`f:${JSON.stringify(value.name)}`);
+      return;
+    case "symbol":
+      parts.push(`s:${JSON.stringify(value.description ?? "")}`);
+      return;
+    default:
+      break;
+  }
+  if (ArrayBuffer.isView(value)) {
+    const bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
+    parts.push(`B:${value.constructor.name}:${bytes.byteLength}:${hashBytes(bytes)}`);
+    return;
+  }
+  if (value instanceof ArrayBuffer) {
+    const bytes = new Uint8Array(value);
+    parts.push(`B:ArrayBuffer:${bytes.byteLength}:${hashBytes(bytes)}`);
+    return;
+  }
+  if (seen.has(value)) {
+    parts.push('"$cycle"');
+    return;
+  }
+  seen.add(value);
+  try {
+    if (Array.isArray(value)) {
+      parts.push("[");
+      for (let i = 0; i < value.length; i++) {
+        if (i > 0) parts.push(",");
+        appendCanonicalTreeValue(value[i], parts, seen);
+      }
+      parts.push("]");
+      return;
+    }
+    const record = value as Record<string, unknown>;
+    const keys = Object.keys(record).sort();
+    parts.push("{");
+    let first = true;
+    for (const key of keys) {
+      const prop = record[key];
+      if (prop === undefined) continue;
+      if (!first) parts.push(",");
+      first = false;
+      parts.push(JSON.stringify(key), ":");
+      appendCanonicalTreeValue(prop, parts, seen);
+    }
+    parts.push("}");
+  } finally {
+    seen.delete(value);
+  }
+}
+
+/**
+ * Hash a validated MediaElement tree directly without lowering it to HTML.
+ * Preserves deterministic frame-run detection and artifact parity for native
+ * typed trees while keeping Html() payloads covered through their props.
+ */
+function hashNativeMediaTree(
+  output: MediaElement,
+  medium: string,
+  width: number,
+  height: number,
+): string {
+  const parts = [`tree-v1:${medium}:${width}x${height}:`];
+  appendCanonicalTreeValue(output, parts, new Set());
+  return hashBytes(parts.join(""));
+}
 
 export interface MediaIRFrameCapture {
   html: string;
@@ -460,15 +550,12 @@ export async function resolveMediaIR(
       );
       attachIrSink(ctx, frameSink);
 
-      let html: string;
       let output: RenderOutput;
+      let markupHash: string;
       try {
         output = resolveSceneTree(template.render(ctx), segments ? { prefix: sceneId } : {});
-        html = lowerRenderOutput(output, medium, {
-          width,
-          height,
-          ...(measurer !== undefined ? { measurer } : {}),
-        });
+        assertMediaElement(output, "render()");
+        markupHash = hashNativeMediaTree(output, medium, width, height);
         if (containsOpaqueHtml(output)) hasOpaqueVisualRegion = true;
         if (isMediaElement(output)) {
           const portability = checkNativePortability(
@@ -490,7 +577,6 @@ export async function resolveMediaIR(
         throw e;
       }
 
-      const markupHash = hashBytes(html);
       const spatial = collectSceneDescriptions(output);
       if (spatial.length) spatialFrames.push({ frame, scenes: [...spatial] });
       const sceneHash = hashBytes(spatial.length ? canonicalizeToJson({ sceneId, spatial }) : sceneId);
@@ -498,6 +584,11 @@ export async function resolveMediaIR(
       sceneFrames.push({ frame, hash: sceneHash });
 
       if (collectCaptures && captureSet?.has(frame)) {
+        const html = lowerRenderOutput(output, medium, {
+          width,
+          height,
+          ...(measurer !== undefined ? { measurer } : {}),
+        });
         const decision = decideFrameLane(
           template,
           output,

@@ -296,24 +296,18 @@ render(ctx) {
 }
 ```
 
-### 4. Use `std.video.sync` for Embedded Video
+### 4. Embed a video frame
 
-Headless render cannot rely on `<video autoplay>`. Use `std.video.sync` — it emits marked `<video>` elements and Playwright seeks to the correct frame before capture:
+Declare the clip as a video asset. Pass its resolved URL and the source time in seconds to a typed `Video` node. Node decodes the requested frame before painting the scene.
 
 ```typescript
 render(ctx) {
-  const { std } = ctx;
-  const { intro } = ctx.assets;
-
-  const introDone = ctx.timeline.seconds > intro.duration;
-  if (introDone) return `<div class="content">...</div>`;
-
-  const clip = std.video.sync({ src: intro.url, at: ctx.timeline.seconds });
-  return clip.html;
+  return Video({
+    src: ctx.asset("intro"), at: ctx.timeline.seconds,
+    width: ctx.width, height: ctx.height, fit: "cover",
+  });
 }
 ```
-
-Options: `src`, `at` (output timeline seconds, default caller passes `timeline.seconds`), `start` (offset into source), `playbackRate`, `objectFit`, `muted`.
 
 ---
 
@@ -323,7 +317,7 @@ Assets work in all SuperImg environments:
 
 | Environment | Asset Preloading | `ctx.assets` Metadata |
 |-------------|------------------|----------------------|
-| CLI (Playwright) | ✅ | ✅ |
+| CLI (native) | ✅ | ✅ |
 | Browser Player | ✅ | ✅ |
 | Dev Server | ✅ | ✅ |
 

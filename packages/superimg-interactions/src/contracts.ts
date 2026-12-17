@@ -180,7 +180,7 @@ export type MediaExportInteractionInput = Readonly<{
   stillFrame?:
     | Readonly<{ kind: "poster" }>
     | Readonly<{ kind: "at"; at: number | string }>;
-  rasterizer?: "playwright" | "blitz";
+  rasterizer?: "native" | "blitz";
   debugHtml?: boolean;
   /** Encoding remains portable host input; SuperImg runtime owns its semantics. */
   encoding?: MediaJsonObject;

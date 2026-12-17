@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 //! SuperImg CLI entry point
-// Commands are lazy-loaded so init/dev/list work without Playwright installed.
+// Commands are lazy-loaded so init/dev/list work without loading render dependencies.
 
 import { Command, Option } from "commander";
 import { dirname, join } from "node:path";
@@ -56,8 +56,6 @@ program
   .option("--pm <manager>", "Package manager to use: npm, yarn, pnpm, bun")
   .option("--dir <path>", "Content directory within the selected package (default: src/)")
   .option("--skip-install", "Skip dependency installation")
-  .option("--skip-browser", "Skip browser download (default until first export)")
-  .option("--with-browser", "Download Chromium during init")
   .option(
     "--example <name>",
     "Example to copy: hello-world | request-journey | basics/…",
@@ -68,14 +66,11 @@ program
     pm?: string;
     dir?: string;
     skipInstall?: boolean;
-    skipBrowser?: boolean;
-    withBrowser?: boolean;
     example?: string;
     skipSkill?: boolean;
   }) => {
     const { initCommand } = await import("./commands/init.js");
-    const skipBrowser = options.withBrowser ? false : (options.skipBrowser ?? true);
-    await initCommand(name, { ...options, skipBrowser });
+    await initCommand(name, options);
   });
 
 program
@@ -154,11 +149,11 @@ program
   .addOption(new Option("--capture <codec>", "Intermediate screenshot codec: png | jpeg").hideHelp())
   .addOption(new Option("--still-quality <n>", "Still jpeg/webp quality 1–100 (default 95)").hideHelp())
   .addOption(new Option("--lossless", "Lossless still encode (webp masters)").hideHelp())
-  .addOption(new Option("--color-profile <profile>", "Chromium color profile: srgb | display-p3").hideHelp())
+  .addOption(new Option("--color-profile <profile>", "Capture color profile: srgb | display-p3").hideHelp())
   .addOption(new Option("--deband <mode>", "Still gradient deband: none | blue-noise (default for png) | white-noise").hideHelp())
   .addOption(new Option("--deband-strength <0-1>", "Deband amplitude 0–1 (default 0.35)").hideHelp())
   .addOption(new Option("--still-bit-depth <n>", "PNG bit depth: 8 (wallpaper apply) or 16 (archival master)").hideHelp())
-  .addOption(new Option("--rasterizer <name>", "Runtime hint: playwright; portable interaction export rejects a blitz override").hideHelp())
+  .option("--rasterizer <name>", "Frame renderer (native by default, blitz for HTML boxes)")
   .addOption(new Option("--timeout <seconds>", "Cancel export after this many seconds").hideHelp())
   .addOption(new Option("--provider-timeout <seconds>", "Cancel a collection provider snapshot after this many seconds").hideHelp())
   .action(async (template: string | undefined, options) => {
@@ -311,6 +306,8 @@ program
   .option("--artifact-version <version>", "Artifact schema version (0 or 1; 1 retains native modules)")
   .option("--swift-out <dir>", "Generate typed Swift Inputs struct into <dir>")
   .option("--zero-js", "Compile structurally invariant timelines into timeline.sidl.json for Zero-JS native playback")
+  .option("--prepared", "Compile prepared.json for the Rust native playback runtime")
+  .option("--prepared-options <path-or-json>", "Options JSON file or inline JSON for --prepared (implies --prepared)")
   .option("-o, --output <dir>", "Artifact output directory")
   .option("--json", "Machine-readable JSON on stdout")
   .option("--pretty", "Pretty-print JSON")
@@ -395,8 +392,6 @@ program
 program
   .command("check")
   .option("--profile", "Emit command phase timings and invocation counts as JSON on stderr")
-  .option("--trace", "Record a Playwright trace for --rendered-layout (off by default)")
-  .option("--rendered-layout", "Measure layout in Chromium after fonts load at the selected frame")
   .description(
     "Pass/fail agent gate: resolve, validate, and sample schema-0 media",
   )
@@ -418,7 +413,7 @@ program
   .option("--ir", "Also compile Media IR in-memory and report capability + craft-lint issues")
   .option(
     "--seam-visual",
-    'For temporal: "loop", compare the encoded wrap with neighboring frame motion (slower; needs Chromium)',
+    'For temporal: "loop", compare the encoded wrap with neighboring frame motion',
   )
   .option(
     "--seam-visual-threshold <mae>",
@@ -462,7 +457,7 @@ program
 
 program
   .command("setup")
-  .description("Download required browser for rendering")
+  .description("Initialize and verify native rendering")
   .action(async () => {
     const { setupCommand } = await import("./commands/setup.js");
     await setupCommand();

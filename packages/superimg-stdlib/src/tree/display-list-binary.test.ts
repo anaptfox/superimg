@@ -187,19 +187,20 @@ describe("DisplayListBinaryCodec (SIDL v1)", () => {
         shadow: { color: "rgba(0,0,0,0.45)", offsetX: 0, offsetY: 12, blur: 24 },
         mask: { kind: "path", d: "M 0 0 L 640 0 L 600 360 L 0 360 Z", fillRule: "evenodd" },
       },
-      Text({
-        id: "headline",
-        x: 40,
-        y: 40,
-        width: 560,
-        size: 32,
-        color: "#f8fafc",
-        runs: [
-          "Hello ",
-          { text: "Native", color: "#38bdf8", weight: 800, italic: true, size: 36 },
-          " World",
-        ],
-      }),
+      Frame(
+        { x: 40, y: 40 },
+        Text({
+          id: "headline",
+          width: 560,
+          size: 32,
+          color: "#f8fafc",
+          runs: [
+            "Hello ",
+            { text: "Native", color: "#38bdf8", weight: 800, italic: true, size: 36 },
+            " World",
+          ],
+        }),
+      ),
       Video({
         id: "broll",
         x: 40,

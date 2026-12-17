@@ -333,4 +333,37 @@ describe("resolveMediaIR", () => {
     expect(missing.issues.some((issue) => issue.code === "missing_asset")).toBe(true);
     expect(missing.issues.some((issue) => issue.code === "font_metrics")).toBe(false);
   });
+
+  it("hashes typed MediaElement trees natively without lowering to HTML unless captures are requested", async () => {
+    const { Frame, Text, Fill } = await import("@superimg/stdlib/tree");
+    const make = (color: string) =>
+      video({
+        duration: "0.2s",
+        fps: 10,
+        render: (ctx) =>
+          Frame(
+            { id: "root", width: ctx.width, height: ctx.height },
+            Fill({ id: "bg", color }),
+            Text({ id: "label" }, `frame-${ctx.timeline.frame}`),
+          ),
+      });
+
+    const a1 = await resolveMediaIR(make("#111111"), { sourceId: "native-hash", verify: true });
+    const a2 = await resolveMediaIR(make("#111111"), { sourceId: "native-hash", verify: true });
+    const b = await resolveMediaIR(make("#222222"), { sourceId: "native-hash", verify: true });
+
+    expect(a1.captures).toBeUndefined();
+    expect(a1.ir.observations.markupRuns).toHaveLength(2);
+    expect(a1.ir.hashes.markupHash).toBe(a2.ir.hashes.markupHash);
+    expect(a1.ir.hashes.markupHash).not.toBe(b.ir.hashes.markupHash);
+
+    // Captures still lazily materialize HTML only for requested frames.
+    const withCapture = await resolveMediaIR(make("#111111"), {
+      sourceId: "native-hash",
+      captureFrames: [1],
+    });
+    expect(withCapture.ir.hashes.markupHash).toBe(a1.ir.hashes.markupHash);
+    expect(withCapture.captures?.size).toBe(1);
+    expect(withCapture.captures?.get(1)?.html).toContain("frame-1");
+  });
 });

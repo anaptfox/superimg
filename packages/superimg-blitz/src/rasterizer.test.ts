@@ -284,3 +284,13 @@ describe.skipIf(!hasWasm)("BlitzRasterizer Google Fonts", () => {
     monoEngine.free();
   });
 });
+
+it.runIf(hasWasm)("paints isolated HTML surfaces and rejects executable content", async () => {
+  const { blitz } = await import("./index.js");
+  const provider = blitz();
+  const box = { width: 80, height: 40, seconds: 0 };
+  const png = await provider.rasterize({ ...box, html: "<div style='background:red;height:40px'></div>" });
+  expect(isPng(png)).toBe(true);
+  expect(pngSize(png)).toEqual({ width: 80, height: 40 });
+  await expect(provider.rasterize({ ...box, html: "<script>bad()</script>" })).rejects.toThrow(/static/);
+});

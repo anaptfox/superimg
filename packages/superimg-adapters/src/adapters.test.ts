@@ -213,13 +213,13 @@ describe("OCI providers (Cloudflare-free core)", () => {
       imageName: "superimg-render",
       profile: "node",
       nodeVersion: "26.13.1",
-      playwrightVersion: "1.65.0",
       withFfmpeg: false,
     });
     const files = materializeDeployPlan(plan);
     expect(files["Dockerfile"]).toContain("FROM node:26.13.1-bookworm-slim");
     expect(files["Dockerfile"]).toContain("grep -Fqx 'v26.13.1'");
-    expect(files["Dockerfile"]).toContain("FROM mcr.microsoft.com/playwright:v1.65.0-jammy");
+    expect(files["Dockerfile"]).not.toMatch(/playwright|chromium/i);
+    expect(JSON.parse(files["runtime-manifest.json"]!).capabilities).toEqual({ ffmpeg: false, resvg: true });
     expect(files["Dockerfile"]).toContain("FFmpeg omitted");
     expect(files["Dockerfile"]!.match(/npm install/g)).toHaveLength(1);
     expect(files["Dockerfile"]).toContain('CMD ["node", "dist/container.js"]');
@@ -237,7 +237,6 @@ describe("OCI providers (Cloudflare-free core)", () => {
       imageName: "superimg-render",
       profile: "node-media",
       nodeVersion: "26.13.1",
-      playwrightVersion: "1.65.0",
       withFfmpeg: true,
     });
     const files = materializeDeployPlan(plan);
@@ -249,12 +248,6 @@ describe("OCI providers (Cloudflare-free core)", () => {
     expect(() => planDeploy({
       imageName: "superimg-render",
       nodeVersion: "^26.13.1",
-      playwrightVersion: "1.65.0",
     })).toThrow(/exact nodeVersion/);
-    expect(() => planDeploy({
-      imageName: "superimg-render",
-      nodeVersion: "26.13.1",
-      playwrightVersion: "latest",
-    })).toThrow(/exact playwrightVersion/);
   });
 });

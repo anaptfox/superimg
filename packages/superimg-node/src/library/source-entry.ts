@@ -5,3 +5,8 @@ export type * from "./snapshot.js";
 
 export * from "./prepare-source.js";
 export * from "./project-config.js";
+export {
+  compilePreparedScene,
+  type PreparedSceneOptions,
+  type PreparedSceneProgram,
+} from "@superimg/core/bundler";

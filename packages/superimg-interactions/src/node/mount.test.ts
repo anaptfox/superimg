@@ -12,6 +12,7 @@ import type {
 import { bundleMediaProgramPair } from "@superimg/core/bundler";
 import { compileNodeMediaSource } from "./source.js";
 import { MEDIA_INTERACTION_IDS } from "../contracts.js";
+import { MediaInteractionUncertainError } from "../mount.js";
 import type { MediaInteractionProgressRecord } from "../progress.js";
 import { createNodeMediaInteractionMount, type NodeMediaExecutionOptions } from "./mount.js";
 import { hashJson } from "./provider.js";
@@ -677,6 +678,136 @@ export function render() { return Html({ html: "<main>After</main>" }); }\n`);
     expect(records.at(-1)).toMatchObject({
       subject: { kind: "interaction" },
       state: "cancelled",
+    });
+  }, 20_000);
+
+  it("reports uncertain when publication throws after onCommitStart", async () => {
+    const root = await writeSimpleImageSource();
+    const records: MediaInteractionProgressRecord[] = [];
+    const dispose = vi.fn(async () => {});
+    const commitFailure = new Error("rename crashed after swap");
+    const mount = createNodeMediaInteractionMount({
+      projectRoot: root,
+      runtime: fakeRuntime(),
+      exportMedia: vi.fn(async () => exportBundle(new Uint8Array([1, 2, 3]), dispose)),
+      publishBundle: async (options) => {
+        options.onCommitStart?.();
+        throw commitFailure;
+      },
+      progress: () => ({
+        executionId: "build:uncertain-commit",
+        observer: { append: (record) => { records.push(record); } },
+      }),
+    });
+
+    const caught = await mount.dispatch({
+      interactionId: MEDIA_INTERACTION_IDS.export,
+      input: {
+        source: "launch",
+        publication: {
+          targetId: "project-output",
+          publicationId: "launch/uncertain",
+        },
+        destinations: ["youtube"],
+      },
+    }, {}).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(MediaInteractionUncertainError);
+    expect((caught as MediaInteractionUncertainError).cause).toBe(commitFailure);
+    expect((caught as MediaInteractionUncertainError).reason).toContain("rename crashed after swap");
+    expect(dispose).toHaveBeenCalledOnce();
+    expect(records.at(-2)).toMatchObject({
+      subject: { kind: "stage", stageId: "publication.commit" },
+      state: "uncertain",
+      reason: expect.stringContaining("rename crashed after swap"),
+    });
+    expect(records.at(-1)).toMatchObject({
+      subject: { kind: "interaction" },
+      state: "uncertain",
+      reason: expect.stringContaining("rename crashed after swap"),
+    });
+  }, 20_000);
+
+  it("does not downgrade post-commit uncertainty to cancelled when signal aborts mid-commit", async () => {
+    const root = await writeSimpleImageSource();
+    const records: MediaInteractionProgressRecord[] = [];
+    const controller = new AbortController();
+    const mount = createNodeMediaInteractionMount({
+      projectRoot: root,
+      runtime: fakeRuntime(),
+      executionOptions: () => ({ signal: controller.signal }),
+      exportMedia: vi.fn(async () => exportBundle(new Uint8Array([1, 2, 3]), async () => {})),
+      publishBundle: async (options) => {
+        options.onCommitStart?.();
+        controller.abort(new Error("caller aborted mid-commit"));
+        throw new Error("commit interrupted");
+      },
+      progress: () => ({
+        executionId: "build:uncertain-mid-commit-abort",
+        observer: { append: (record) => { records.push(record); } },
+      }),
+    });
+
+    await expect(mount.dispatch({
+      interactionId: MEDIA_INTERACTION_IDS.export,
+      input: {
+        source: "launch",
+        publication: {
+          targetId: "project-output",
+          publicationId: "launch/uncertain-abort",
+        },
+        destinations: ["youtube"],
+      },
+    }, {})).rejects.toBeInstanceOf(MediaInteractionUncertainError);
+
+    expect(records.at(-2)).toMatchObject({
+      subject: { kind: "stage", stageId: "publication.commit" },
+      state: "uncertain",
+    });
+    expect(records.at(-1)).toMatchObject({
+      subject: { kind: "interaction" },
+      state: "uncertain",
+    });
+  }, 20_000);
+
+  it("reports failed when publication throws before onCommitStart", async () => {
+    const root = await writeSimpleImageSource();
+    const records: MediaInteractionProgressRecord[] = [];
+    const mount = createNodeMediaInteractionMount({
+      projectRoot: root,
+      runtime: fakeRuntime(),
+      exportMedia: vi.fn(async () => exportBundle(new Uint8Array([1, 2, 3]), async () => {})),
+      publishBundle: async () => {
+        throw new Error("staging disk full");
+      },
+      progress: () => ({
+        executionId: "build:pre-commit-failure",
+        observer: { append: (record) => { records.push(record); } },
+      }),
+    });
+
+    const caught = await mount.dispatch({
+      interactionId: MEDIA_INTERACTION_IDS.export,
+      input: {
+        source: "launch",
+        publication: {
+          targetId: "project-output",
+          publicationId: "launch/pre-commit-fail",
+        },
+        destinations: ["youtube"],
+      },
+    }, {}).catch((error: unknown) => error);
+
+    expect(caught).toBeInstanceOf(Error);
+    expect(caught).not.toBeInstanceOf(MediaInteractionUncertainError);
+    expect((caught as Error).message).toBe("staging disk full");
+    expect(records.at(-2)).toMatchObject({
+      subject: { kind: "stage", stageId: "publication.commit" },
+      state: "failed",
+    });
+    expect(records.at(-1)).toMatchObject({
+      subject: { kind: "interaction" },
+      state: "failed",
     });
   }, 20_000);
 });

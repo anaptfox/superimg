@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { launchWebKit, type Browser, type BrowserContext, type Page } from "../../../scripts/webkit-runner.mjs";
 import { existsSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,7 +26,7 @@ beforeAll(async () => {
     throw new Error("Scene Studio preview server did not expose a TCP address");
   }
   baseUrl = `http://127.0.0.1:${address.port}`;
-  browser = await chromium.launch({ headless: true });
+  browser = await launchWebKit({ headless: true });
 });
 
 afterAll(async () => {
@@ -101,7 +101,7 @@ async function expectStudy02Ready(page: Page) {
   )).resolves.toMatch(/rgba?\(\s*11,\s*13,\s*18/);
 }
 
-describe("built Scene Studio in Chromium", () => {
+describe("built Scene Studio in WebKit", () => {
   it("runs Study02 from the built production artifact with native transitions", async () => {
     const { context, page, errors } = await openBuiltStudio({ trackViewTransitions: true });
     try {

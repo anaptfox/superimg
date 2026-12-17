@@ -1,7 +1,7 @@
 import { defineConfig, type UserConfig } from "tsdown";
 import { cliAlwaysBundle, cliNeverBundle } from "../../tooling/build-config/bundle-deps.ts";
 const optionalSdk = /^@foxworth\/(?:boundary|sigil)(?:\/|$)/;
-const externals = [...cliNeverBundle, "node-av", "chokidar", /^@foxworth\/superimg(?:\/|$)/, /^@modelcontextprotocol\//];
+const externals = [...cliNeverBundle, "node-av", "chokidar", "@resvg/resvg-js", /^@foxworth\/superimg(?:\/|$)/, /^@modelcontextprotocol\//];
 
 const main: UserConfig = {
   platform: "node", format: ["esm"], dts: { resolve: true, entry: ["src/*.ts", "!src/plugins.ts", "!src/daemon.ts"] }, hash: false,
@@ -26,10 +26,12 @@ const main: UserConfig = {
     "transcription": "src/transcription.ts",
     "media-preparation": "src/media-preparation.ts",
     "plugins": "src/plugins.ts",
+    "plugin-authoring": "src/plugin-authoring.ts",
     "config": "src/config.ts",
     "daemon": "src/daemon.ts",
     "export": "src/export.ts",
-    "takes": "src/takes.ts"
+    "takes": "src/takes.ts",
+    "surface": "src/surface.ts"
   },
   plugins: [{
     name: "superimg-shared-runtime-kernel",

@@ -216,6 +216,17 @@ export function Text(
   ...rest: MediaChild[]
 ): MediaElement<"Text", TextProps> {
   const { props, children } = split<TextProps>(propsOrChild, rest);
+  const checked = props as TextProps & { x?: unknown; y?: unknown; fontSize?: unknown };
+  if (checked.x !== undefined || checked.y !== undefined) {
+    throw new TypeError(
+      "Text cannot take x/y — wrap in Frame({ x, y }, Text(...)) to position",
+    );
+  }
+  if (checked.fontSize !== undefined) {
+    throw new TypeError(
+      "Text uses `size`, not `fontSize` — pass Text({ size: ... })",
+    );
+  }
   return h("Text", { variant: "body", color: DEFAULT_TEXT_COLOR, ...props }, ...children);
 }
 

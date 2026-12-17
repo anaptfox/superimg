@@ -9,7 +9,7 @@ import { execFileSync } from "node:child_process";
 import os from "node:os";
 import { gunzipSync } from "node:zlib";
 import { rolldown } from "rolldown";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 
 const sha = (bytes) => createHash("sha256").update(bytes).digest("hex");
 import { exclusiveDirectory } from "./run-support.mjs";
@@ -111,13 +111,12 @@ export async function runRuntimeBenchmark(args, { packageRoot, repoRoot }) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   let browser;
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const page = await browser.newPage({ viewport: { width: 440, height: 763 }, deviceScaleFactor: 3 });
     const errors = [];
     page.on("pageerror", (error) => errors.push(String(error)));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
     await page.waitForFunction(() => typeof window.__superimgRuntimeBench?.pipeline === "function");
-    const cdp = await page.context().newCDPSession(page);
     const result = { schemaVersion: 1, recordedAt: new Date().toISOString(), identity,
       bundleDirectory, fixtureSha256, browser: browser.version(), node: process.version,
       executionHarness: await fingerprints([new URL(import.meta.url).pathname, join(packageRoot, "scripts/measure-browser.mjs"), join(packageRoot, "scripts/run-support.mjs")]),
@@ -125,10 +124,8 @@ export async function runRuntimeBenchmark(args, { packageRoot, repoRoot }) {
         viewport: { width: 440, height: 763, dpr: 3 }, cache: "local no-store; new browser process", build: "source-linked unminified IIFE" },
       order: args.includes("--reverse") ? "reverse" : "forward", diagnostic: args.includes("--diagnostic"), focused: args.includes("--review-focused"), runs: [], errors };
     const progress = async (run) => { result.runs.push(run); await writeFile(join(output, "results.json"), JSON.stringify(result, null, 2)); console.log(JSON.stringify({ rate: run.rate, operation: run.operation, kind: run.kind, count: run.count, median: run.pipeline?.median })); };
-    const rates = args.includes("--diagnostic") ? [4] : [1, 4];
+    const rates = [1];
     for (const rate of rates) {
-      await cdp.send("Emulation.setCPUThrottlingRate", { rate });
-      if (args.includes("--diagnostic")) { await cdp.send("Profiler.enable"); await cdp.send("Profiler.start"); }
       if (!result.focused) {
         await progress({ rate, operation: "semantic", values: await page.evaluate(() => window.__superimgRuntimeBench.semanticScaling()) });
         await progress({ rate, operation: "history", values: await page.evaluate(() => window.__superimgRuntimeBench.historyScaling()) });
@@ -145,7 +142,6 @@ export async function runRuntimeBenchmark(args, { packageRoot, repoRoot }) {
       ];
       if (args.includes("--reverse")) cases.reverse();
       for (const [kind, count] of cases) await progress({ rate, operation: "pipeline", ...await page.evaluate(([kind, count, diagnostic]) => window.__superimgRuntimeBench.pipeline(kind, count, diagnostic), [kind, count, result.diagnostic]) });
-      if (result.diagnostic) { const { profile } = await cdp.send("Profiler.stop"); await writeFile(join(output, "runtime.cpuprofile"), JSON.stringify(profile)); }
     }
     if (errors.length) throw new Error(errors.join("\n"));
     if (sha(await readFile(join(bundleDirectory, "browser.js"))) !== identity.bundleSha256) throw new Error("Prepared bundle changed during measurement");

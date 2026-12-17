@@ -1,7 +1,7 @@
 import { expect, it, vi } from "vitest";
 import { createRuntime, inspect } from "@superimg/core/runtime";
 import { image, svg, collection, MEDIA_ELEMENT, type MediaElement } from "@superimg/types";
-import type { PlaywrightEngine } from "@superimg/playwright/engine";
+import type { DocumentEngine } from "./adapter.js";
 import { createNodeRuntimeAdapter } from "./adapter.js";
 
 const observation = () => ({ coordinateSpace: "document-viewport" as const, nodes: [{ id: "card", occurrence: null, tag: "div", bounds: { x: 4, y: 8, width: 20, height: 10 }, text: "accepted", typography: null, svg: null }], coverage: { sampledNodes: 1, truncated: false, maxNodes: 800, maxTextLength: 120, opaque: [] } });
@@ -9,7 +9,7 @@ function engineFixture() {
   const inspectFrame = vi.fn(async (_html: string, _config: unknown, _options?: unknown) => observation());
   const init = vi.fn(async () => {});
   const dispose = vi.fn(async () => {});
-  return { inspectFrame, init, dispose, createEngine: () => ({ inspectFrame, init, dispose }) as unknown as PlaywrightEngine };
+  return { inspectFrame, init, dispose, createEngine: () => ({ inspectFrame, init, dispose }) as unknown as DocumentEngine };
 }
 const html = (text: string): MediaElement => ({ $$typeof: MEDIA_ELEMENT, type: "Html", props: { width: "fill", height: "fill", html: `<div data-si-node="card">${text}</div>` }, children: [] });
 

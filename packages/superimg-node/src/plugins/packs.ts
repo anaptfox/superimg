@@ -20,6 +20,7 @@ import {
   MAX_RELEASE_BYTES,
   nearestKey,
   readRelease,
+  readReviewedContribution,
   releaseDigest,
   resolvePackOrder,
   type Kind,
@@ -239,6 +240,7 @@ export {
   MAX_RELEASE_BYTES,
   nearestKey,
   readRelease,
+  readReviewedContribution,
   releaseDigest,
   resolvePackOrder,
 };

@@ -7,6 +7,9 @@
 
 export {
   define,
+  Pixels,
+  palette,
+  definePixels,
   video,
   image,
   svg,
@@ -29,6 +32,7 @@ export {
   Fill,
   Image,
   Raster,
+  RasterSurface,
   Video,
   Plate,
   Html,

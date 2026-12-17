@@ -1,4 +1,4 @@
-import type { FontMetrics } from "./font-metrics.js";
+import type { FontMetrics, PreparedFontMetrics } from "./font-metrics.js";
 
 export interface MeasureOptions {
   fontSize: number;
@@ -71,13 +71,26 @@ function heuristicMeasurement(text: string, fontSize: number, letterSpacing = 0)
   };
 }
 
-export function createTextMeasurer(faces: readonly MetricFontFace[]): TextMeasurer {
-  const indexed: IndexedFace[] = faces.map((face) => ({
+function indexFaces(faces: readonly MetricFontFace[]): IndexedFace[] {
+  return faces.map((face) => ({
     ...face,
     familyKey: face.family.trim().toLowerCase(),
     style: face.style === "italic" ? "italic" : "normal",
   }));
+}
 
+/** Select a face exactly as createTextMeasurer does and serialize its complete metrics. */
+export function prepareFontMetrics(
+  faces: readonly MetricFontFace[],
+  family: string,
+  weight = 400,
+  style = "normal",
+): PreparedFontMetrics | undefined {
+  return matchFace(indexFaces(faces), family, weight, style)?.metrics.prepare?.();
+}
+
+export function createTextMeasurer(faces: readonly MetricFontFace[]): TextMeasurer {
+  const indexed = indexFaces(faces);
   return {
     measure(text, request) {
       const face = matchFace(indexed, request.fontFamily, request.fontWeight ?? 400, request.fontStyle);
@@ -207,41 +220,52 @@ export function measureText(text: string, opts: MeasureOptions): TextMetrics {
 }
 
 export function wrapText(text: string, maxWidth: number, opts: MeasureOptions): { lines: LineBox[]; totalHeight: number } {
-  // NBSP and narrow NBSP bind adjacent tokens (for example, 5 fl oz).
-  // Other whitespace retains the existing collapsing and wrapping behavior.
-  const words = text.split(/[^\S\u00a0\u202f]+/u).filter((word) => word.length > 0);
+  // Preserve explicit line breaks (`\n` / `\r\n`) as separate paragraphs.
+  // Within each paragraph, NBSP and narrow NBSP bind adjacent tokens (for example, 5 fl oz);
+  // other horizontal whitespace retains the existing collapsing and wrapping behavior.
   const lineHeight = (opts.lineHeight ?? 1.2) * opts.fontSize;
   const lines: LineBox[] = [];
   const space = widthOf(" ", opts);
   const gap = space + (opts.letterSpacing ?? 0) * 2;
-  let current: string[] = [];
-  let currentWidth = 0;
+  const paragraphs = text.split(/\r?\n/);
 
-  const push = (): void => {
-    if (current.length === 0) return;
-    lines.push({ text: current.join(" "), width: currentWidth, height: lineHeight });
-    current = [];
-    currentWidth = 0;
-  };
-
-  for (const word of words) {
-    const wordWidth = widthOf(word, opts);
-    if (current.length === 0) {
-      current.push(word);
-      currentWidth = wordWidth;
+  for (const paragraph of paragraphs) {
+    const words = paragraph.split(/[^\S\u00a0\u202f]+/u).filter((word) => word.length > 0);
+    if (words.length === 0) {
+      lines.push({ text: "", width: 0, height: lineHeight });
       continue;
     }
-    const next = currentWidth + gap + wordWidth;
-    if (next > maxWidth) {
-      push();
-      current.push(word);
-      currentWidth = wordWidth;
-    } else {
-      current.push(word);
-      currentWidth = next;
+    let current: string[] = [];
+    let currentWidth = 0;
+
+    const push = (): void => {
+      if (current.length === 0) return;
+      lines.push({ text: current.join(" "), width: currentWidth, height: lineHeight });
+      current = [];
+      currentWidth = 0;
+    };
+
+    for (const word of words) {
+      const wordWidth = widthOf(word, opts);
+      if (current.length === 0) {
+        current.push(word);
+        currentWidth = wordWidth;
+        continue;
+      }
+      const next = currentWidth + gap + wordWidth;
+      // Subtracting padding from a measured parent can lose a few bits.
+      // Preserve exact fits across that round trip.
+      if (next > maxWidth + Number.EPSILON * Math.max(1, Math.abs(maxWidth)) * 8) {
+        push();
+        current.push(word);
+        currentWidth = wordWidth;
+      } else {
+        current.push(word);
+        currentWidth = next;
+      }
     }
+    push();
   }
-  push();
   if (lines.length === 0) lines.push({ text: "", width: 0, height: lineHeight });
 
   return { lines, totalHeight: lines.length * lineHeight };

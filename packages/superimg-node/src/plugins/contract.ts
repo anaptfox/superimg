@@ -12,6 +12,7 @@ export const SUPERIMG_PLUGIN_FOOTPRINTS = Object.freeze({
   MEDIA_FRAMES: "media.frames",
   CHECK_FINDINGS: "check.findings",
   PROJECT_EDITS: "project.edits",
+  PLUGIN_STATE: "plugin.state",
 } as const);
 
 const originSchema = b.object({
@@ -97,6 +98,8 @@ export const SUPERIMG_PLUGIN_CONTRACT_DEF = defineHostContract({
         scopeKey: b.string(),
         frame: b.number(),
         seconds: b.number(),
+        /** The scope's committed plugin state (`null` until a `step` commits one). */
+        state: b.optional(b.json()),
         data: b.optional(b.json()),
       }),
       output: b.object({
@@ -104,6 +107,23 @@ export const SUPERIMG_PLUGIN_CONTRACT_DEF = defineHostContract({
       }),
       reads: [SUPERIMG_PLUGIN_FOOTPRINTS.MEDIA_FRAMES],
       changes: [],
+    }),
+    /** Stateful turn: the host commits `state` for `scopeKey` under the scope lock, together with the asks it emitted. */
+    step: defineInteraction({
+      id: "superimg.plugin.step",
+      input: openObject({
+        scopeKey: b.string(),
+        state: b.json(),
+        event: b.json(),
+        data: b.optional(b.json()),
+      }),
+      output: b.object({
+        state: b.json(),
+        findings: b.optional(b.array(findingSchema)),
+        asks: b.optional(b.array(askSchema)),
+      }),
+      reads: [SUPERIMG_PLUGIN_FOOTPRINTS.PLUGIN_STATE],
+      changes: [SUPERIMG_PLUGIN_FOOTPRINTS.PLUGIN_STATE],
     }),
   },
   asks: {
@@ -148,6 +168,7 @@ export const SUPERIMG_PLUGIN_CONTRACT_DEF = defineHostContract({
     [SUPERIMG_PLUGIN_FOOTPRINTS.MEDIA_FRAMES]: "inspect sampled frame semantics",
     [SUPERIMG_PLUGIN_FOOTPRINTS.CHECK_FINDINGS]: "record craft and validation findings",
     [SUPERIMG_PLUGIN_FOOTPRINTS.PROJECT_EDITS]: "propose edits to project files (requires owner approval)",
+    [SUPERIMG_PLUGIN_FOOTPRINTS.PLUGIN_STATE]: "keep its own state between steps, per scope",
   },
 });
 

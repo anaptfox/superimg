@@ -197,3 +197,21 @@ export type { SubjectDesign, SubjectEntity, SubjectSample, SubjectSet } from "./
 export type { SubjectBinding, SubjectValue } from "./scene-types.js";
 
 export { Raster, vsvg, svgFragment, type RasterProps, type TextRun, type VectorColorMatrixProps } from "./tree/index.js";
+export { rgbaRasterSnapshot, type RgbaRasterSnapshot, type RasterFormat } from "./tree/raster.js";
+export { createRgbaPen, type RgbaColor, type RgbaPen } from "./pixel-rgba.js";
+export {
+  Pixels,
+  pixelFrameSnapshot,
+  type PixelsProps,
+  type IndexedPixelsProps,
+  type RgbaPixelsProps,
+  type PixelRenderContext,
+  type RgbaPixelRenderContext,
+} from "./pixel.js";
+export * from "./story-timeline.js";
+export * from "./simulation.js";
+export * from "./field.js";
+export * from "./figure.js";
+export * from "./camera.js";
+export * from "./procedural-audio.js";
+export * from "./storyboard.js";

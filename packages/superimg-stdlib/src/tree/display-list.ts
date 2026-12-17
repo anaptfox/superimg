@@ -3,7 +3,7 @@
 import { colord } from "colord";
 import type { MediaOriginRef, SceneMatrix, SpatialSceneSnapshot } from "../scene-types.js";
 import type { TextMeasurer } from "../svg/measure.js";
-import { isMediaElement } from "./h.js";
+import { assertMediaElement, isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
 import { clampReveal, sliceStringLinesByReveal } from "./lower.js";
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
@@ -25,6 +25,7 @@ import {
   type SvgMotion,
 } from "./svg-paint.js";
 import { typographyForPaint } from "./typography.js";
+import { clampBoxRadius, joinRawTextRuns, sliceTextRunsByLines, type RawTextRun } from "./text-runs.js";
 import { formatVectorPoints, type VectorPointsValue, type VectorTransform } from "./vector.js";
 
 export const DISPLAY_LIST_KIND = "@foxworth/superimg/display-list" as const;
@@ -229,6 +230,8 @@ export interface LowerDisplayListOptions {
   background?: string;
   /** When true, throw immediately if any issue is recorded. */
   strict?: boolean;
+  /** Internal identity evidence for consumers that address authored operations. */
+  onIdAllocated?: (preferred: string | undefined, id: string) => void;
 }
 
 const GROUP_TYPES = new Set(["Frame", "Stack", "Safe", "Spacer"]);
@@ -265,6 +268,7 @@ interface LowerState {
   issues: DisplayListIssue[];
   usedIds: Set<string>;
   seq: number;
+  onIdAllocated?: LowerDisplayListOptions["onIdAllocated"];
 }
 
 function round4(value: number): number {
@@ -298,13 +302,19 @@ function isIdentityMatrix(m: SceneMatrix): boolean {
   );
 }
 
+// Unlike pixel offsets, linear coefficients multiply the full source extent.
+// Rounding a 2/3 fit to 0.6667 paints beyond the intended edge.
+function coefficient(value: number): number {
+  return Number.isFinite(value) && value !== 0 ? value : 0;
+}
+
 function cleanMatrix(m: SceneMatrix): DisplayMatrix | undefined {
   if (isIdentityMatrix(m)) return undefined;
   return {
-    a: round4(m.a),
-    b: round4(m.b),
-    c: round4(m.c),
-    d: round4(m.d),
+    a: coefficient(m.a),
+    b: coefficient(m.b),
+    c: coefficient(m.c),
+    d: coefficient(m.d),
     e: round4(m.e),
     f: round4(m.f),
   };
@@ -467,15 +477,12 @@ function parseSvgTransform(value: unknown): SceneMatrix {
 }
 
 function allocId(state: LowerState, preferred: string | undefined, fallbackPrefix: string): string {
-  const base = preferred && preferred.trim().length > 0 ? preferred.trim() : `${fallbackPrefix}-${++state.seq}`;
-  if (!state.usedIds.has(base)) {
-    state.usedIds.add(base);
-    return base;
-  }
-  let n = 1;
-  while (state.usedIds.has(`${base}#${n}`)) n += 1;
-  const id = `${base}#${n}`;
+  const requested = preferred?.trim() || undefined;
+  const base = requested ?? `${fallbackPrefix}-${++state.seq}`;
+  let id = base;
+  for (let suffix = 1; state.usedIds.has(id); suffix++) id = `${base}#${suffix}`;
   state.usedIds.add(id);
+  state.onIdAllocated?.(requested, id);
   return id;
 }
 
@@ -673,12 +680,15 @@ function buildOpBase(
 
 function transformClipRect(clip: DisplayClip, matrix: SceneMatrix): DisplayClip {
   if (isIdentityMatrix(matrix)) {
+    const width = Math.max(0, clip.width);
+    const height = Math.max(0, clip.height);
+    const radius = clampBoxRadius(clip.radius, width, height);
     return {
       x: round4(clip.x),
       y: round4(clip.y),
-      width: round4(Math.max(0, clip.width)),
-      height: round4(Math.max(0, clip.height)),
-      ...(clip.radius !== undefined && clip.radius > 0 ? { radius: round4(clip.radius) } : {}),
+      width: round4(width),
+      height: round4(height),
+      ...(radius !== undefined ? { radius: round4(radius) } : {}),
     };
   }
   const corners = [
@@ -694,13 +704,16 @@ function transformClipRect(clip: DisplayClip, matrix: SceneMatrix): DisplayClip 
   const minY = Math.min(...corners.map((p) => p.y));
   const maxX = Math.max(...corners.map((p) => p.x));
   const maxY = Math.max(...corners.map((p) => p.y));
+  const width = Math.max(0, maxX - minX);
+  const height = Math.max(0, maxY - minY);
   const scaleAvg = (Math.hypot(matrix.a, matrix.b) + Math.hypot(matrix.c, matrix.d)) / 2;
+  const radius = clip.radius !== undefined ? clampBoxRadius(clip.radius * scaleAvg, width, height) : undefined;
   return {
     x: round4(minX),
     y: round4(minY),
-    width: round4(Math.max(0, maxX - minX)),
-    height: round4(Math.max(0, maxY - minY)),
-    ...(clip.radius !== undefined && clip.radius > 0 ? { radius: round4(clip.radius * scaleAvg) } : {}),
+    width: round4(width),
+    height: round4(height),
+    ...(radius !== undefined ? { radius: round4(radius) } : {}),
   };
 }
 
@@ -710,6 +723,7 @@ function deriveNodeState(el: MediaElement, paint: ResolvedPaint, inherited: Inhe
   const nextMatrix = paint.motion ? multiplySceneMatrices(inherited.matrix, motionToMatrix(paint.motion, box)) : inherited.matrix;
   const nextOpacity = clamp01(inherited.opacity * clamp01(localOpacity));
   const nextBlendMode = toDisplayBlendMode(paint.blendMode) ?? inherited.blendMode;
+  const clippedRadius = clampBoxRadius(paint.radius, box.width, box.height);
   const nextClips = pushClip
     ? [
         ...inherited.clips,
@@ -719,7 +733,7 @@ function deriveNodeState(el: MediaElement, paint: ResolvedPaint, inherited: Inhe
             y: box.y,
             width: box.width,
             height: box.height,
-            ...(paint.radius !== undefined && paint.radius > 0 ? { radius: paint.radius } : {}),
+            ...(clippedRadius !== undefined ? { radius: clippedRadius } : {}),
           },
           nextMatrix,
         ),
@@ -755,12 +769,13 @@ function emitBoxPaint(el: MediaElement, paint: ResolvedPaint, box: MediaLayout, 
   const id = allocId(state, preferredNodeId(el), el.type.toLowerCase());
   const mask = extractNodeMask(el);
   const shadow = extractNodeShadow(el);
+  const clampedRadius = clampBoxRadius(paint.radius, box.width, box.height);
   state.ops.push({
     ...buildOpBase(id, box, nodeState, toDisplayBlendMode(paint.blendMode), { mask, shadow }),
     kind: "rect",
     ...(fill ? { fill } : {}),
     ...(stroke ? { stroke, borderBox: true } : {}),
-    ...(paint.radius !== undefined && paint.radius > 0 ? { radius: round4(paint.radius) } : {}),
+    ...(clampedRadius !== undefined ? { radius: round4(clampedRadius) } : {}),
   });
 }
 
@@ -773,14 +788,13 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
 
   const type = typographyForPaint(el, state.canvasWidth);
   const rawRuns = Array.isArray(el.props.runs) && el.props.runs.length > 0
-    ? (el.props.runs as ReadonlyArray<string | { text?: unknown; color?: unknown; weight?: unknown; fontWeight?: unknown; italic?: unknown; fontStyle?: unknown; size?: unknown; fontSize?: unknown }>)
+    ? (el.props.runs as readonly RawTextRun[])
     : undefined;
-  const runFullText = rawRuns
-    ? rawRuns.map((r) => (typeof r === "string" ? r : typeof r.text === "string" ? r.text : "")).join("")
-    : undefined;
-  const rawLines = type.lines && type.lines.length > 0 ? type.lines : [runFullText ?? childText(el)];
+  const runFullText = rawRuns ? joinRawTextRuns(rawRuns) : undefined;
+  const rawLines = type.lines && type.lines.length > 0 ? type.lines : (runFullText ?? childText(el)).split("\n");
   const reveal = clampReveal(el.props.reveal);
   const linesText = reveal !== undefined && reveal < 1 ? sliceStringLinesByReveal(rawLines, reveal) : rawLines;
+  const slicedRunsByLine = rawRuns ? sliceTextRunsByLines(rawRuns, linesText) : undefined;
   const fontStyle: "normal" | "italic" = el.props.fontStyle === "italic" ? "italic" : "normal";
   const align: "left" | "center" | "right" =
     type.textAlign === "center" || type.textAlign === "middle"
@@ -815,8 +829,8 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
   const lines: DisplayTextLine[] = linesText.map((text, index) => {
     let builtRuns: DisplayTextRun[] | undefined;
     let computedRunWidth: number | undefined;
-    if (rawRuns && linesText.length === 1 && index === 0) {
-      let remainingChars = reveal !== undefined && reveal < 1 ? Array.from(text).length : Infinity;
+    const lineRawRuns = slicedRunsByLine?.[index];
+    if (lineRawRuns && lineRawRuns.length > 0) {
       const tempRuns: Array<{
         text: string;
         width: number;
@@ -826,29 +840,16 @@ function emitText(el: MediaElement, state: LowerState, inherited: InheritedState
         fontSize?: number;
       }> = [];
       let totalW = 0;
-      for (const r of rawRuns) {
-        if (remainingChars <= 0) break;
-        const rText = typeof r === "string" ? r : typeof r.text === "string" ? r.text : "";
-        if (!rText) continue;
-        const chars = Array.from(rText);
-        const sliced = Number.isFinite(remainingChars) ? chars.slice(0, remainingChars).join("") : rText;
-        remainingChars -= chars.length;
-        if (!sliced) continue;
-        const rColor = typeof r === "object" && typeof r.color === "string" ? normalizeColor(r.color) : undefined;
-        const rWeight = typeof r === "object" ? (finite(r.weight) ?? finite(r.fontWeight)) : undefined;
-        const rStyle: "normal" | "italic" | undefined =
-          typeof r === "object"
-            ? r.italic === true || r.fontStyle === "italic"
-              ? "italic"
-              : r.italic === false || r.fontStyle === "normal"
-                ? "normal"
-                : undefined
-            : undefined;
-        const rSize = typeof r === "object" ? (finite(r.size) ?? finite(r.fontSize)) : undefined;
-        const segW = measureSegment(sliced, rSize ?? type.fontSize, rWeight ?? type.fontWeight, rStyle ?? fontStyle);
+      for (const r of lineRawRuns) {
+        if (!r.text) continue;
+        const rColor = r.color !== undefined ? normalizeColor(r.color) : undefined;
+        const rWeight = r.fontWeight;
+        const rStyle = r.fontStyle;
+        const rSize = r.fontSize;
+        const segW = measureSegment(r.text, rSize ?? type.fontSize, rWeight ?? type.fontWeight, rStyle ?? fontStyle);
         totalW += segW;
         tempRuns.push({
-          text: sliced,
+          text: r.text,
           width: segW,
           ...(rColor ? { color: rColor } : {}),
           ...(rWeight !== undefined ? { fontWeight: Math.round(rWeight) } : {}),
@@ -924,7 +925,7 @@ function emitImage(el: MediaElement, state: LowerState, inherited: InheritedStat
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
   const box = boxOf(el, inherited);
-  const radius = paint.radius !== undefined && paint.radius > 0 ? paint.radius : undefined;
+  const radius = clampBoxRadius(paint.radius, box.width, box.height);
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
   const src = typeof el.props.src === "string" ? el.props.src : typeof el.props.href === "string" ? el.props.href : "";
@@ -956,7 +957,7 @@ function emitVideo(el: MediaElement, state: LowerState, inherited: InheritedStat
   const paint = resolvePaint(el);
   checkPaintIssues(el, paint, state);
   const box = boxOf(el, inherited);
-  const radius = paint.radius !== undefined && paint.radius > 0 ? paint.radius : undefined;
+  const radius = clampBoxRadius(paint.radius, box.width, box.height);
   const nodeState = deriveNodeState(el, paint, inherited, paint.clip);
   if (nodeState.opacity <= 0) return;
   const src = typeof el.props.src === "string" ? el.props.src : "";
@@ -1004,12 +1005,13 @@ function emitCode(el: MediaElement, state: LowerState, inherited: InheritedState
     const color = normalizeColor(paint.border.color);
     if (color) stroke = { color, width: round4(paint.border.width) };
   }
+  const codeRadius = clampBoxRadius(paint.radius, box.width, box.height);
   state.ops.push({
     ...buildOpBase(bgId, box, nodeState, blendMode),
     kind: "rect",
     fill: { kind: "solid", color: bg },
     ...(stroke ? { stroke } : {}),
-    ...(paint.radius !== undefined && paint.radius > 0 ? { radius: round4(paint.radius) } : {}),
+    ...(codeRadius !== undefined ? { radius: round4(codeRadius) } : {}),
   });
 
   const viewportClip = transformClipRect(
@@ -1018,7 +1020,7 @@ function emitCode(el: MediaElement, state: LowerState, inherited: InheritedState
       y: box.y,
       width: box.width,
       height: box.height,
-      ...(paint.radius !== undefined && paint.radius > 0 ? { radius: paint.radius } : {}),
+      ...(codeRadius !== undefined ? { radius: codeRadius } : {}),
     },
     nodeState.matrix,
   );
@@ -1072,12 +1074,13 @@ function emitCode(el: MediaElement, state: LowerState, inherited: InheritedState
     const strokeColor = r.stroke ? normalizeColor(r.stroke) : undefined;
     if (fillColor || strokeColor) {
       const rid = allocId(state, r.id ? `${baseNodeId ?? "code"}/${r.id}` : undefined, `code-${layer}-rect`);
+      const overlayRadius = clampBoxRadius(r.radius, rw, rh);
       state.ops.push({
         ...buildOpBase(rid, { x: rx, y: ry, width: rw, height: rh }, opState, blendMode),
         kind: "rect",
         ...(fillColor ? { fill: { kind: "solid", color: fillColor } } : {}),
         ...(strokeColor ? { stroke: { color: strokeColor, width: round4(r.strokeWidth ?? 1) } } : {}),
-        ...(r.radius !== undefined && r.radius > 0 ? { radius: round4(r.radius) } : {}),
+        ...(overlayRadius !== undefined ? { radius: round4(overlayRadius) } : {}),
       });
     }
     if (r.borderLeft && r.borderLeft.width > 0) {
@@ -1349,6 +1352,13 @@ function collectVectorDefs(el: MediaElement, defs: VectorDefsMap): void {
       collectVectorDefs(child, defs);
     }
   }
+}
+
+/** Share the exact same local paint-server rules with portability checks. */
+export function vectorGradientIds(vector: MediaElement): ReadonlySet<string> {
+  const defs: VectorDefsMap = { paints: new Map(), clips: new Map() };
+  collectVectorDefs(vector, defs);
+  return new Set(defs.paints.keys());
 }
 
 function collectGradientStops(gradEl: MediaElement): DisplayGradientStop[] {
@@ -1945,6 +1955,7 @@ export function lowerDisplayList(
   node: MediaNode,
   options: LowerDisplayListOptions = {},
 ): DisplayListFrame {
+  assertMediaElement(node, "lowerDisplayList()");
   const resolved = resolveSceneTree(node);
   const width = finite(resolved.props.width) ?? options.width ?? finite(resolved.layout?.width) ?? 1920;
   const height = finite(resolved.props.height) ?? options.height ?? finite(resolved.layout?.height) ?? 1080;
@@ -1962,6 +1973,7 @@ export function lowerDisplayList(
     issues: [],
     usedIds: new Set(),
     seq: 0,
+    ...(options.onIdAllocated ? { onIdAllocated: options.onIdAllocated } : {}),
   };
 
   if (typeof options.background === "string" && options.background.trim()) {

@@ -10,7 +10,7 @@
     "build": "pnpm turbo:prepare && turbo run build --filter=!docs",
     "build:affected": "pnpm turbo:prepare && turbo run build --affected --filter=!docs",
     "build:docs": "pnpm turbo:prepare && turbo run build --filter=docs",
-    "build:render": "pnpm turbo:prepare && turbo run build --filter=@superimg/types --filter=@superimg/core --filter=@superimg/playwright --filter=@superimg/node --filter=@superimg/browser-export --filter=@superimg/edge-runtime --filter=@superimg/interactions --filter=@foxworth/superimg-cli... --filter=@foxworth/superimg",
+    "build:render": "pnpm turbo:prepare && turbo run build --filter=@superimg/types --filter=@superimg/core --filter=@superimg/encode --filter=@superimg/node --filter=@superimg/browser-export --filter=@superimg/edge-runtime --filter=@superimg/interactions --filter=@foxworth/superimg-cli... --filter=@foxworth/superimg",
     "build:linked": "pnpm turbo:prepare && turbo run build --filter=@foxworth/superimg...",
     "bench:build": "pnpm --filter @superimg/benchmarks run measure",
     "bench:quick": "pnpm --filter @superimg/benchmarks run bench:quick",
@@ -67,8 +67,5 @@
     "vite": "catalog:",
     "vitest": "catalog:",
     "zod": "^4.6.7"
-  },
-  "dependencies": {
-    "playwright": "catalog:"
   }
 }

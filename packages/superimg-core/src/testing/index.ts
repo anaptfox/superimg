@@ -14,7 +14,7 @@ export type RenderHtmlAtFrameOptions = Omit<
 };
 
 /**
- * Render a single frame to composite HTML (no Playwright).
+ * Render a single frame to composite HTML.
  * Merges `template.sample` with `data` and binds timing at the requested frame.
  */
 export function renderHtmlAtFrame(

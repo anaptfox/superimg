@@ -43,6 +43,7 @@ import type {
   PlayerPerformanceSnapshot,
 } from "./player-types.js";
 
+import { RasterBindings, type RasterBinding } from "./raster-bindings.js";
 import { AcceptedFrames } from "./accepted-frame.js";
 import type { AcceptedFrame, PlayerFrameOptions } from "./player-types.js";
 
@@ -77,6 +78,8 @@ export interface RecordedPlayerKeyframe {
 
 export interface DomPlayer<Media extends PlayerInput = PlayerInput> {
   readonly acceptedFrame: AcceptedFrame | null;
+  /** Snapshot the accepted composition with live raster resources embedded as PNGs. */
+  snapshotFrame(): AcceptedFrame | null;
   setSuspended(value: boolean): void;
   readonly container: HTMLElement;
   readonly store: RuntimeStore;
@@ -109,6 +112,8 @@ export interface DomPlayer<Media extends PlayerInput = PlayerInput> {
   hitTest(normX: number, normY: number): readonly PlayerHitMatch[];
   /** Return normalized `[0..1]` bounds of all annotated entities/origins on the mounted stage. */
   getEntityBounds(): readonly PlayerEntityBound[];
+  /** Bind an IndexedRaster to every matching RasterSurface across loads. Unbind to clear it. */
+  bindRaster(source: string, raster: RasterBinding): () => void;
   /** Listen for pointer clicks on an authored `entity` (or `"*"` for any entity); returns unsubscribe fn. */
   onEntityClick(entity: string, handler: (match: PlayerHitMatch, event: MouseEvent) => void): () => void;
   /** Bind clicks on an authored `entity` directly to a ViewModel `trigger` input; returns unsubscribe fn. */
@@ -234,6 +239,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     });
   };
 
+  const rasters = new RasterBindings(() => stage, error => emit("error", error));
   const clearSessionWiring = (): void => {
     for (const dispose of sessionDisposers) dispose();
     sessionDisposers = [];
@@ -245,9 +251,17 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
   });
 
   const wireSession = (next: MediaSession): void => {
+    // Detached containers can receive their first iframe document after load commits.
+    const iframe = stage?.querySelector("iframe");
+    const onLoad = () => rasters.refresh();
+    iframe?.addEventListener("load", onLoad);
     sessionDisposers = [
+      () => iframe?.removeEventListener("load", onLoad),
       next.subscribe(emitState),
-      next.on("presentation", () => emit("presentation", getPresentation())),
+      next.on("presentation", (presentation) => {
+        if (!presentation.isPending) rasters.refresh();
+        emit("presentation", getPresentation());
+      }),
       next.on("rendered", (result) => {
         frames.publish(next.acceptedFrame, generation, error => emit("error", error));
         emit("rendered", toRenderedPayload(result));
@@ -384,6 +398,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
             });
             scope.defer(() => nextAudioController?.dispose());
           }
+          rasters.prepare(candidateStage);
           return {
             prepared,
             candidate,
@@ -560,6 +575,10 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     getEntityBounds() {
       return queryStageEntityBounds(stage);
     },
+    bindRaster(source, raster) {
+      if (disposed) throw new Error("DomPlayer is disposed");
+      return rasters.bind(source, raster);
+    },
     onEntityClick(entity, handler) {
       const entry = { entity, handler };
       entityClickHandlers.add(entry);
@@ -592,6 +611,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     },
     getState: () => requireSession("getState").getState(),
     getPresentation,
+    snapshotFrame() { return rasters.snapshot(this.acceptedFrame); },
     get acceptedFrame() { return frames.read(session?.acceptedFrame ?? null, generation); },
     setSuspended(value) {
       if (value === suspended) return;
@@ -638,6 +658,7 @@ export function createDomPlayer(options: DomPlayerOptions): DomPlayer {
     dispose() {
       if (disposed) return;
       disposed = true;
+      rasters.dispose();
       frames.clear();
       generation++;
       loadTransaction.invalidate();

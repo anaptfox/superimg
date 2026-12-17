@@ -5,7 +5,21 @@ import { decodeWoff1ToSfnt, isWoff1, isWoff2, inflateZlibOrDeflate } from "./wof
 
 export { decodeWoff1ToSfnt, isWoff1, isWoff2, inflateZlibOrDeflate };
 
+/** Complete code-point metrics in font units, suitable for JSON playback. */
+export interface PreparedFontMetrics {
+  readonly unitsPerEm: number;
+  readonly ascent: number;
+  readonly descent: number;
+  readonly missing: number;
+  /** Unicode scalar value in decimal to hmtx advance. */
+  readonly advances: Record<string, number>;
+  /** Comma-separated decimal code points to nonzero kern format 0 adjustment. */
+  readonly kerning: Record<string, number>;
+}
+
 export interface FontMetrics {
+  /** Available for fonts parsed from a container, optional for custom measurers. */
+  prepare?(): PreparedFontMetrics;
   readonly unitsPerEm: number;
   /** Distance above the baseline, in font units. */
   readonly ascent: number;
@@ -23,6 +37,7 @@ interface TableSlice {
 }
 
 interface CmapMap {
+  ranges(): Iterable<readonly [number, number]>;
   glyphId(codePoint: number): number | undefined;
 }
 
@@ -59,7 +74,7 @@ export function parseFontMetrics(rawBytes: Uint8Array): FontMetrics {
   const typo = typoMetrics(view, tables.get("OS/2"));
   const ascent = typo?.ascent ?? hheaAscent;
   const descent = Math.abs(typo?.descent ?? hheaDescent);
-  const glyphOf = readCmap(view, cmap);
+  const { glyphId: glyphOf, ranges } = readCmap(view, cmap);
   const advanceOf = glyphAdvance(view, hmtx, numberOfHMetrics);
   const pairs = readKern(view, tables.get("kern"));
 
@@ -67,6 +82,35 @@ export function parseFontMetrics(rawBytes: Uint8Array): FontMetrics {
     unitsPerEm,
     ascent,
     descent,
+    prepare() {
+      const advances: Record<string, number> = {};
+      const kerning: Record<string, number> = {};
+      const aliases = new Map<number, number[]>();
+      // Use the same ranked lookup as measurement even when subtables overlap.
+      for (const [first, last] of ranges()) {
+        for (let cp = first; cp <= Math.min(last, 0x10ffff); cp++) {
+          if (Object.hasOwn(advances, cp) || (cp >= 0xd800 && cp <= 0xdfff)) continue;
+          const glyph = glyphOf(cp);
+          if (glyph === undefined) continue;
+          advances[cp] = advanceOf(glyph);
+          if (pairs.size) {
+            const points = aliases.get(glyph);
+            if (points) points.push(cp);
+            else aliases.set(glyph, [cp]);
+          }
+        }
+      }
+      for (const [pair, adjustment] of pairs) {
+        if (!adjustment) continue;
+        const left = aliases.get(pair >>> 16);
+        const right = aliases.get(pair & 0xffff);
+        if (!left || !right) continue;
+        for (const a of left) {
+          for (const b of right) kerning[a + "," + b] = adjustment;
+        }
+      }
+      return { unitsPerEm, ascent, descent, missing: advanceOf(0), advances, kerning };
+    },
     advance(codePoint: number): number {
       return advanceOf(glyphOf(codePoint) ?? 0);
     },
@@ -121,7 +165,7 @@ function glyphAdvance(view: DataView, hmtx: TableSlice, numberOfHMetrics: number
   };
 }
 
-function readCmap(view: DataView, cmap: TableSlice): (codePoint: number) => number | undefined {
+function readCmap(view: DataView, cmap: TableSlice): CmapMap {
   if (cmap.length < 4) throw new Error("Font cmap is truncated");
   const start = cmap.offset;
   const count = view.getUint16(start + 2);
@@ -143,7 +187,7 @@ function readCmap(view: DataView, cmap: TableSlice): (codePoint: number) => numb
     else if (format === 4 && (encoding === 1 || platform === 0)) format4.push(parseCmap4(view, sub, rank));
   }
   const usable = [...format12, ...format4].sort((left, right) => rankOf(left) - rankOf(right));
-  return (codePoint: number) => {
+  const glyphId = (codePoint: number) => {
     if (codePoint < 0) return undefined;
     for (const map of usable) {
       const glyph = map.glyphId(codePoint);
@@ -154,6 +198,12 @@ function readCmap(view: DataView, cmap: TableSlice): (codePoint: number) => numb
       if (glyph !== undefined) return glyph;
     }
     return undefined;
+  };
+  return {
+    glyphId,
+    *ranges() {
+      for (const map of usable) yield* map.ranges();
+    },
   };
 }
 
@@ -176,6 +226,9 @@ function parseCmap4(view: DataView, offset: number, rank: number): CmapMap {
   const limit = offset + length;
   const map: CmapMap & { rank: number } = {
     rank,
+    *ranges() {
+      for (let i = 0; i < segCount; i++) yield [startCode[i]!, endCode[i]!] as const;
+    },
     glyphId(codePoint: number): number | undefined {
       if (codePoint < 0 || codePoint > 0xffff) return undefined;
       let index = 0;
@@ -210,6 +263,9 @@ function parseCmap12(view: DataView, offset: number, rank: number): CmapMap {
   }
   const map: CmapMap & { rank: number } = {
     rank,
+    *ranges() {
+      for (const { start, end } of records) yield [start, end] as const;
+    },
     glyphId(codePoint: number): number | undefined {
       if (codePoint < 0) return undefined;
       let lo = 0;

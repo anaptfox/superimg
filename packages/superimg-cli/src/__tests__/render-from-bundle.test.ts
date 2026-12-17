@@ -11,7 +11,7 @@ const defaultMockEngine = vi.hoisted(() => ({
 }));
 
 vi.mock("@superimg/node/internal", () => ({
-  PlaywrightEngine: vi.fn().mockImplementation(function () {
+  NativeEngine: vi.fn().mockImplementation(function () {
     return defaultMockEngine;
   }),
 }));

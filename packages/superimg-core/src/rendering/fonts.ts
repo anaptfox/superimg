@@ -380,7 +380,7 @@ export function fontIrToken(input: FontInput): string {
   return `embedded:${input.family.trim()}:${weight}:${style}:${sha256Hex(bytes)}`;
 }
 
-/** Google specs only, for Chromium `<link>` tags. */
+/** Google specs only, for HTML `<link>` tags. */
 export function googleFontSpecs(inputs: readonly unknown[] | undefined): string[] {
   const specs: string[] = [];
   for (const input of inputs ?? []) {

@@ -70,7 +70,7 @@ export async function captureMarkerEvidence(page, marker, { directory, name = ma
   for (const evidence of markerEvidence) issues.push(...(diagnostic ? staleMarkerIssues(evidence, expectedSource) : acceptedMarkerIssues(evidence)));
   if (markerEvidence.length !== 2) issues.push("capture-marker-observation-incomplete");
   if (diagnostic && guard.freshness.status !== "stale") issues.push("failure-freshness-not-stale");
-  const evidence = { schema: "superimg-hmr-pixels/1", backend: "chromium-viewport", marker,
+  const evidence = { schema: "superimg-hmr-pixels/1", backend: "browser-viewport", marker,
     kind: diagnostic ? "stale-diagnostic" : "accepted-media", status: "rejected", issues, guard, markerEvidence,
     context: null, media: null, timings: { clock: "local-monotonic", ...(screenshotMs === undefined ? {} : { screenshotMs }),
       ...(editStarted === undefined || capturedAt === undefined ? {} : { editToCapturedMs: capturedAt - editStarted }) } };
@@ -124,7 +124,7 @@ export async function readMarkerEvidence(marker) {
   return { before, after, bundle, bundleResponse, marker, visibleMarker };
 }
 
-/** Await async inspection in Node. Playwright 1.64 waitForFunction truth-tests a
+/** Await async inspection in Node. The driver waitForFunction truth-tests a
  * returned Promise before it resolves, so an async false predicate ends its wait.
  * This observes state before capture; it never retries a rejected screenshot. */
 export async function waitForFailedMarker(page, marker, retainedSource, timeoutMs = 10_000) {

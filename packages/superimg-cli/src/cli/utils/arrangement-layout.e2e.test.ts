@@ -1,39 +1,53 @@
 import { expect, it } from "vitest";
-import { PlaywrightEngine } from "@superimg/playwright/engine";
+import { Frame, Text } from "@foxworth/superimg";
+import { lowerDisplayList } from "@superimg/core";
 import { inspectArrangementLayout } from "./arrangement-layout.js";
 
-it("measures chip wrapping in Chromium across landscape, square and portrait canvases", async () => {
-  const engine = new PlaywrightEngine();
-  await engine.init();
-  try {
-    for (const [width, height] of [[640, 360], [480, 480], [360, 640]] as const) {
-      const html = '<div data-si-node="chip-label-origin" style="font:24px Arial;width:70px">origin zero</div><div data-si-node="chip-label-unit" style="font:24px Arial;width:250px">Time: seconds</div><div data-si-node="regular-caption" style="font:24px Arial;width:70px">allowed wrapping</div>';
-      const observation = await engine.inspectFrame(html, { width, height, format: "png" });
-      const findings = inspectArrangementLayout({ renderedLayout: [observation] }, 4);
-      expect(findings).toEqual([expect.objectContaining({ code: "CHIP_TEXT_WRAPPED", details: expect.objectContaining({ nodeId: "chip-label-origin", frame: 4, observedLines: 2 }) })]);
-    }
-    const clipped = await engine.inspectFrame('<div data-si-node="chip-frame" style="width:60px;overflow:hidden;white-space:nowrap"><span data-si-node="chip-label-clipped" style="font:24px Arial">Long chip label</span></div>', { width: 320, height: 180, format: "png" });
-    expect(inspectArrangementLayout({ renderedLayout: [clipped] }, 5)).toContainEqual(expect.objectContaining({ code: "CHIP_TEXT_CLIPPED", details: expect.objectContaining({ nodeId: "chip-label-clipped", ancestorId: "chip-frame", clippedX: true }) }));
-    const ordinary = await engine.inspectFrame('<div id="caption" style="width:60px;overflow:hidden;white-space:nowrap;font:24px Arial">Long caption</div><div id="intentional" data-si-allow-text-clipping="true" style="width:60px;overflow:hidden;white-space:nowrap;font:24px Arial">Long caption</div>', { width: 320, height: 180, format: "png" });
-    const ordinaryFindings = inspectArrangementLayout({ renderedLayout: [ordinary] }, 6);
-    expect(ordinaryFindings).toContainEqual(expect.objectContaining({ code: "TEXT_CLIPPED", details: expect.objectContaining({ nodeId: "caption", ancestorId: "caption", clippedX: true }) }));
-    expect(ordinaryFindings.some(finding => finding.details?.nodeId === "intentional")).toBe(false);
-    const masked = await engine.inspectFrame('<div style="clip-path:circle(10px)"><span id="masked-label" style="font:24px Arial">Clipped text</span></div>', { width: 320, height: 180, format: "png" });
-    expect(inspectArrangementLayout({ renderedLayout: [masked] }, 6)).toContainEqual(expect.objectContaining({ code: "TEXT_OVERFLOW_UNVERIFIED", details: expect.objectContaining({ nodeId: "masked-label" }) }));
-  } finally { await engine.dispose(); }
-}, 30000);
+const sizes = [[640, 360], [480, 480], [360, 640]] as const;
 
-it("detects a top-quarter aligned diagram and accepts the repaired envelope in each edition", async () => {
-  const engine = new PlaywrightEngine();
-  await engine.init();
-  try {
-    for (const [width, height] of [[640, 360], [480, 480], [360, 640]] as const) {
-      for (const [bottom, expected] of [[.20, true], [.45, true], [.70, false]] as const) {
-        const html = `<div style="position:relative;width:${width}px;height:${height}px"><span id="chip-label-unit" style="position:absolute;top:${height * .05}px">Time</span><div id="plot-a" style="position:absolute;left:20px;top:${height * .1}px;width:100px;height:${height * .05}px"></div><div id="plot-b" style="position:absolute;left:20px;top:${height * bottom}px;width:100px;height:${height * .05}px"></div></div>`;
-        const observation = await engine.inspectFrame(html, { width, height, format: "png" });
-        const findings = inspectArrangementLayout({ renderedLayout: [{ ...observation, width, height }] }, 7);
-        expect(findings.some(finding => finding.code === "SPARSE_ARRANGEMENT")).toBe(expected);
-      }
-    }
-  } finally { await engine.dispose(); }
-}, 30000);
+it.each(sizes)("measures native chip wrapping at %i×%i", (width, height) => {
+  const size = { width, height };
+  const tree = Frame(size,
+    Text({ id: "chip-label-origin", size: 24, maxWidth: 70 }, "origin zero"),
+    Text({ id: "chip-label-unit", size: 24, maxWidth: 250 }, "Time: seconds"),
+    Text({ id: "regular-caption", size: 24, maxWidth: 70 }, "allowed wrapping"));
+  const nodes = lowerDisplayList(tree, { ...size, strict: true }).ops.flatMap(op =>
+    op.kind === "text" ? [{ id: op.id, bounds: op.bounds, textLineCount: op.lines.length }] : []);
+  expect(nodes).toHaveLength(3);
+  const findings = inspectArrangementLayout({ renderedLayout: [{ nodes }] }, 4);
+  expect(findings).toEqual([expect.objectContaining({
+    code: "CHIP_TEXT_WRAPPED", details: expect.objectContaining({ nodeId: "chip-label-origin", frame: 4, observedLines: 2 }),
+  })]);
+});
+
+it("reports clipped labels, allows intentional clipping and distinguishes complex masks", () => {
+  const size = { width: 320, height: 180 };
+  const tree = Frame(size, Frame({ width: 60, height: 40, overflow: "hidden" },
+    Frame({ width: 280, height: 40 }, Text({ id: "chip-label-clipped", size: 24 }, "Long chip label"))));
+  const op = lowerDisplayList(tree, { ...size, strict: true }).ops.find(op => op.kind === "text");
+  if (!op?.clips?.length) throw new Error("Missing native clip");
+  const label = { id: op.id, text: op.lines[0]!.text, textBounds: op.bounds, textLineCount: op.lines.length, parentIndex: 0 };
+  const ancestor = { id: "chip-frame", bounds: op.clips[0], clipping: { "overflow-x": "hidden" } };
+  const results = (nodes: unknown[]) => inspectArrangementLayout({ renderedLayout: [{ nodes }] }, 5);
+  expect(results([ancestor, label])).toContainEqual(expect.objectContaining({
+    code: "CHIP_TEXT_CLIPPED", details: expect.objectContaining({ nodeId: op.id, ancestorId: ancestor.id, clippedX: true }),
+  }));
+  const ordinary = { ...label, id: "caption" };
+  expect(results([ancestor, ordinary])).toContainEqual(expect.objectContaining({ code: "TEXT_CLIPPED" }));
+  expect(results([ancestor, { ...ordinary, textClippingAllowed: true }])).toEqual([]);
+  expect(results([{ ...ancestor, clipping: { "clip-path": "circle(10px)" } }, ordinary]))
+    .toContainEqual(expect.objectContaining({ code: "TEXT_OVERFLOW_UNVERIFIED" }));
+});
+
+it.each(sizes)("detects sparse native diagrams at %i×%i and accepts the repaired envelope", (width, height) => {
+  const size = { width, height };
+  for (const [bottom, expected] of [[.20, true], [.45, true], [.70, false]] as const) {
+    const tree = Frame(size,
+      Frame({ y: height * .05, width, height: 30 }, Text({ id: "chip-label-unit", size: 16 }, "Time")),
+      Frame({ id: "plot-a", x: 20, y: height * .1, width: 100, height: height * .05, fill: "#333" }),
+      Frame({ id: "plot-b", x: 20, y: height * bottom, width: 100, height: height * .05, fill: "#333" }));
+    const nodes = lowerDisplayList(tree, { ...size, strict: true }).ops;
+    const findings = inspectArrangementLayout({ renderedLayout: [{ ...size, nodes }] }, 7);
+    expect(findings.some(finding => finding.code === "SPARSE_ARRANGEMENT")).toBe(expected);
+  }
+});

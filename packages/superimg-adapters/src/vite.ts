@@ -60,8 +60,6 @@ export const SUPERIMG_CLIENT_IMPORTS = [
 /** Packages that must stay out of the browser optimize/SSR client graph. */
 export const SUPERIMG_SERVER_ONLY_IMPORTS = [
   "@foxworth/superimg-cli",
-  "@superimg/playwright",
-  "playwright",
   "playwright-core",
   "sharp",
   "@mediabunny/server",
@@ -75,8 +73,6 @@ export const SUPERIMG_SERVER_ONLY_IMPORTS = [
  */
 export const SUPERIMG_APP_FORBIDDEN_IMPORTS = [
   "@foxworth/superimg-cli",
-  "@superimg/playwright",
-  "playwright",
   "playwright-core",
   "sharp",
   "@mediabunny/server",

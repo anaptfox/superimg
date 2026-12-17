@@ -49,9 +49,6 @@
       "@superimg/player/inspection": [
         "../superimg-player/src/index.inspection.ts"
       ],
-      "@superimg/playwright": [
-        "../superimg-playwright/src/index.ts"
-      ],
       "@superimg/blitz": [
         "../superimg-blitz/src/index.ts"
       ],

@@ -7,7 +7,7 @@ description: >
   or easing curves, choreographing scenes, or when an animation "feels off",
   stiff, robotic, or cluttered. Complements the superimg skill (API mechanics)
   with motion design judgment.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # Animator Skill
@@ -77,6 +77,7 @@ const cta = d.landWith(title, { id: "cta", scale: 0.94 });      // Land with: se
 - **Land with (`d.landWith`):** Accents, badges, or callouts that finish right as
   the Lead settles.
 - **Carry:** Animate a parent `Frame` or `Stack` so children move as one unit.
+- **Semantic camera & articulated rigs (`@foxworth/superimg/stdlib`):** For continuous camera travel, push-ins, and pull-backs, use `createCamera(viewport).track(...)` (logarithmic zoom interpolation) instead of manual matrix math. For characters or articulated machinery, use `figure()` / `joint()` so child limbs inherit parent transforms cleanly.
 
 ## Passive Video vs. Interactive & Driven UI
 

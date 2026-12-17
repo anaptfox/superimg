@@ -218,6 +218,7 @@ export function createSuperimgPlugin(options: CreateSuperimgPluginOptions = {}) 
   const PUBLIC_SUBPATH_SPECIFIERS: Record<string, string> = {
     ".": "@foxworth/superimg/stdlib",
     "code-studio": "@foxworth/superimg/code",
+    pixel: "@foxworth/superimg/pixel",
     charts: "@foxworth/superimg/charts",
     arrange: "@foxworth/superimg/arrange",
     scene: "@foxworth/superimg/scene",

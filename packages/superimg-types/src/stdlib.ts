@@ -113,7 +113,7 @@ export interface Stdlib {
   wiggle: typeof wiggle;
   viz: typeof viz;
   /**
-   * Capture readiness string helpers (Playwright). Pure builders — prefer over
+   * Capture readiness string helpers. Pure builders — prefer over
    * teaching `window.__superimgReady`. Most templates need neither (fonts+images auto).
    */
   ready: typeof ready;

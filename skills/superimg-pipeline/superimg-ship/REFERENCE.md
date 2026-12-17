@@ -3,7 +3,7 @@ name: superimg-ship
 description: >
   Check and export SuperImg media, collections, destinations, custom sizes,
   schema-0 artifacts, and atomic bundles.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg Ship

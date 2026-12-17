@@ -11,8 +11,8 @@ const root = mkdtempSync(join(tmpdir(), "superimg-movie-review-process-"));
 const cli = resolve(import.meta.dirname, "../../dist/cli.js");
 const source = join(root, "film.media.ts");
 writeFileSync(join(root, "package.json"), '{"type":"module"}');
-writeFileSync(source, `import {video,Html} from '@foxworth/superimg';
-export default video({size:{width:320,height:180},fps:25,duration:'1s',render:ctx=>Html({id:'color',width:320,height:180,html:'<div style="width:320px;height:180px;background:rgb('+Math.round(ctx.timeline.progress*255)+',60,160)"></div>'})});`);
+writeFileSync(source, `import {video,Frame,Fill} from '@foxworth/superimg';
+export default video({size:{width:320,height:180},fps:25,duration:'1s',render:ctx=>Frame({id:'color',width:320,height:180},Fill({color:'rgb('+Math.round(ctx.timeline.progress*255)+',60,160)'}))});`);
 writeFileSync(join(root, "film.review.ts"), `export default {schemaVersion:1,beats:[
 {id:'start',label:'First frame',at:'0s',crop:{x:0,y:0,width:32,height:32}},
 {id:'middle',label:'Changing color',at:'0.5s',range:['0s','0.8s']},

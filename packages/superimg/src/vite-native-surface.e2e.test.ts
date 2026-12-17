@@ -2,13 +2,13 @@ import { mkdtemp, mkdir, rm, symlink, unlink, writeFile } from "node:fs/promises
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import sharp from "sharp";
+import { sampleWorld } from "./native-surface-test-host.js";
 import { build, createServer } from "vite";
 import { expect, it } from "vitest";
 import { nativeSurfaceVite } from "./vite.js";
-import { render, shutdown } from "./runtime.node.js";
+import { shutdown } from "./runtime.node.js";
 
-it("loads a Vite SSR native world, follows companion edits, and recovers after a bad edit", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("loads a Vite SSR native world, follows companion edits, and recovers after a bad edit", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-surface-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -23,8 +23,8 @@ it("loads a Vite SSR native world, follows companion edits, and recovers after a
     async function pixel() {
       const media = (await server!.ssrLoadModule("/scene.ts")).default;
       expect(media.config.nativeModuleSets[0].outputs.filter((file: { type: string }) => file.type === "chunk").length).toBeGreaterThan(1);
-      const raw = await sharp(await (await render(media, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-      return [...raw.subarray(0, 4)];
+      const raw = await sampleWorld(media.config.nativeModuleSets[0]);
+      return raw;
     }
     async function edit(value: string) {
       const changed = new Promise<void>((done, fail) => {
@@ -72,7 +72,7 @@ it("passes binary emitted assets into the prepared closure and refuses browser l
   await expect(plugin.load.call(context, id, { ssr: false })).rejects.toThrow(/Node SSR/);
 });
 
-it("loads an emitted binary asset from the Vite world in Chromium", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("loads an emitted binary asset from the Vite world in WebKit", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-binary-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -90,8 +90,8 @@ it("loads an emitted binary asset from the Vite world in Chromium", async () => 
     server = await createServer({ configFile: false, root, plugins: [nativeSurfaceVite({ build, world: { plugins: [binaryPlugin] } })], server: { middlewareMode: true, fs: { allow: [root, packageRoot, resolve(packageRoot, "../..")] } } });
     const media = (await server.ssrLoadModule("/scene.ts")).default;
     expect(media.config.nativeModuleSets[0].outputs.some((file: { fileName: string; type: string }) => file.type === "asset" && file.fileName === "paint.bin")).toBe(true);
-    const raw = await sharp(await (await render(media, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-    expect([...raw.subarray(0, 4)]).toEqual([17, 101, 203, 255]);
+    const raw = await sampleWorld(media.config.nativeModuleSets[0]);
+    expect(raw).toEqual([17, 101, 203, 255]);
   } finally {
     await shutdown();
     await server?.close();
@@ -105,7 +105,7 @@ it("refuses external imports absent from the host-built closure", async () => {
   await expect(plugin.load.call({ addWatchFile() {} }, id, { ssr: true })).rejects.toThrow(/Unresolved native surface import: external/);
 });
 
-it("recovers when a companion missing on first load is created", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("recovers when a companion missing on first load is created", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-missing-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -123,8 +123,8 @@ it("recovers when a companion missing on first load is created", async () => {
     await writeFile(join(root, "missing.ts"), "export const color='#00ff00';");
     await added;
     const media = (await server.ssrLoadModule("/scene.ts")).default;
-    const raw = await sharp(await (await render(media, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-    expect([...raw.subarray(0, 4)]).toEqual([0, 255, 0, 255]);
+    const raw = await sampleWorld(media.config.nativeModuleSets[0]);
+    expect(raw).toEqual([0, 255, 0, 255]);
   } finally {
     await shutdown();
     await server?.close();
@@ -132,7 +132,7 @@ it("recovers when a companion missing on first load is created", async () => {
   }
 }, 30000);
 
-it("uses explicitly supplied host aliases and plugins for world compilation", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("uses explicitly supplied host aliases and plugins for world compilation", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-alias-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -149,8 +149,8 @@ it("uses explicitly supplied host aliases and plugins for world compilation", as
     server = await createServer({ configFile: false, root, plugins: [nativeSurfaceVite({ build, world: { resolve: { alias: { "@palette": color } }, plugins: [worldPlugin] } })], server: { middlewareMode: true, fs: { allow: [root, packageRoot, resolve(packageRoot, "../..")] } } });
     async function pixel() {
       const media = (await server!.ssrLoadModule("/scene.ts")).default;
-      const raw = await sharp(await (await render(media, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-      return [...raw.subarray(0, 4)];
+      const raw = await sampleWorld(media.config.nativeModuleSets[0]);
+      return raw;
     }
     expect(await pixel()).toEqual([255, 0, 0, 255]);
     const changed = new Promise<void>((done, fail) => {
@@ -167,7 +167,7 @@ it("uses explicitly supplied host aliases and plugins for world compilation", as
   }
 }, 30000);
 
-it("recovers when an initially missing aliased companion outside the world directory appears", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("recovers when an initially missing aliased companion outside the world directory appears", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-missing-alias-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -188,8 +188,8 @@ it("recovers when an initially missing aliased companion outside the world direc
     await writeFile(color, "export const color='#00ff00';");
     await added;
     const media = (await server.ssrLoadModule("/scene.ts")).default;
-    const raw = await sharp(await (await render(media, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-    expect([...raw.subarray(0, 4)]).toEqual([0, 255, 0, 255]);
+    const raw = await sampleWorld(media.config.nativeModuleSets[0]);
+    expect(raw).toEqual([0, 255, 0, 255]);
   } finally {
     await shutdown();
     await server?.close();
@@ -230,7 +230,7 @@ it("stops after repeated overlapping edits rather than returning a stale world",
   expect(calls).toBe(3);
 });
 
-it("rebuilds a real Vite output superseded by a watched aliased companion edit", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("rebuilds a real Vite output superseded by a watched aliased companion edit", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-vite-generation-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
@@ -264,8 +264,8 @@ it("rebuilds a real Vite output superseded by a watched aliased companion edit",
     await changed;
     release();
     const current = (await old).default;
-    const raw = await sharp(await (await render(current, { as: "png" })).bytes()).ensureAlpha().raw().toBuffer();
-    expect([...raw.subarray(0, 4)]).toEqual([0, 0, 255, 255]);
+    const raw = await sampleWorld(current.config.nativeModuleSets[0]);
+    expect(raw).toEqual([0, 0, 255, 255]);
     expect(calls).toBe(2);
   } finally {
     release();

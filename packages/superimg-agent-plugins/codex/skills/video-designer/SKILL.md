@@ -10,7 +10,7 @@ description: >
 # Claude Code subagent host fields (used when symlinked into .claude/agents/)
 model: opus
 color: yellow
-version: 0.3.0
+version: 0.4.0
 ---
 
 # Video Designer

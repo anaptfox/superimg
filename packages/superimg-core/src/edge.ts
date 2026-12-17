@@ -36,7 +36,7 @@ export interface NativeRenderOptions {
 }
 
 /**
- * Renders a template natively to an HTML string (single frame, no Playwright).
+ * Renders a template natively to an HTML string (single frame).
  * Safe to execute in Cloudflare Workers, V8 Isolates, or Deno.
  * For PNG output, use renderVideo with encoding.format png and frame.
  */

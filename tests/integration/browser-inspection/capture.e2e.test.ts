@@ -11,7 +11,7 @@ function snapshot(): CaptureSnapshot {
   return { surfaceId: "story", generation: 1, requestedFrame: 6, presented: { frame: 6, revision: 8 }, readiness: { status: "ready" }, clock: { owner: "inspection" }, geometry: { dpr: 1, content: { x: 0, y: 0, width: 320, height: 180 } }, coordinates: { entryId: null, variantId: null, editionId: "default" }, width: 320, height: 180, fps: 25, totalFrames: 7, source: { id: "story", revision: "a" } };
 }
 function identity(): BrowserIdentity {
-  return { targetId: "tab-1", browserVersion: "Chromium test", url: "http://localhost/", documentTimeOrigin: 100, viewport: { width: 800, height: 600, dpr: 1, x: 0, y: 0 } };
+  return { targetId: "tab-1", browserVersion: "Test driver", url: "http://localhost/", documentTimeOrigin: 100, viewport: { width: 800, height: 600, dpr: 1, x: 0, y: 0 } };
 }
 async function capture(mutate: (value: CaptureSnapshot, browser: BrowserIdentity) => void = () => {}) {
   const value = snapshot(), browser = identity();
@@ -68,7 +68,7 @@ it("allows comparison across source changes but rejects different frames and vie
   expect(comparable(a, b).reasons).toContain("viewport-differs");
 });
 
-it("rejects an actual seek during the screenshot and keeps the old pixels", async () => {
+it.skipIf(!process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE)("rejects an actual seek during the screenshot and keeps the old pixels", async () => {
   const fixture = await startFixture("inspection-app.ts");
   const browser = new AgentBrowser();
   const evidence = new Evidence(browser, "capture-race");

@@ -6,6 +6,7 @@ import {
   type Medium,
   type RenderOutput,
 } from "@superimg/types";
+import { assertMediaElement } from "@superimg/stdlib/tree";
 import { lower } from "@superimg/stdlib/tree/lower";
 import type { TextMeasurer } from "@superimg/stdlib/svg";
 
@@ -14,25 +15,19 @@ export function lowerRenderOutput(
   medium: Medium = "html",
   canvas?: { width?: number; height?: number; measurer?: TextMeasurer; onSerializationComplete?: (escaped: boolean) => void },
 ): string {
-  if (isMediaElement(output)) {
-    return lower(output, {
-      medium,
-      ...(canvas?.width !== undefined ? { width: canvas.width } : {}),
-      ...(canvas?.height !== undefined ? { height: canvas.height } : {}),
-      ...(canvas?.measurer !== undefined ? { measurer: canvas.measurer } : {}),
-      ...(canvas?.onSerializationComplete ? { onSerializationComplete: canvas.onSerializationComplete } : {}),
-    });
-  }
-  throw new TypeError(
-    `render() returned ${typeof output} instead of a media tree`,
-  );
+  assertMediaElement(output, "render()");
+  return lower(output, {
+    medium,
+    ...(canvas?.width !== undefined ? { width: canvas.width } : {}),
+    ...(canvas?.height !== undefined ? { height: canvas.height } : {}),
+    ...(canvas?.measurer !== undefined ? { measurer: canvas.measurer } : {}),
+    ...(canvas?.onSerializationComplete ? { onSerializationComplete: canvas.onSerializationComplete } : {}),
+  });
 }
 
 export function asRenderOutput(output: unknown): RenderOutput {
   if (!isRenderOutput(output)) {
-    throw new TypeError(
-      `render() returned ${typeof output} instead of a media tree`,
-    );
+    assertMediaElement(output, "render()");
   }
   return output;
 }

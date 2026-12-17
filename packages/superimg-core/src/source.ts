@@ -4,7 +4,7 @@
 //! snapshots URL bytes for each job; bytes passed here are copied immediately.
 
 import { image, svg, video, type AssetDeclaration, type CanvasSize, type Duration } from "@superimg/types";
-import { Html, Vector, h } from "@superimg/stdlib/tree";
+import { Html, Image, Vector, h } from "@superimg/stdlib/tree";
 
 export type SourceInput = string | URL | Readonly<{ bytes: Uint8Array; mimeType: string }>;
 export type SourceFit = "contain" | "cover" | "fill";
@@ -64,10 +64,6 @@ function seconds(value: Duration, fps: number, field: string): number {
   return parsed;
 }
 
-function escapeAttr(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
-}
-
 /** A still image. The bytes are frozen by the export job before rendering. */
 function imageSource(options: SourceImageOptions) {
   assertSize(options.size);
@@ -77,7 +73,7 @@ function imageSource(options: SourceImageOptions) {
     size: options.size,
     assets: { source: asset },
     render(ctx) {
-      return Html({ width: "fill", height: "fill", html: `<img src="${escapeAttr(ctx.asset("source"))}" alt="" style="display:block;width:100%;height:100%;object-fit:${options.fit ?? "contain"}">` });
+      return Image({ src: ctx.asset("source"), fit: options.fit ?? "contain" });
     },
   });
 }

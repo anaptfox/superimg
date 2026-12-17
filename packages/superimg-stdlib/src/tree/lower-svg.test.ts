@@ -245,6 +245,7 @@ describe("lowerSvg", () => {
             y: 12,
             width: 80,
             height: 40,
+            opacity: 0.5,
             overflow: "visible",
             viewBox: { x: 0, y: 0, width: 80, height: 40 },
           },
@@ -256,8 +257,22 @@ describe("lowerSvg", () => {
     expect(svg).toBe(doc(
       200,
       100,
-      '<g><svg x="10" y="12" data-si-primitive="Vector" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" preserveAspectRatio="xMidYMid meet" width="80" height="40"><path data-si-primitive="VectorPath" d="M0 0 L80 40" stroke="#fff"></path></svg></g>',
+      '<g><svg x="10" y="12" opacity="0.5" data-si-primitive="Vector" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 40" preserveAspectRatio="xMidYMid meet" width="80" height="40"><path data-si-primitive="VectorPath" d="M0 0 L80 40" stroke="#fff"></path></svg></g>',
     ));
+  });
+
+  it("clips an offset vector in parent coordinates before its viewBox scales", () => {
+    const svg = lowerSvg(
+      Frame({ width: 1920, height: 1080 },
+        Vector({ x: 420, y: 216, width: 1080, height: 518.4,
+          viewBox: { x: 0, y: 0, width: 1000, height: 480 } },
+          vector.rect({ x: 0, y: 0, width: 1000, height: 480, fill: "#fff" }),
+        ),
+      ),
+      { width: 1920, height: 1080 },
+    );
+    expect(svg).toContain('<clipPath id="si-clip-1"><rect x="420" y="216" width="1080" height="518.4"/>');
+    expect(svg).toContain('<g clip-path="url(#si-clip-1)"><svg x="420" y="216"');
   });
 
   it("applies motion as a center transform and opacity", () => {

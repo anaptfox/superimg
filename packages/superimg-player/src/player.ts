@@ -7,6 +7,7 @@ import type {
   RuntimeState,
   RuntimeStore,
 } from "@superimg/media";
+import { RasterBindings, type RasterBinding } from "./raster-bindings.js";
 import { AcceptedFrames } from "./accepted-frame.js";
 import type { RecordedPlayerKeyframe } from "./dom-player.js";
 import type { PlayerAudioController } from "./player-audio.js";
@@ -86,6 +87,7 @@ export class Player<Media extends PlayerInput = PlayerInput> {
   private session: MediaSession | null = null;
   private resolveCues: ((fps: number, duration: number) => readonly NormalizedCue[]) | null = null;
   private stage: HTMLElement | null = null;
+  private readonly rasters = new RasterBindings(() => this.stage, error => this.emit("error", error));
   private sessionEventDisposers: Array<() => void> = [];
   private checkpointResolverInstance: CheckpointResolver | null = null;
   private checkpointCache: Checkpoint[] | null = null;
@@ -298,6 +300,7 @@ export class Player<Media extends PlayerInput = PlayerInput> {
           });
           scope.defer(() => nextAudioController?.dispose());
         }
+        this.rasters.prepare(nextStage);
         return {
           prepared,
           session: nextSession,
@@ -523,6 +526,17 @@ export class Player<Media extends PlayerInput = PlayerInput> {
   render(frame?: number): Promise<void> {
     const target = frame ?? this.currentFrame;
     return this.requireSession("render").renderFrame(target).then((result) => { assertAcceptedSeek(result, target); });
+  }
+
+  /** Bind a live IndexedRaster across player loads. Unbind to clear it. */
+  bindRaster(source: string, raster: RasterBinding): () => void {
+    if (this.disposed) throw new Error("Player is disposed");
+    return this.rasters.bind(source, raster);
+  }
+
+  /** Inline live pixels into an independent copy of the accepted frame. */
+  snapshotFrame() {
+    return this.rasters.snapshot(this.acceptedFrame);
   }
 
   get acceptedFrame() {
@@ -801,6 +815,7 @@ export class Player<Media extends PlayerInput = PlayerInput> {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
+    this.rasters.dispose();
     this.frames.clear();
     this.generation++;
     this.loadTransaction.invalidate();
@@ -866,8 +881,15 @@ export class Player<Media extends PlayerInput = PlayerInput> {
   }
 
   private wireSessionEvents(session: MediaSession): void {
+    const iframe = this.stage?.querySelector("iframe");
+    const onLoad = () => this.rasters.refresh();
+    iframe?.addEventListener("load", onLoad);
     this.sessionEventDisposers.push(
-      session.on("presentation", () => this.emit("presentation", this.getPresentation())),
+      () => iframe?.removeEventListener("load", onLoad),
+      session.on("presentation", (presentation) => {
+        if (!presentation.isPending) this.rasters.refresh();
+        this.emit("presentation", this.getPresentation());
+      }),
       ...wireMediaSessionEvents(session, {
         onReady: () => {
           this.emit("ready");

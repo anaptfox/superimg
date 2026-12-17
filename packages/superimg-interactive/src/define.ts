@@ -6,6 +6,7 @@ export {
   assertInteractiveDefinition,
   lowerInteractiveDefinition,
   recordPath,
+  keyframesFromEvents,
   resolveInteractiveClock,
   resolveInteractiveSize,
   INTERACTIVE_DEFAULT_FPS,
@@ -14,6 +15,7 @@ export {
   type InteractivePathKeyframe,
   type InteractiveRuntimeTemplate,
   type LowerInteractiveOptions,
+  type MappedEventKeyframe,
   type RecordPathOptions,
 } from "./definition.js";
 
@@ -69,6 +71,7 @@ export type {
   CanvasSize,
   DefineInteractiveInput,
   InteractiveDefinition,
+  InteractiveInputsSchema,
   InteractiveRenderContext,
   SceneActionEvent,
   SceneAnimation,

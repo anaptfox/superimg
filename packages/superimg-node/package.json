@@ -118,6 +118,10 @@
     "./takes": {
       "types": "./dist/takes.d.ts",
       "import": "./dist/takes.js"
+    },
+    "./surface": {
+      "types": "./dist/surface.d.ts",
+      "import": "./dist/surface.js"
     }
   },
   "scripts": {
@@ -133,24 +137,27 @@
   "sideEffects": false,
   "license": "MIT",
   "dependencies": {
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
-    "@foxworth/sigil": "^0.1.0",
-    "chokidar": "^6.0.0",
-    "@superimg/core": "workspace:*",
-    "@superimg/stdlib": "workspace:*",
-    "@superimg/playwright": "workspace:*",
-    "@superimg/types": "workspace:*",
-    "mediabunny": "catalog:",
-    "@mediabunny/server": "catalog:",
+    "@foxworth/sigil": "^0.5.0-rc.2",
     "@mediabunny/dts": "catalog:",
-    "sharp": "catalog:",
+    "@mediabunny/server": "catalog:",
+    "@superimg/core": "workspace:*",
+    "@superimg/encode": "workspace:*",
+    "@superimg/interactive": "workspace:*",
+    "@superimg/stdlib": "workspace:*",
+    "@superimg/types": "workspace:*",
+    "chokidar": "^6.0.0",
+    "mediabunny": "catalog:",
     "oxc-parser": "catalog:",
     "rolldown": "catalog:",
-    "@superimg/interactive": "workspace:*"
+    "sharp": "catalog:"
   },
   "devDependencies": {
     "@superimg/build-config": "workspace:*",
     "vitest": "catalog:"
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
   }
 }

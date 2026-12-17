@@ -254,9 +254,15 @@ async function renderAnimated<D>(
   options: Omit<MediaRenderOptions<D>, "runtime">,
   format: AnimatedRenderFormat,
 ): Promise<MediaRenderResult> {
-  const size = options.size ?? authoredSize(media);
+  const size = options.size ?? authoredSize(media, options.editionId);
   const bundle = await kernelExportMedia(runtime, media, {
-    for: [{ id: format, format, width: size.width, height: size.height }],
+    for: [{
+      id: format,
+      format,
+      width: size.width,
+      height: size.height,
+      ...(options.editionId !== undefined ? { editionId: options.editionId } : {}),
+    }],
     ...(options.data !== undefined ? { data: options.data as JsonObject } : {}),
     ...(options.entryId !== undefined ? { entryIds: [options.entryId] } : {}),
     ...(options.variantId !== undefined ? { variantIds: [options.variantId] } : {}),
@@ -287,10 +293,13 @@ async function renderAnimated<D>(
   }
 }
 
-function authoredSize(media: ExportableMedia): { width: number; height: number } {
+function authoredSize(media: ExportableMedia, editionId?: string): { width: number; height: number } {
   const definition = media.kind === "collection" ? media.media : media;
-  const width = definition.config?.width;
-  const height = definition.config?.height;
+  const edition = editionId !== undefined && editionId !== "default" && Object.prototype.hasOwnProperty.call(definition.editions ?? {}, editionId)
+    ? definition.editions?.[editionId]
+    : undefined;
+  const width = edition?.size?.width ?? definition.config?.width;
+  const height = edition?.size?.height ?? definition.config?.height;
   if (
     width === undefined || height === undefined
     || !Number.isInteger(width) || width <= 0

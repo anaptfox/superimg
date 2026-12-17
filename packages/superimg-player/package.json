@@ -32,6 +32,11 @@
       "types": "./dist/scrubber.d.ts",
       "import": "./dist/scrubber.js",
       "default": "./dist/scrubber.js"
+    },
+    "./prepared": {
+      "types": "./dist/prepared-wasm.d.ts",
+      "import": "./dist/prepared-wasm.js",
+      "default": "./dist/prepared-wasm.js"
     }
   },
   "scripts": {

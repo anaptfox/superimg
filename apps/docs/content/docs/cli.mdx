@@ -4,7 +4,6 @@
 
 ```bash
 superimg list
-superimg setup
 superimg doctor --json
 superimg dev launch.media.ts
 superimg check launch.media.ts
@@ -13,7 +12,7 @@ superimg export launch.media.ts --for youtube
 superimg plate subject.mp4
 ```
 
-`setup` installs Chromium headless shell into the account Playwright cache (or `SUPERIMG_BROWSERS_PATH`). `doctor --json` reports `CHROMIUM_OK`, `CHROMIUM_MISSING` (run setup), or `CHROMIUM_LAUNCH_DENIED` (binary present, launch failed — do not re-setup). `list` and discovery do not execute collection providers. `dev` selects the first entry from one collection snapshot unless `--entry` is supplied. Inspection selects the first static entry by default and leaves provider-backed collections deferred. `check` validates every entry; repeat `--entry` to restrict it. `export` materializes every entry unless restricted.
+Node exports typed scenes without a browser. `list` and discovery do not execute collection providers. `dev` selects the first entry from one collection snapshot unless `--entry` is supplied. Inspection selects the first static entry by default and leaves provider-backed collections deferred. `check` validates every entry; repeat `--entry` to restrict it. `export` materializes every entry unless restricted.
 
 ## Inspect frames and motion
 

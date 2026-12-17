@@ -15,7 +15,9 @@ import { validateInputValues } from "@superimg/types";
 import { readTimeSeconds, wordCount } from "@superimg/stdlib/timing";
 import { lintStateMachine, type StateMachineDefinition } from "@superimg/stdlib/state-machine";
 import { walkMediaTree, type TreeNodeSemantics } from "@superimg/stdlib/tree/walk";
-import { time, leafReviewKey, type LeafReview } from "../composition/time.js";
+import { time } from "../composition/time.js";
+import { withPlacedLeafObserver, type LeafReview } from "../composition/leaf-observation.js";
+import { checkPixelFrames, inspectPixelFrame, type PixelCheck, type PixelCheckReport, type PixelInspection } from "./pixel-review.js";
 import { compareObservations } from "./trajectory-comparison.js";
 import {
   buildContactSheetHtml,
@@ -71,7 +73,7 @@ export interface CraftFinding {
   readonly code: CraftFindingCode;
   readonly message: string;
   readonly suggestion: string;
-  readonly source: "motion" | "temporal" | "audio" | "plugin";
+  readonly source: "motion" | "temporal" | "audio" | "plugin" | "pixels";
   readonly atSeconds?: number;
   readonly partId?: string;
   readonly entity?: string;
@@ -137,6 +139,8 @@ export interface TrajectoryInspectionReport {
   readonly revision?: string;
   readonly edition?: string;
   readonly requestedTimes: readonly number[];
+  /** Skipped sample requests. A render failure never counts as an observed empty frame. */
+  readonly gaps?: readonly { readonly seconds: number; readonly reason: "out-of-range" | "render"; readonly message?: string }[];
   /** Includes successfully observed empty frames. Missing entries are never evidence of absence. */
   readonly observations: readonly {
     readonly seconds: number;
@@ -202,10 +206,18 @@ export interface TrajectoryDiffOptions<B = Record<string, unknown>, A = B> exten
 }
 
 export type TrajectoryDiffReport = (
-  | { readonly status: "equal" }
+  | { readonly status: "unchanged-at-samples" }
   | { readonly status: "changed" }
   | { readonly status: "incomplete" }
 ) & {
+  /** Only the sampled facts listed here are compared. Excludes paint, audio and final pixels. */
+  readonly scope: {
+    readonly fields: readonly ["bounds", "opacity", "text", "overlap", "clipping"];
+    readonly moveThresholdPx: number;
+    readonly opacityThreshold: number;
+    readonly overlapAreaThreshold: number;
+    readonly normalizeCanvas: boolean;
+  };
   readonly matched: readonly { readonly before: number; readonly after: number }[];
   readonly missing: readonly {
     readonly reason: "unobserved" | "ambiguous" | "canvas" | "clock" | "transition" | "schedule";
@@ -326,6 +338,8 @@ export interface CraftReport {
 }
 
 export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCraftOptions, "data"> {
+  /** Verify an indexed drawing independently of the sparse craft sampling schedule. */
+  readonly pixels?: PixelCheck;
   /** Merge a typed patch with the definition's sample for every verification pass. */
   readonly data?: Partial<D>;
   /** Include loop-seam verification (defaults to true when `config.temporal === "loop"`). */
@@ -335,6 +349,7 @@ export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCr
 }
 
 export interface VerifyReport extends CraftReport {
+  readonly pixels?: PixelCheckReport;
   readonly loop?: LoopSeamReport;
   readonly contactSheet?: ContactSheetResult;
 }
@@ -576,6 +591,7 @@ function buildStructuralSignature(nodes: readonly TreeNodeSemantics[], width: nu
     const my = Math.round(node.motion?.y ?? 0);
     const op = Math.round((node.motion?.opacity ?? 1) * 20);
     parts.push(`${node.tag}:${node.entity ?? node.id ?? ""}:${node.directText ?? ""}:${bx},${by}:${mx},${my}:${op}`);
+    if (node.rasterHash) parts.push(node.rasterHash);
   }
   return parts.join("|");
 }
@@ -628,8 +644,7 @@ function sampleFrame(
       });
     }
   };
-  Object.defineProperty(ctx, leafReviewKey, { value: observe });
-  const tree = mod.render(ctx) as MediaNode;
+  const tree = mod.render(withPlacedLeafObserver(ctx, observe)) as MediaNode;
   const nodes = leaves.length ? leaves : walkMediaTree(tree, { width, height });
   const nodesByPath = new Map<string, TreeNodeSemantics>();
   for (const node of nodes) {
@@ -919,12 +934,16 @@ export function inspectTrajectories<M extends Reviewable>(
   });
   const sampleTimes = [...new Set(resolveSampleTimes(isAnimated, totalFrames, fps, outline.length, options))];
   const snapshots: SampledFrameSnapshot[] = [];
+  const gaps: NonNullable<TrajectoryInspectionReport["gaps"]>[number][] = [];
   for (const t of sampleTimes) {
-    if (!Number.isFinite(t) || t < 0 || t > durationSeconds) continue;
+    if (!Number.isFinite(t) || t < 0 || t > durationSeconds) {
+      gaps.push({ seconds: t, reason: "out-of-range" });
+      continue;
+    }
     try {
       snapshots.push(sampleFrame(mod, t, fps, totalFrames, width, height, data));
-    } catch {
-      // Best-effort sampling.
+    } catch (error) {
+      gaps.push({ seconds: t, reason: "render", message: error instanceof Error ? error.message : String(error) });
     }
   }
   const trajectories = buildEntityTrajectories(snapshots, outline, width, height);
@@ -936,6 +955,7 @@ export function inspectTrajectories<M extends Reviewable>(
     ...(options.revision !== undefined ? { revision: options.revision } : {}),
     ...(options.edition !== undefined ? { edition: options.edition } : {}),
     requestedTimes: sampleTimes,
+    ...(gaps.length ? { gaps } : {}),
     observations: snapshots.map(({ seconds, frame, inTransition }) => ({
       seconds, frame, encodedSeconds: frame / fps, ...(inTransition ? { inTransition } : {}),
     })),
@@ -1563,6 +1583,28 @@ export function checkCraft(
   };
 }
 
+function pixelClock(mod: AnyTemplateModule, options: InspectMotionOptions) {
+  const fps = options.fps ?? mod.config?.fps ?? 30;
+  const durationSeconds = resolveDurationSeconds(mod, fps);
+  return {
+    template: mod, fps, durationSeconds, totalFrames: computeTotalFrames(durationSeconds, fps),
+    width: options.size?.width ?? options.width ?? mod.config?.width ?? 1920,
+    height: options.size?.height ?? options.height ?? mod.config?.height ?? 1080,
+    data: { ...options.data }, preparedStdlib: getEdgeStdlib(),
+  };
+}
+
+/** Inspect an authored grid before compositing or compression. Cell coordinates are zero based. */
+export function inspectPixels<M extends Reviewable>(
+  input: M,
+  options: Pick<TrajectoryInspectionOptions<NoInfer<ReviewData<M>>>, "data" | "size" | "fps" | "routes"> &
+    { readonly id: string; readonly frame: number },
+): PixelInspection {
+  validateReviewData(input, options.data);
+  const clock = pixelClock(asMediaModule(input, options), options);
+  return inspectPixelFrame(clock, options.id, options.frame);
+}
+
 /**
  * Unified, fluent verification entrypoint combining `checkCraft()`,
  * per-entity trajectories, optional loop-seam verification, optional
@@ -1603,9 +1645,25 @@ export function verify<M extends Reviewable>(
     : undefined;
 
   const loopOk = loop ? loop.ok : true;
+  const pixels = options.pixels ? checkPixelFrames(pixelClock(mod, options), options.pixels) : undefined;
+  const findings = [...craft.findings];
+  if (pixels) {
+    const { firstGap, firstMismatch, id } = pixels;
+    if (firstGap) findings.push({
+      source: "pixels", severity: "error", code: "PIXEL_OBSERVATION_GAP",
+      message: `Pixels "${id}" at frame ${firstGap.frame}: ${firstGap.reason}`,
+      suggestion: "Render the same uniquely identified Pixels grid throughout the checked interval.",
+    });
+    if (firstMismatch) findings.push({
+      source: "pixels", severity: "error", code: "PIXEL_INVARIANT_CHANGED",
+      message: `Pixels "${id}" changed ${firstMismatch.field} at frame ${firstMismatch.frame}.`,
+      suggestion: `Inspect the drawing at frames ${pixels.baselineFrame} and ${firstMismatch.frame}.`,
+    });
+  }
   return {
-    ...craft,
-    ok: craft.ok && loopOk,
+    ...craft, findings,
+    ok: craft.ok && loopOk && (pixels?.ok ?? true),
+    ...(pixels ? { pixels } : {}),
     ...(loop ? { loop } : {}),
     ...(contactSheet ? { contactSheet } : {}),
   };

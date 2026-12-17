@@ -3,6 +3,27 @@
 export * from "./index.shared.js";
 
 export {
+  Pixels,
+  palette,
+  type PixelsProps,
+  type IndexedPixelsProps,
+  type RgbaPixelsProps,
+  type PixelRenderContext,
+  type RgbaPixelRenderContext,
+  type PixelTime,
+  type PixelFrameSnapshot,
+  type RgbaRasterSnapshot,
+  type RasterFormat,
+  type RgbaColor,
+  type RgbaPen,
+  definePixels,
+  type PixelDefinition,
+  type PixelSampleContext,
+  type PixelSampler,
+  type PixelSnapshot,
+  type PixelSpec,
+} from "@superimg/stdlib/pixel";
+export {
   h,
   Frame,
   Stack,
@@ -18,6 +39,7 @@ export {
   Fill,
   Image,
   Raster,
+  RasterSurface,
   Video,
   Plate,
   Html,
@@ -62,6 +84,7 @@ export type {
   FillGradient,
   ImageProps,
   RasterProps,
+  RasterSurfaceProps,
   VideoProps,
   PlateProps,
   HtmlProps,

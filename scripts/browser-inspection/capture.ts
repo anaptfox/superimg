@@ -17,7 +17,7 @@ export interface CaptureReport {
   schema: "superimg-browser-capture/1";
   status: "accepted" | "rejected";
   issues: string[];
-  backend?: "chromium-viewport";
+  backend?: "browser-viewport";
   expectedFrame?: number;
   before?: CaptureSnapshot;
   after?: CaptureSnapshot;
@@ -36,7 +36,7 @@ export async function captureAccepted(adapter: CaptureAdapter, expectedFrame?: n
     identity: () => adapter.identity(), capture: () => adapter.screenshot(),
   }, { ...(expectedFrame !== undefined ? { expectedFrame } : {}) });
   const { schema: _schema, identityBefore, identityAfter, ...facts } = result;
-  const report: CaptureReport = { ...facts, schema: "superimg-browser-capture/1", backend: "chromium-viewport", browserBefore: identityBefore, browserAfter: identityAfter };
+  const report: CaptureReport = { ...facts, schema: "superimg-browser-capture/1", backend: "browser-viewport", browserBefore: identityBefore, browserAfter: identityAfter };
   if (expectedRevision !== undefined) {
     const matched = !!sourceId && report.after?.source?.revision === expectedRevision && report.freshness?.status !== "stale";
     report.freshness = { status: matched ? "matched" : "stale", reason: matched ? "accepted-source-matches" : "expected-revision-not-presented", expected: sourceId ? { id: sourceId, revision: expectedRevision } : null, accepted: report.after?.source ?? null };

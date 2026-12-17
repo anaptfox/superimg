@@ -1,6 +1,6 @@
 export {
   createNodeRuntimeAdapter,
-  nodePlaywrightEngineOptions,
+  type DocumentEngine,
   type NodeRuntimeAdapterOptions,
   type InspectionPaintCapture,
 } from "./adapter.js";
@@ -25,10 +25,10 @@ export {
 export { metricFonts, prepareRuntimeResources } from "./resources.js";
 
 export {
-  acquireChromiumSlot,
-  type ChromiumSlotOptions,
-  type ChromiumSlotLease,
-} from "./chromium-lock.js";
+  acquireRenderSlot,
+  type RenderSlotOptions,
+  type RenderSlotLease,
+} from "./render-lock.js";
 
 export {
   measurePcmLoudness,

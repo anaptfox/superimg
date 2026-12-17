@@ -15,7 +15,7 @@ export type { AudioClip, AudioValue } from "./audio.js";
 /**
  * The medium a template targets — i.e. which rasterizer family turns its markup
  * into pixels.
- *  - "html": full-CSS markup → Chromium (Playwright) / in-page iframe.
+ *  - "html": typed scene or document markup for an in-page host.
  *  - "svg": vector markup → browser-free resvg-wasm (build time + edge).
  */
 export type Medium = "html" | "svg";
@@ -253,7 +253,7 @@ export interface TemplateModule<
 export type TemporalMode = "once" | "loop";
 
 /**
- * Frame readiness policy for headless capture (Playwright).
+ * Frame readiness policy for headless capture.
  * Authors stamp `data-superimg-wait="label"` and/or call
  * `window.__superimgReady.done(label)` from in-frame scripts.
  */
@@ -285,7 +285,7 @@ export interface BaseConfig {
   /** Default duration. Accepts number (seconds), "5s", "500ms", or "30f". */
   duration?: Duration;
   /**
-   * Headless capture readiness (Playwright). Does not affect preview morphdom.
+   * Headless capture readiness. Does not affect preview morphdom.
    * @see FrameReadinessPolicy
    */
   readiness?: FrameReadinessPolicy;

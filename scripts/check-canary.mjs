@@ -13,7 +13,8 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(__dirname, "..");
-const distReleaseDir = join(repoRoot, "dist-release");
+// SUPERIMG_CANARY_DIR checks archives packed elsewhere without replacing dist-release/.
+const distReleaseDir = process.env.SUPERIMG_CANARY_DIR ? resolve(process.env.SUPERIMG_CANARY_DIR) : join(repoRoot, "dist-release");
 
 if (!existsSync(distReleaseDir)) {
   throw new Error(`Missing ${distReleaseDir}. Run \`just pack-release\` first.`);
@@ -63,6 +64,9 @@ try {
     `import {
   video,
   image,
+  definePixels,
+  Raster,
+  RasterSurface,
   Frame,
   Fill,
   Stack,
@@ -106,15 +110,49 @@ import {
   diffTrajectories,
   renderContactSheet,
   checkCraft,
+  checkEdit,
   verify,
   generateInputBindings,
   encodeDisplayListBinary,
   decodeDisplayListBinary,
 } from "@foxworth/superimg/runtime";
-import { expectMedia } from "@foxworth/superimg/testing";
-import { displayListToSvg, validateDisplayListFrame } from "@foxworth/superimg/display-list";
+import { assertEdit, expectMedia } from "@foxworth/superimg/testing";
+import { IndexedRaster, pixels, sprite, type PixelDefinition } from "@foxworth/superimg/pixel";
+import { lowerDisplayList, displayListToSvg, validateDisplayListFrame } from "@foxworth/superimg/display-list";
 import { superimgHostVite } from "@foxworth/superimg/vite";
 import { defineInteractive, recordPath } from "@foxworth/superimg/interactive";
+
+const board = pixels(2, 1);
+board.stamp(sprite({ rows: [".X"], palette: { ".": "transparent", X: "#ff0000" } }), 0, 0);
+const surface = new IndexedRaster(2, 1);
+surface.update(board.snapshot());
+function bindScreen(player: import("@foxworth/superimg/player").DomPlayer) {
+  const release = player.bindRaster("board", surface);
+  const captured = player.snapshotFrame();
+  release();
+  return captured;
+}
+if (!surface.ready || surface.snapshot().data[1] !== 1 || !surface.toDataURL().startsWith("data:image/png;base64,")) {
+  throw new Error("Packed pixel snapshot failed");
+}
+const grid = lowerDisplayList(RasterSurface({ source: "board", width: 2, height: 1, cell: 3 }));
+if (grid.ops.length !== 1 || grid.ops[0]?.kind !== "image" || !grid.ops[0].pixelArt ||
+    grid.ops[0].asset !== "board" || surface.rgba().join(",") !== "0,0,0,0,255,0,0,255") {
+  throw new Error("Packed pixel resource did not preserve indices or nearest sampling");
+}
+
+const sourcePixels: PixelDefinition = definePixels({
+  width: 2, height: 1, palette: ["transparent", "#ff0000"],
+  prepare: () => ({ ink: 1 }),
+  sampleInto({ frame, data, width }, prepared) { data[frame % width] = prepared.ink; },
+});
+const sampler = sourcePixels.createSampler();
+const plane = new Uint8Array(2);
+sampler.sampleInto(0, plane);
+sampler.sampleInto(1, plane);
+if (plane.join() !== "0,1" || Raster({ ...sampler.snapshot(1), cell: 1 }).props.src !== surface.toDataURL()) {
+  throw new Error("Packed procedural samples disagree with the live raster");
+}
 
 // 1. Type-level checks: vector.* assignability, MediaBlendMode, ResolveFn, AudioMixOptions
 const blend: MediaBlendMode = "darken";
@@ -226,10 +264,21 @@ if (!Array.isArray(vitePlugins) || vitePlugins.length < 4) {
 // 5. Phase 1.5 checks: trajectories, causal diff, unified verify(), 2D spatial layout, Boundary-aligned protocol envelope & SpatialPin
 const traj = inspectTrajectories(storyFilm, { times: [0, 1.1] });
 const trajDiff = diffTrajectories(traj, traj);
-if (trajDiff.status !== "equal") {
-  throw new Error("Identical trajectories should diff equal");
+if (trajDiff.status !== "unchanged-at-samples") {
+  throw new Error("Unexpected change in sampled trajectories");
 }
 expectMedia(trajDiff).toHavePreservedPosition("hero-title");
+const badgePlan = (x: number) => planOutputs(video({
+  size: { width: 64, height: 32 }, duration: "2f", fps: 30,
+  render: () => Frame({ width: 64, height: 32 },
+    Frame({ id: "badge", x, y: 2, width: 10, height: 10, fill: "#ff0000" })),
+}));
+const edit = checkEdit(badgePlan(2), badgePlan(10), {
+  frames: "all", target: { id: "badge" },
+  expect: op => ({ ...op, bounds: { ...op.bounds, x: op.bounds.x + 8 } }),
+});
+assertEdit(edit);
+if (edit.observed !== 2) throw new Error("Expected exact badge edit");
 const plan = planOutputs(storyFilm, { format: "png", at: "1s" });
 if (!renderToHtml({target: plan.targets[0]}).includes("Canary") || verify(plan).results.length !== 1) {
   throw new Error("Output plan failed");
@@ -438,7 +487,20 @@ for (const stub of [captureHtmlArtifact, Player, MediaPlayerIsland]) {
   linkPeer("@types/node", join(repoRoot, "node_modules"));
   const hostTs = join(workDir, "host.ts");
   writeFileSync(hostTs, `import { defineMediaLib } from "@foxworth/superimg-node/plugins";
-import { prepareSource, type PreparedPreview } from "@foxworth/superimg-node/source";
+import { prepareSource, type PreparedPreview, type LoadedNodeMediaValue } from "@foxworth/superimg-node/source";
+import { openMovie, type MovieReceipt, type MovieReviewClock } from "@foxworth/superimg-node/review";
+async function readDelivery(receipt: MovieReceipt, trustedSource: LoadedNodeMediaValue) {
+  const movie = await openMovie(receipt);
+  try {
+    const clock: MovieReviewClock = movie.clock;
+    const sample = await movie.window({ from: 0, until: clock.totalFrames });
+    const hit = await movie.locate({ frame: 0, x: 0, y: 0 }, trustedSource);
+    return [sample.frames[0].png, hit.status === "candidate" && hit.match.site?.file];
+  } finally {
+    await movie.dispose();
+  }
+}
+if (typeof openMovie !== "function") throw Error("Movie review unavailable");
 const lib = defineMediaLib({ id: "demo", version: "1", extensions: ["demo"] });
 if (lib.extensions[0] !== ".demo") throw Error("Media library registration failed");
 if (false) {

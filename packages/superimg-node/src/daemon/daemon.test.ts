@@ -98,6 +98,40 @@ describe("Shadow-Git Snapshots & Revert", () => {
 });
 
 describe("superimgd Warm Harness Server, Grants, Surface CAS & Local Daemon", () => {
+  it("exposes canonical Sigil interaction authority through daemon plugin discovery", async () => {
+    const stateDir = makeTempDir("superimg-daemon-plugin-state-");
+    const project = makeTempDir("superimg-daemon-plugin-proj-");
+    writeSampleMedia(project);
+    writeFileSync(join(project, "superimg.config.ts"), `export default {
+      plugins: [{
+        id: "daemon.requester",
+        version: "1.0.0",
+        realizedExports: ["transform"],
+        asks: { request: ["proposeEdit"] },
+        source: \`export default { transform(input) { return { code: input.sourceText }; } };\`,
+      }],
+    };`);
+
+    const daemon = await createSuperImgDaemon({ stateDir, defaultLocation: project, watch: false });
+    try {
+      const result = await daemon.createOwnerClient(project).invoke<{
+        plugins: Array<{ id: string; receipt: { authority: { interactions: Array<Record<string, unknown>> } } }>;
+      }>("media.plugins.list", null);
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error("expected plugin list to succeed");
+      const plugin = result.value.plugins.find((entry) => entry.id === "daemon.requester");
+      expect(plugin).toBeDefined();
+      const interaction = plugin!.receipt.authority.interactions.find((entry) =>
+        entry.seam === "ask" && entry.interactionId === "superimg.host.proposeEdit",
+      );
+      expect(interaction).toMatchObject({ seam: "ask", mode: "request" });
+      expect(interaction?.contractDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+      expect(interaction?.controlDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    } finally {
+      await daemon.close();
+    }
+  });
+
   it("exposes 7 core ops, withholds ownerOnly accept from grants, streams authenticated blobs, and runs durable jobs", async () => {
     const stateDir = makeTempDir("superimg-daemon-state-");
     const project = makeTempDir("superimg-daemon-proj-");

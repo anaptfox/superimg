@@ -37,19 +37,20 @@ export default video({
           fill: accent,
           radius: 20,
         },
-        Text(
-          {
-            id: "cta-label",
-            x: 24,
-            y: 28,
-            width: 192,
-            size: 32,
-            weight: 700,
-            align: "center",
-            color: "#0f172a",
-            fontFamily: "Helvetica, Arial, sans-serif",
-          },
-          label,
+        Frame(
+          { id: "cta-label-box", x: 24, y: 28, width: 192 },
+          Text(
+            {
+              id: "cta-label",
+              width: 192,
+              size: 32,
+              weight: 700,
+              align: "center",
+              color: "#0f172a",
+              fontFamily: "Helvetica, Arial, sans-serif",
+            },
+            label,
+          ),
         ),
       ),
     );

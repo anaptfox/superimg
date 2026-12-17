@@ -87,7 +87,9 @@ export type CompileNativeTimelineResult =
   | { ok: true; timeline: NativeCompiledTimeline }
   | { ok: false; reason: string };
 
-const EPSILON = 1e-4;
+// Only absorb floating-point noise from reconstruction. Frame timestamps are never quantized.
+const EPSILON = 1e-9;
+const IDENTITY: DisplayMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
 
 function readProp(op: DisplayOp, prop: NativeTimelineProperty): number | string | undefined {
   switch (prop) {
@@ -120,9 +122,22 @@ const ALL_PROPS: readonly NativeTimelineProperty[] = [
   "m_a", "m_b", "m_c", "m_d", "m_e", "m_f",
 ];
 
-function sameValue(a: number | string | undefined, b: number | string | undefined): boolean {
-  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= EPSILON;
-  return a === b;
+// Compare the entire display list, including fields without native channels (clips,
+// gradients, anchors, etc.). A new unsupported field cannot silently freeze at frame 0.
+function firstDifference(a: unknown, b: unknown, path: string): string | undefined {
+  if (typeof a === "number" && typeof b === "number") return Math.abs(a - b) <= EPSILON ? undefined : path;
+  if (a === b) return undefined;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return path;
+  if (Array.isArray(a) !== Array.isArray(b)) return path;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  for (const key of new Set([...Object.keys(left), ...Object.keys(right)])) {
+    const fallback = key === "matrix" ? IDENTITY : undefined;
+    const prefix = typeof left.id === "string" ? left.id : path;
+    const diff = firstDifference(left[key] ?? fallback, right[key] ?? fallback, `${prefix}:${key}`);
+    if (diff) return diff;
+  }
+  return undefined;
 }
 
 function compressKeyframes(keyframes: NativeTimelineKeyframe[]): NativeTimelineKeyframe[] {
@@ -152,7 +167,7 @@ function compressKeyframes(keyframes: NativeTimelineKeyframe[]): NativeTimelineK
 
 /**
  * Compile a sequence of sampled DisplayList frames into a Zero-JS `NativeCompiledTimeline`.
- * Returns `{ ok: false, reason }` if the scene mutates op topology or text content dynamically.
+ * Rejects motion that cannot be reproduced at every supplied timestamp.
  */
 export function compileNativeTimeline(
   samples: readonly NativeTimelineSample[],
@@ -167,7 +182,14 @@ export function compileNativeTimeline(
   if (samples.length === 0) {
     return { ok: false, reason: "EMPTY_SAMPLES" };
   }
+  if (!Number.isFinite(options.fps) || options.fps <= 0 || !Number.isFinite(options.duration) || options.duration < 0) {
+    return { ok: false, reason: "INVALID_TIMELINE_CLOCK" };
+  }
   const sorted = [...samples].sort((a, b) => a.time - b.time);
+  if (sorted.some(({ time }, i) => !Number.isFinite(time) || time < 0 || time > options.duration ||
+      (i > 0 && time === sorted[i - 1]!.time))) {
+    return { ok: false, reason: "INVALID_SAMPLE_TIME" };
+  }
   const baseFrame = sorted[0]!.frame;
   const baseIds = baseFrame.ops.map((o) => `${o.kind}:${o.id}`);
 
@@ -209,10 +231,10 @@ export function compileNativeTimeline(
           changed = false;
           break;
         }
-        if (!sameValue(v, firstVal)) changed = true;
+        if (v !== firstVal) changed = true;
         raw.push({
-          time: Math.round(sample.time * 10000) / 10000,
-          value: typeof v === "number" ? Math.round(v * 10000) / 10000 : v,
+          time: sample.time,
+          value: v,
           easing: "linear",
         });
       }
@@ -226,22 +248,24 @@ export function compileNativeTimeline(
     }
   }
 
-  return {
-    ok: true,
-    timeline: {
-      kind: NATIVE_TIMELINE_KIND,
-      schemaVersion: NATIVE_TIMELINE_SCHEMA_VERSION,
-      width: baseFrame.width,
-      height: baseFrame.height,
-      fps: options.fps,
-      duration: options.duration,
-      baseFrame,
-      channels,
-      ...(options.initialState ? { initialState: options.initialState } : {}),
-      ...(options.states ? { states: options.states } : {}),
-      ...(options.transitions ? { transitions: options.transitions } : {}),
-    },
+  const timeline: NativeCompiledTimeline = {
+    kind: NATIVE_TIMELINE_KIND,
+    schemaVersion: NATIVE_TIMELINE_SCHEMA_VERSION,
+    width: baseFrame.width,
+    height: baseFrame.height,
+    fps: options.fps,
+    duration: options.duration,
+    baseFrame,
+    channels,
+    ...(options.initialState ? { initialState: options.initialState } : {}),
+    ...(options.states ? { states: options.states } : {}),
+    ...(options.transitions ? { transitions: options.transitions } : {}),
   };
+  for (const { time, frame } of sorted) {
+    const diff = firstDifference(frame, evaluateNativeTimeline(timeline, time), "frame");
+    if (diff) return { ok: false, reason: `TIMELINE_PARITY_MISMATCH:${diff}@${time}` };
+  }
+  return { ok: true, timeline };
 }
 
 function applyEasing(t: number, easing: NativeTimelineEasing | undefined): number {
@@ -290,23 +314,26 @@ function evalChannel(ch: NativeTimelineChannel, time: number): number | string {
   if (kfs.length === 0) return 0;
   if (time <= kfs[0]!.time) return kfs[0]!.value;
   if (time >= kfs[kfs.length - 1]!.time) return kfs[kfs.length - 1]!.value;
-  for (let i = 0; i < kfs.length - 1; i++) {
-    const k0 = kfs[i]!;
-    const k1 = kfs[i + 1]!;
-    if (time >= k0.time && time <= k1.time) {
-      const dt = k1.time - k0.time;
-      const rawT = dt > 1e-9 ? (time - k0.time) / dt : 1;
-      const t = applyEasing(rawT, k0.easing);
-      if (typeof k0.value === "number" && typeof k1.value === "number") {
-        return k0.value + (k1.value - k0.value) * t;
-      }
-      if (typeof k0.value === "string" && typeof k1.value === "string") {
-        return lerpColor(k0.value, k1.value, t);
-      }
-      return t < 0.5 ? k0.value : k1.value;
-    }
+  // Binary search keeps round-trip validation subquadratic on long, dense channels.
+  let lo = 0;
+  let hi = kfs.length - 1;
+  while (hi - lo > 1) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (kfs[mid]!.time < time) lo = mid;
+    else hi = mid;
   }
-  return kfs[kfs.length - 1]!.value;
+  const k0 = kfs[lo]!;
+  const k1 = kfs[hi]!;
+  if (time === k1.time) return k1.value;
+  const dt = k1.time - k0.time;
+  const t = applyEasing(dt > 1e-9 ? (time - k0.time) / dt : 1, k0.easing);
+  if (typeof k0.value === "number" && typeof k1.value === "number") {
+    return k0.value + (k1.value - k0.value) * t;
+  }
+  if (typeof k0.value === "string" && typeof k1.value === "string") {
+    return lerpColor(k0.value, k1.value, t);
+  }
+  return t < 0.5 ? k0.value : k1.value;
 }
 
 /**
@@ -362,7 +389,17 @@ export function evaluateNativeTimeline(timeline: NativeCompiledTimeline, timeSec
         baseUpdated.stroke = { ...baseUpdated.stroke, color: patch.strokeColor };
       }
     }
-    if (baseUpdated.kind === "rect" && typeof patch.radius === "number") {
+    if (baseUpdated.kind === "text" && (patch.x !== undefined || patch.y !== undefined)) {
+      // DisplayList lines and runs have absolute coordinates, independent of their bounds.
+      const dx = nextBounds.x - op.bounds.x;
+      const dy = nextBounds.y - op.bounds.y;
+      baseUpdated.lines = baseUpdated.lines.map(line => ({
+        ...line, x: line.x + dx, y: line.y + dy, baselineY: line.baselineY + dy,
+        ...(line.runs ? { runs: line.runs.map(run => ({ ...run, x: run.x + dx })) } : {}),
+      }));
+    }
+    if ((baseUpdated.kind === "rect" || baseUpdated.kind === "image" || baseUpdated.kind === "video") &&
+        typeof patch.radius === "number") {
       baseUpdated.radius = patch.radius;
     }
     if (baseUpdated.kind === "path") {

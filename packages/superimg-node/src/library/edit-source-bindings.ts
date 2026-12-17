@@ -1,5 +1,8 @@
 import { createHash } from "node:crypto";
-import { parseSync } from "oxc-parser";
+import {
+  type AstNode, parse, verifiedImports, walk, firstObjectArgument, objectProperties,
+  findProperty, identifier, stringLiteral, unwrap, nodeArray,
+} from "./authoring-syntax.js";
 import {
   makeCompositionHoldBindingId,
   makeDurationBindingId,
@@ -29,20 +32,6 @@ export type ExtractEditBindingsOptions = Readonly<{
 export type ExtractedEditBindings = Readonly<{
   manifest: EditManifest;
   sourceHashes: Readonly<Record<string, string>>;
-}>;
-
-type AstNode = {
-  type: string;
-  start: number;
-  end: number;
-  [key: string]: unknown;
-};
-
-type PropertyInfo = Readonly<{
-  node: AstNode;
-  name?: string;
-  value?: AstNode;
-  computed: boolean;
 }>;
 
 const POSITIONED_CONSTRUCTORS = new Set(["Frame", "Html"]);
@@ -127,39 +116,14 @@ function restrictConstructorCalls(program: AstNode): void {
     "@foxworth/superimg/scene",
     "@foxworth/superimg/code",
   ]);
-  const imports = new Map<string, string>();
-  for (const declaration of nodeArray(program.body)) {
-    const source = stringLiteral(unwrap(declaration.source));
-    if (declaration.type !== "ImportDeclaration" || !source || !trustedSources.has(source) || declaration.importKind === "type") continue;
-    for (const spec of nodeArray(declaration.specifiers)) {
-      if (spec.type !== "ImportSpecifier" || spec.importKind === "type") continue;
-      const imported = identifier(unwrap(spec.imported));
-      const local = identifier(unwrap(spec.local));
-      if (imported && local && known.has(imported)) imports.set(local, imported);
-    }
-  }
-  const shadowed = new Set<string>();
-  const addPattern = (value: unknown): void => {
-    if (!isNode(value)) return;
-    if (value.type === "Identifier") { if (typeof value.name === "string") shadowed.add(value.name); return; }
-    if (value.type === "Property") { addPattern(value.value); return; }
-    if (value.type === "AssignmentPattern") { addPattern(value.left); return; }
-    if (value.type === "RestElement") { addPattern(value.argument); return; }
-    if (value.type === "ObjectPattern") for (const prop of nodeArray(value.properties)) addPattern(prop);
-    if (value.type === "ArrayPattern") for (const item of nodeArray(value.elements)) addPattern(item);
-  };
-  walk(program, (node) => {
-    if (node.type === "VariableDeclarator" || node.type === "ClassDeclaration" || node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ClassExpression") addPattern(node.id);
-    if (node.type === "FunctionDeclaration" || node.type === "FunctionExpression" || node.type === "ArrowFunctionExpression") for (const param of nodeArray(node.params)) addPattern(param);
-    if (node.type === "CatchClause") addPattern(node.param);
-  });
+  const imports = verifiedImports(program, known, trustedSources);
   walk(program, (node) => {
     if (node.type !== "CallExpression") return;
     const callee = unwrap(node.callee);
     if (callee?.type !== "Identifier" || typeof callee.name !== "string") return;
     const name = callee.name;
     const canonical = imports.get(name);
-    if (canonical && !shadowed.has(name)) callee.name = canonical;
+    if (canonical) callee.name = canonical;
     else if (known.has(name) || canonical) callee.name = "__unverified_superimg_call__";
   });
 }
@@ -357,21 +321,6 @@ function scanInlineUseHold(
   }));
 }
 
-function parse(file: EditableSourceFile): AstNode {
-  const result = parseSync(file.relativePath, file.source, {
-    range: true,
-    sourceType: "module",
-    showSemanticErrors: true,
-  });
-  const firstError = result.errors.find((error) => error.severity === "Error");
-  if (firstError) {
-    throw new SyntaxError(
-      `${file.relativePath}: ${firstError.message || "could not parse media source"}`,
-    );
-  }
-  return result.program as unknown as AstNode;
-}
-
 function scanPositionedNodes(
   program: AstNode,
   file: EditableSourceFile,
@@ -557,48 +506,6 @@ function markDuplicateBindings(bindings: EditSourceBinding[]): void {
   }
 }
 
-function walk(root: AstNode, visit: (node: AstNode) => void): void {
-  const seen = new Set<object>();
-  const descend = (value: unknown): void => {
-    if (!value || typeof value !== "object" || seen.has(value as object)) return;
-    seen.add(value as object);
-    if (isNode(value)) visit(value);
-    for (const [key, child] of Object.entries(value as Record<string, unknown>)) {
-      if (key === "parent" || key === "range") continue;
-      if (Array.isArray(child)) for (const item of child) descend(item);
-      else descend(child);
-    }
-  };
-  descend(root);
-}
-
-function firstObjectArgument(call: AstNode): AstNode | undefined {
-  const first = nodeArray(call.arguments)[0];
-  const unwrapped = unwrap(first);
-  return unwrapped?.type === "ObjectExpression" ? unwrapped : undefined;
-}
-
-function objectProperties(object: AstNode): PropertyInfo[] {
-  return nodeArray(object.properties).map((node) => {
-    if (node.type === "SpreadElement") return { node, computed: false };
-    const name = staticPropertyName(node);
-    const value = isNode(node.value) ? unwrap(node.value) : undefined;
-    return {
-      node,
-      ...(name === undefined ? {} : { name }),
-      ...(value === undefined ? {} : { value }),
-      computed: node.computed === true,
-    };
-  });
-}
-
-function findProperty(
-  properties: readonly PropertyInfo[],
-  name: string,
-): PropertyInfo | undefined {
-  return properties.find((property) => property.name === name);
-}
-
 function isDirectorCallee(node: AstNode | undefined): boolean {
   if (!node) return false;
   if (node.type === "Identifier") return identifier(node) === "director";
@@ -610,23 +517,6 @@ function isDirectorCallee(node: AstNode | undefined): boolean {
 function callName(node: AstNode): string | undefined {
   const callee = unwrap(node.callee);
   return identifier(callee);
-}
-
-function staticPropertyName(property: AstNode): string | undefined {
-  const key = unwrap(property.key);
-  if (!key) return undefined;
-  return identifier(key) ?? stringLiteral(key);
-}
-
-function identifier(node: AstNode | undefined): string | undefined {
-  return node?.type === "Identifier" && typeof node.name === "string"
-    ? node.name
-    : undefined;
-}
-
-function stringLiteral(node: AstNode | undefined): string | undefined {
-  if (!node || node.type !== "Literal" || typeof node.value !== "string") return undefined;
-  return node.value;
 }
 
 function numberLiteral(node: AstNode | undefined): number | undefined {
@@ -649,31 +539,4 @@ function parsePhase(raw: string): { value: number; unit: "percent" | "seconds" }
   const value = Number(match[1]);
   if (!Number.isFinite(value) || value <= 0) return undefined;
   return { value, unit: match[2] === "%" ? "percent" : "seconds" };
-}
-
-function unwrap(value: unknown): AstNode | undefined {
-  if (!isNode(value)) return undefined;
-  let node = value;
-  while (
-    node.type === "ParenthesizedExpression" ||
-    node.type === "TSAsExpression" ||
-    node.type === "TSSatisfiesExpression" ||
-    node.type === "TSTypeAssertion" ||
-    node.type === "TSNonNullExpression"
-  ) {
-    if (!isNode(node.expression)) break;
-    node = node.expression;
-  }
-  return node;
-}
-
-function isNode(value: unknown): value is AstNode {
-  return !!value && typeof value === "object" &&
-    typeof (value as AstNode).type === "string" &&
-    typeof (value as AstNode).start === "number" &&
-    typeof (value as AstNode).end === "number";
-}
-
-function nodeArray(value: unknown): AstNode[] {
-  return Array.isArray(value) ? value.filter(isNode) : [];
 }

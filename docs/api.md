@@ -113,10 +113,10 @@ host-dependent values such as `currentColor` are not accepted as edits.
 
 Declare fonts used by imported SVG text on the media definition. Node still
 rasterization maps declared family, weight and style to the font face. For SVG
-text using a variable font or a format-1 font name table, the Node runtime uses
-Chromium for capture; those cases require an available browser. Supported static
+text using a variable font or a format-1 font name table, supply a static standalone font
+with a supported name table when native aliasing fails. Supported static
 font collections select the declared face for Node still and video output; SVG
-stills can render without Chromium. The edge SVG rasterizer also uses declared
+stills render with resvg. The edge SVG rasterizer also uses declared
 font faces when it has a configured resvg runtime. A collection
 whose face metadata cannot be interpreted reliably is refused; provide a
 standalone font instead. Renderer support varies with the artwork and font, so inspect the
@@ -244,8 +244,11 @@ The string helper is no longer part of the public
 stdlib authoring type. For new work, move its setup body into `create()`, its
 per-frame body into `sample({ seconds, data })`, and its resource cleanup into
 `dispose()`. Import Three normally in that module. If the old animation used
-progress, compute it from scene-local seconds and the authored duration. See
-`examples/marketing/code-galaxy` for a migrated example.
+progress, compute it from scene-local seconds and the authored duration.
+
+For a particle effect that can be projected directly into typed vector paths,
+see [Code Galaxy](../examples/marketing/code-galaxy/world.ts). Its camera math
+runs in the scene and needs no canvas or Three.js runtime.
 
 | Previous helper behavior | Native module migration |
 | --- | --- |
@@ -336,7 +339,7 @@ const diff = diffCompositionSchedules(
 // diff.changed names the replacement; diff.shifted names later moved parts.
 ```
 
-The diff is conservative. It reports `cacheSafe: false`; schedule equality alone does not prove equal pixels. A long-lived Node host can opt into a bounded captured-frame cache on `createNodeRuntimeAdapter({ compositionFrameCache: { schemaVersion: 1, runtimeVersion, identity } })`. `identity({ path, media })` must return a stable `{ id, version }` for every active child; the host must change `version` whenever that child's render behavior or owned bytes change. The cache keys active child identity, data, sampled frame, placements, output settings, CSS, fonts, and assets. Later branch or child changes can reuse an earlier unchanged frame. A hit skips child rendering and Chromium capture for that frame; encoding still runs. Missing identity or no opt-in means ordinary rendering. This cache does not make `diffCompositionSchedules().cacheSafe` true.
+The diff is conservative. It reports `cacheSafe: false`; schedule equality alone does not prove equal pixels. A long-lived Node host can opt into a bounded captured-frame cache on `createNodeRuntimeAdapter({ compositionFrameCache: { schemaVersion: 1, runtimeVersion, identity } })`. `identity({ path, media })` must return a stable `{ id, version }` for every active child; the host must change `version` whenever that child's render behavior or owned bytes change. The cache keys active child identity, data, sampled frame, placements, output settings, CSS, fonts, and assets. Later branch or child changes can reuse an earlier unchanged frame. A hit skips child rendering and rasterization for that frame; encoding still runs. Missing identity or no opt-in means ordinary rendering. This cache does not make `diffCompositionSchedules().cacheSafe` true.
 
 Child `resolve()` runs once per selected occurrence and job after scoped data is applied. Its returned duration updates the parent schedule before rendering. The authored child needs a provisional duration so `time()` can form an initial synchronous media definition.
 
@@ -487,6 +490,52 @@ events.
 
 ## Runtime
 
+### Node frame rendering
+
+Node paints typed frames through SVG and resvg by default, including each
+sample of a video. Encoding is independent of painting. Install the codecs
+for your chosen output. No browser installation is needed. A frame that requires
+unsupported paint fails with a diagnostic even if earlier frames succeeded.
+
+Node no longer launches a browser. Remove the old renderer option, browser
+installation steps and page pooling configuration. Choose `--rasterizer native`
+or `--rasterizer blitz` for CLI exports. HTML document output remains available.
+The web player can present interactive DOM content. Node does not run authored
+scripts or provide DOM measurements. Use structural inspection for typed scenes.
+
+A custom `renderer` object can implement `paint({ displayList, width, height,
+seconds, signal })`. Decode the strict SIDL v1 bytes using the logical canvas
+in the stream and return PNG bytes at the requested pixel size. Still capture
+defaults to 2×. Node applies any requested crop after painting. The host owns
+external assets and fonts for its display list.
+
+For a mixed scene, pass an `htmlSurface` provider. Each explicit `Html` leaf
+receives its markup, measured box dimensions, time and optional abort signal.
+The provider returns a PNG for that box. The parent retains placement, clipping
+and timing. Document stylesheets and script-driven content are outside this contract.
+
+```ts
+import { init, render } from "@foxworth/superimg/runtime";
+import { blitz } from "@superimg/blitz";
+import card from "./card.media";
+
+const runtime = await init({ htmlSurface: blitz() });
+try {
+  const png = await render(card, { runtime, as: "png" });
+  await png.bytes();
+} finally {
+  await runtime.dispose();
+}
+```
+
+Blitz is an optional workspace package. Build its Wasm with `just blitz-wasm`
+before packing it locally. Install that tarball in the project for CLI
+`--rasterizer blitz`. Use self-contained fragments with inline styles and
+data URLs. This provider does not fetch external resources or execute scripts.
+It has its own font and CSS support, so check typography and layout.
+
+### Runtime calls
+
 ```ts
 import media from "./card.media";
 import { check, inspect, render, exportMedia, shutdown } from "@foxworth/superimg/runtime";
@@ -526,8 +575,12 @@ fonts, rasterize, publish artifacts, or acquire host authority.
 
 Browser-framework hosts compile `*.media.ts` with their own Rolldown/OXC.
 Trusted Node hosts can compile sources with `compileNodeMediaSource` from
-`@foxworth/superimg-node/source`. `@foxworth/superimg/react/compile` is only the React
-authoring shell used by SuperImg's own playground.
+`@foxworth/superimg-node/source`. To compile a finite, explicitly sized video
+into a zero-JS `prepared.json` artifact for the Rust native playback runtime,
+run `superimg compile scene.media.ts --target native --prepared [--prepared-options <file>]`
+or call `compilePreparedScene(entry, options)` from `@foxworth/superimg-node/source`.
+`@foxworth/superimg/react/compile` is only the React authoring shell used by
+SuperImg's own playground.
 
 Node project hosts import `@foxworth/superimg-interactions` from the `@foxworth/superimg-interactions` package. It exports three independently
 compiled interaction sets, dispatch-only mounts, Installations, durable
@@ -539,6 +592,94 @@ not change.
 
 See [Native Media Interactions](./interactions.md) for the four paths, interaction
 vocabulary, and downstream host ownership boundary.
+
+## Semantic timelines, procedural worlds & camera (`@foxworth/superimg/stdlib`)
+
+### `timeline(fps, layout)` and `parameters(inputs)`
+
+Build a frozen, frame-exact covering sequence of named phases with cumulative boundary quantization so fractional-second durations never accumulate drift. Share the same timeline across rendering, audio cues, storyboards, and revision checks.
+
+```ts
+import { timeline, parameters } from "@foxworth/superimg/stdlib";
+
+const cut = timeline(24, { intro: "2s", hold: "1.5s", reveal: "3s" });
+const sample = cut.at(36);              // { name, frame, localFrame, localSeconds, elapsed }
+const world = cut.clock(60, { pause: ["hold"] }); // { frame, seconds } paused during "hold"
+const dingAt = cut.cue("reveal", "25%");          // exact frame inside "reveal"
+const holdRange = cut.range("hold", { includeResume: true }); // { from, until } half-open
+const spanRange = cut.span("intro", "hold");
+const faster = cut.edit({ hold: "1s" });
+const remapped = faster.mapTo(cut, 60); // { sample, seconds } mapped back to source timeline
+
+const graph = parameters({ tempo: 120, gain: 0.8 });
+graph.derive("beatSeconds", ["tempo"], (tempo) => 60 / tempo);
+const patch = graph.update({ tempo: 128 }); // { changed, evaluated, values }
+```
+
+- Durations use explicit frames (`"24f"`) or seconds (`"1.5s"`); `.cue()` offsets also accept percentages (`"50%"`).
+- `.range(phase, { includeResume })` returns a half-open `[from, until)` interval directly compatible with `checkEdit()`, `revise()`, `openMovie().window()`, and `checkDeliveredVisibility()`. Setting `includeResume: true` adds the first frame of the following phase (`until + 1`) and is rejected on the final phase.
+- `parameters(inputs)` maintains an acyclic reactive graph with finite-number validation and equality short-circuiting.
+
+### `storyboard({ question, beats })`
+
+Capture narrative intent alongside a shared `timeline()` and map beat intent onto concrete inspection frames:
+
+```ts
+import { storyboard } from "@foxworth/superimg/stdlib";
+
+const board = storyboard({
+  question: "Does the lens lock onto the subject before the reveal?",
+  beats: {
+    intro: { purpose: "Establish setting", focus: "horizon", sampleAt: 0.5 },
+    hold: { purpose: "Pause motion", invariant: "subject stays centered" },
+    reveal: { purpose: "Highlight detail", focus: "badge", sampleAt: 0.75 },
+  },
+});
+const frames = board.reviewFrames(cut); // [{ beat, frame, purpose, focus? }, ...]
+```
+
+### `createCamera(viewport)`
+
+Semantic 2D camera bound to a viewport size (`{ width, height }`). Produces exact world-to-viewport 2D affine matrices (`matrix`, `svgTransform`) and uses logarithmic zoom interpolation so push-ins and pull-backs feel perceptually uniform.
+
+```ts
+import { createCamera } from "@foxworth/superimg/stdlib";
+
+const cam = createCamera({ width: 1280, height: 720 });
+const wide = cam.frame({ x: 0, y: 0, width: 1600, height: 900 }, { padding: 0.08 });
+const close = cam.focus({ x: 640, y: 360 }, 2.2, 0);
+const mid = cam.interpolate(wide, close, 0.5);
+const xf = cam.toTransform(mid); // { x, y, scale, rotate, matrix, svgTransform }
+const tracked = cam.track([
+  { fromFrame: 0, untilFrame: 48, from: wide, to: close },
+], 24);
+```
+
+### `simulation(spec)`, `field(fn)`, and `figure(spec)`
+
+Pure, deterministic procedural building blocks with zero DOM or Node dependencies:
+
+- **`simulation(spec)`**: Frame-seekable simulation kernel with fixed substeps (`substeps`), automatic checkpointing (`stride`, `capacity`), custom `clone`, and event-tape replay. Methods: `.at(frame)`, `.record(event)`, `.recordAll(events)`, `.tape()`, `.stats()`, `.reset()`. Pure `initial()` and `advance(state, t, dt, events)` guarantee bit-identical snapshots regardless of seek order.
+- **`field(fn)`**: Composable `(x, y, t) => number` scalar fields with chainable combinators (`.plus`, `.times`, `.scale`, `.offset`, `.clamp`, `.warp`, `.quantize`, `.sampleInto`) and constructors: `field.combine`, `field.noise`, `field.fbm`, `field.wave`, `field.gradient`, `field.radial`, `field.hash`, and `field.constant`. Use `.sampleInto(target, width, height, t, paletteIndices, mask?)` to write quantized indices directly into an indexed pixel buffer.
+- **`figure(spec)`, `joint()`, `transformPoint()`**: Hierarchical 2D articulated figures with similarity-transform joints (`{ x, y, angle, scale }`). Call `fig.pose(root, angles?, scales?)` to evaluate world-space joint transforms in topological order, `fig.instance({ scale, proportions })` to derive scaled/proportioned variants, and `joint(parent, x, y, angle?, scale?)` / `transformPoint(j, x, y)` for attached props.
+
+### `synthesizeAudio(spec)` and `encodeWav(audio)`
+
+Deterministic pure-TypeScript PCM audio synthesis and 16-bit signed little-endian RIFF/WAVE encoding:
+
+```ts
+import { synthesizeAudio, encodeWav } from "@foxworth/superimg/stdlib";
+
+const pcm = synthesizeAudio({
+  sampleRate: 44100, channels: 1, durationSeconds: cut.duration,
+  bed: (t) => 0.05 * Math.sin(2 * Math.PI * 110 * t),
+  cues: [{
+    atSeconds: dingAt / cut.fps, durationSeconds: 0.25,
+    render: (lt) => Math.exp(-lt * 16) * Math.sin(2 * Math.PI * 880 * lt) * 0.4,
+  }],
+});
+const wavBytes = encodeWav(pcm); // Uint8Array RIFF/WAVE
+```
 
 ## Typed ViewModel Inputs, Codegen & State Machines
 
@@ -574,10 +715,133 @@ const rigMachine = defineStateMachine({
 - **`verify(media, { contactSheet, loop, critics, stateMachines })`** and **`diffTrajectories(before, after)`** run closed-loop temporal, audio, state-machine, and provenance-attributed layout verification without shelling out to `ffmpeg`.
 - **`defineMediaLib()`** (`@foxworth/superimg-node/plugins`) and **`defineConfig({ libs })`** (`@foxworth/superimg-node/config`) let downstream genre frameworks plug transforms, packs, and critics into SuperImg with zero core coupling.
 
+## Explore parameter spaces
+
+Use `explore(spec)` and `describeExploreAxes(axes)` from `@foxworth/superimg/runtime` to screen a bounded Cartesian parameter space before committing to a cut. Poster persistence (`savePoster`) is deduplicated by SHA-256 fingerprint, while every candidate's `evaluate` decision stays independent so acceptance is never shared across thumbnails.
+
+```ts
+import { explore, describeExploreAxes } from "@foxworth/superimg/runtime";
+
+const axes = { zoom: [1, 1.4, 1.8], theme: ["dusk", "noon"] } as const;
+const controls = describeExploreAxes(axes); // structured boolean/number/enum descriptors
+const report = await explore({
+  id: "framing-sweep",
+  axes,
+  budget: 12,
+  async evaluate(choice) {
+    return { poster: await renderPoster(choice), check: await verifyCandidate(choice) };
+  },
+});
+// report: { id, count, uniquePosters, eligible, rejected, incomplete, rows }
+```
+
+## Check a revision and inspect the delivered movie
+
+Give a drawing a stable `id` when you need to edit it precisely. Use `entity` to track a subject across frames. You can still draw with ordinary functions, loops, and the Director.
+
+Use `revise(before, after, options)` from `@foxworth/superimg/runtime` for high-level revision verification (backed by `checkEdit()`), `explainMismatch(before, after, mismatch, options)` to capture a surrounding frame window and `focusBounds` for visual replay, and `checkPixelLocality(snapshot, edit)` to verify indexed-pixel edits (`scope: "cell" | "shared"`) without collateral leaks.
+
+This example moves the badge eight pixels. The host describes the permitted change from the original operation. The revised program is a separate input.
+
+```ts
+import { Frame, video } from "@foxworth/superimg";
+import { checkEdit, explainMismatch, planOutputs, revise } from "@foxworth/superimg/runtime";
+import { assertEdit } from "@foxworth/superimg/testing";
+
+const badge = (x: number) => video({
+  size: { width: 160, height: 90 }, fps: 60, duration: "45f",
+  editions: { landscape: { size: { width: 160, height: 90 } } },
+  render: () => Frame({ width: 160, height: 90 },
+    Frame({ id: "badge", x, y: 10, width: 30, height: 20, fill: "#4488ff" })),
+});
+
+const selection = { editions: ["root", "landscape"] };
+const before = planOutputs(badge(10), selection);
+const after = planOutputs(badge(18), selection);
+const revised = revise(before, after, {
+  frames: "all",
+  target: { id: "badge" },
+  expect: op => ({ ...op, bounds: { ...op.bounds, x: op.bounds.x + 8 } }),
+});
+if (revised.mismatch) {
+  const replay = explainMismatch(before, after, revised.mismatch, { before: 1, after: 1 });
+  console.log(replay.focusBounds, replay.frames);
+}
+const report = checkEdit(before, after, {
+  frames: "all",
+  target: { id: "badge" },
+  expect: op => ({ ...op, bounds: { ...op.bounds, x: op.bounds.x + 8 } }),
+});
+assertEdit(report);
+```
+
+- `revise()` classifies `mismatch.kind` as `"target"`, `"collateral"`, or `"scope"`, keeps `gap` separate from `mismatch`, and accepts any half-open `{ from, until }` interval (including `timeline.range(...)`).
+- `checkPixelLocality(snapshot, { targetId, rgba, scope })` evaluates a proposed indexed-pixel edit on an `inspectPixels()` snapshot, returning `status` (`"pass" | "fail" | "incomplete"`), `changed`, `collateral`, `affectedRegions`, `firstMismatch`, and `proposedFrame`.
+- An explicit edition keeps its render function even when the root uses the same canvas. Size-only selection still prefers the exact root canvas. A custom export target can specify `editionId`. The root coordinate is `default`. Use `selection.data` for a shared input patch. Variant fields take precedence.
+- Use `frames: { from: 24, until: 43 }` to check frames 24 through 42. For a repeated shot, qualify the target with its schedule path, for example `{ occurrence: "intro/badge", id: "badge" }`. An operation can be absent on some frames. Each selected rendition must contain an effective expected change.
+- `checkEdit` compares the ordered Display List at recorded precision, including leaf placement and declared dependencies. The expectation receives an independent copy. Keep it pure. A mismatch includes the first field, frame when applicable, and available provenance. An incomplete observation, ambiguous target, unsupported embed, active transition or ineffective expectation prevents a pass. Inspect `firstMismatch`, `firstGap` and `scope.renditions` together. `assertEdit` throws on both failure and incomplete coverage.
+- `diffTrajectories` checks sampled geometry, opacity, text, overlap and clipping. Migrate `status === "equal"` to `status === "unchanged-at-samples"`. Read `scope` for thresholds and `before.gaps` or `after.gaps` for skipped samples. A stroke change can leave every sampled bound unchanged.
+- Inspect the actual delivery for pixels and audio. A drawing check leaves decoded pixels, sound, resolved fonts and external asset contents unverified. Visual approval stays with the reviewer.
+
+### Open a movie on Node
+
+Use the JSON receipt from a single movie exported with `superimg export scene.media.ts --for 160x90.mp4 --review --json`. Keep the retained review files. Opening the movie verifies the receipt, bytes and complete constant-rate presentation clock. Loading source is optional and executes trusted author code.
+
+```ts
+import { openMovie, type MovieReceipt } from "@foxworth/superimg-node/review";
+import type { LoadedNodeMediaValue } from "@foxworth/superimg-node/source";
+
+async function review(receipt: MovieReceipt, source?: LoadedNodeMediaValue) {
+  const movie = await openMovie(receipt);
+  try {
+    const clip = await movie.window({ from: 24, until: 43 });
+    const location = source && await movie.locate({ frame: 37, x: 25, y: 20 }, source);
+    return { clip, location };
+  } finally {
+    await movie.dispose();
+  }
+}
+```
+
+A window owns its PNGs, presentation times in seconds, waveform bins and per-frame peaks. A missing track yields `peaks: null`. An uncovered bin has a null peak. Check `waveform.status` before inferring silence. Supply an abort signal to opening or to each window. Inputs are bounded to 512 MiB and ten minutes. Windows are limited to 512 frames, 134,217,728 total pixels and 128 MiB of PNGs. The decoder reads sequentially through the last requested frame.
+
+For a standalone movie, use `openMovie({ kind: "bytes", bytes, clock: { width, height, fps, totalFrames } })`. It needs no project or source and exposes only movie inspection.
+
+With a matching source, `locate` returns `candidate`, `ambiguous` or `unknown`. A candidate is based on authored bounds. Occlusion and clipping can affect which drawing is visible. The author's `origin` and an inferred `site` are separate. The site uses retained source text and a uniquely matched constructor. Its `sharedBy` counts matching observed tracks, so inspect loops and shared helpers before changing a line. A source mismatch leaves movie inspection available.
+
+To verify that an authored edit visibly survived encoding in the delivered movie without disturbing control regions, call `checkDeliveredVisibility(before, after, options)` from `@foxworth/superimg-node/review`:
+
+```ts
+import { checkDeliveredVisibility } from "@foxworth/superimg-node/review";
+
+const visibility = await checkDeliveredVisibility(beforeReceipt, afterReceipt, {
+  frames: { from: 24, until: 43 },
+  probes: [
+    { id: "badge", x: 33, y: 20, role: "target", channel: "luma", size: 5 },
+    { id: "sky", x: 140, y: 10, role: "control", channel: "luma", size: 5 },
+  ],
+  minTargetDelta: 25,
+  maxControlDelta: 25,
+});
+// visibility: { status: "pass" | "fail" | "incomplete", framesChecked, observations, firstFailure? }
+```
+
+### Time a cue across a cut
+
+Use the [cut address example](../examples/composed/cut-address.ts) on the final output schedule. For a 60 fps projection with a cut at frame 60, a three-frame offset lands at frame 63. Use the same address for the overlay and the sound. Recompute it after a shot replacement or a change in projection.
+
+```ts
+const landing = cutAddress(time(story, output).composition!.schedule, {
+  from: "task", to: "title", offsetFrames: 3, leadFrames: 12,
+});
+const overlayState = landing.sample(ctx.globalFrame);
+const click = { ...sound, at: landing.seconds };
+```
+
 ## File-based projects and Node exports
 
 Set `mediaDir` in `superimg.config.ts` to choose the source directory. For example, with `mediaDir: "src"`, the file `src/episodes/(season-1)/ep01/index.media.ts` has route ID `episodes/ep01`. Parenthesized folders group sources without adding a route segment. Folders beginning with an underscore can hold shared code.
 
 Export a `defineLayout({ compose })` value from `_layout.ts` to wrap the media below that folder. Nested wrappers run from the nearest folder outward. For a folder of entries sharing one template, provide `create(entry, ctx)` and export the layout’s `defineEntry` function for the children. The context supplies the resolved configuration and child route.
 
-Import `exportNodeMedia` or `exportNodeBatch` from `@foxworth/superimg-node/export`. Pass `projectRoot`, a source selector, and optionally an in-memory `projectConfig`. The export API coordinates Chromium slots within the project. Set `SUPERIMG_MAX_BROWSERS` to change the default of one concurrent browser export.
+Import `exportNodeMedia` or `exportNodeBatch` from `@foxworth/superimg-node/export`. Pass `projectRoot`, a source selector, and optionally an in-memory `projectConfig`. To limit concurrent exports across processes, pass `useRenderLock: true`. Configure the limit with `maxRenderSlots` or `SUPERIMG_MAX_RENDERERS`.

@@ -3,6 +3,7 @@ export * from "./rendering/render-frame.js";
 export * from "./rendering/resolve-template.js";
 export * from "./rendering/resvg-rasterizer.node.js";
 export * from "./rendering/fonts.js";
+export { loadBundledInter, loadBundledMono } from "./rendering/bundled-inter.js";
 export {
   textMeasurerFromFaces,
   textMeasurerFromResolved,

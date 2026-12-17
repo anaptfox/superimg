@@ -4,7 +4,7 @@ description: >
   Review SuperImg *.media.ts for technical correctness, agreement with the
   brief, and visible motion craft. Uses check, captured review evidence, and
   revision comparisons. Load for review, critique, QA, or readiness questions.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg Review
@@ -113,6 +113,15 @@ from captured evidence. A host may block export on failed checks while retaining
 unverified findings; disclose that policy and never call it visual acceptance.
 For a small companion and a failed-then-corrected batch workflow, see
 `examples/apps/revision-review/README.md`.
+
+## Causal revision, pixel locality & delivered visibility
+
+When proving an edit or comparing alternatives programmatically (beyond CLI `baseline` / `diff`):
+
+- **Authored drawing revision (`@foxworth/superimg/runtime`):** Run `revise(beforePlan, afterPlan, { target, expect, frames })` (or `checkEdit()`) using a shared `timeline().range(phase, { includeResume: true })` so retiming never leaves stale frame numbers. Classify failures cleanly (`target` / `collateral` / `scope`) and turn `report.mismatch` directly into a 3-frame visual inspection strip with `explainMismatch(beforePlan, afterPlan, report.mismatch)`.
+- **Indexed-pixel locality (`@foxworth/superimg/runtime`):** Run `checkPixelLocality(inspectPixels(film, { id, frame }), { targetId, rgba, scope })` to catch shared-palette collateral spills (`scope: "shared"`) and prove zero-collateral single-cell edits (`scope: "cell"`).
+- **Delivered MP4 visibility (`@foxworth/superimg-node/review`):** An authored edit can pass `revise()` and still be hidden behind an occluding layer in the encoded movie. Use `openMovie(receipt)` (`window({ from, until })` with exclusive end, `dispose()` in `finally`) and `checkDeliveredVisibility(beforeMovie, afterMovie, { frames, probes })` with paired `target` and `control` probes to confirm visible change in the actual delivered pixels.
+- **Bounded creative screening (`@foxworth/superimg/runtime`):** Screen parameter combinations with `explore({ id, axes, budget, evaluate })` and `describeExploreAxes(axes)` before committing to a full export; never share acceptance across deduplicated poster thumbnails.
 
 ## Craft bar
 

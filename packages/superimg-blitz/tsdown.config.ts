@@ -5,7 +5,7 @@ export default defineConfig({
   ...libraryDefaults,
   entry: ["src/index.ts"],
   outDir: "dist",
-  unbundle: true,
+  dts: { resolve: true },
   deps: {
     neverBundle: [/pkg\/superimg_blitz\.js$/],
   },

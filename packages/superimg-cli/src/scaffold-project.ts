@@ -348,7 +348,7 @@ export function resolveExampleSource(
 
 /**
  * Create a minimal SuperImg project by copying a monorepo example into media/.
- * Does not install dependencies or download Chromium.
+ * Does not install dependencies.
  */
 export function scaffoldProject(
   options: ScaffoldProjectOptions,

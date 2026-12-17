@@ -8,8 +8,8 @@
   "types": "./dist/index.d.ts",
   "exports": {
     ".": {
-      "import": "./dist/index.js",
-      "types": "./dist/index.d.ts"
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
     }
   },
   "scripts": {
@@ -18,7 +18,8 @@
     "spike": "node scripts/spike.mjs",
     "test": "vitest --run",
     "typecheck": "node ../../scripts/typecheck-native.mjs -p tsconfig.json --noEmit",
-    "clean": "rm -rf dist rust/target pkg output"
+    "clean": "rm -rf dist rust/target pkg output",
+    "prepack": "node -e \"require('node:fs').accessSync('pkg/superimg_blitz_bg.wasm')\" && pnpm build"
   },
   "files": [
     "dist",
@@ -26,12 +27,10 @@
   ],
   "sideEffects": false,
   "license": "MIT",
-  "dependencies": {
-    "@superimg/types": "workspace:*"
-  },
   "devDependencies": {
     "@superimg/build-config": "workspace:*",
     "@types/node": "catalog:",
-    "vitest": "catalog:"
+    "vitest": "catalog:",
+    "@superimg/types": "workspace:*"
   }
 }

@@ -3,7 +3,8 @@ import { source } from "../../superimg-core/src/source.js";
 import { sequence, time } from "@superimg/core/composition";
 import { createRenderContext } from "../../superimg-core/src/rendering/create-render-context.js";
 import { lowerRenderOutput } from "../../superimg-core/src/rendering/lower-output.js";
-import { FrameExtractor } from "../../superimg-playwright/src/frame-extractor.js";
+import { FrameExtractor } from "../../superimg-encode/src/frame-extractor.js";
+import { lowerDisplayList } from "../../superimg-stdlib/src/tree/display-list.js";
 import { walkMediaTree } from "../../superimg-stdlib/src/tree/walk.js";
 import { scanTreeSemanticIssues } from "../../superimg-core/src/validation/tree.js";
 import { check, init, render, shutdown } from "./runtime.node.js";
@@ -25,7 +26,12 @@ describe("direct media sources", () => {
     bytes[0] = 0;
     expect("bytes" in still.config!.assets!.source && still.config!.assets!.source.bytes[0]).toBe(137);
     const film = time(sequence([{ id: "photo", content: still, hold: "1s" }]), { size, fps: 30 });
-    const html = lowerRenderOutput(film.render(createRenderContext(0, 30, 30, size.width, size.height)));
+    const tree = film.render(createRenderContext(0, 30, 30, size.width, size.height));
+    const frame = lowerDisplayList(tree, { ...size, strict: true });
+    expect(frame.ops).toMatchObject([
+      { kind: "image", asset: "data:image/png;base64,iVBORw==", fit: "contain", bounds: { x: 0, y: 0, ...size } },
+    ]);
+    const html = lowerRenderOutput(tree);
     expect(html).toContain("data:image/png;base64,iVBORw==");
     expect(html).toContain("object-fit:contain");
   });
@@ -101,7 +107,7 @@ describe("direct media sources", () => {
     };
     const owned = await pixels(artwork);
     const fallbackPixels = await pixels(fallback);
-    expect(await pixels(artwork, true)).not.toEqual(await pixels(fallback, true));
+    await expect(pixels(artwork, true)).rejects.toThrow(/Html/);
     expect.soft(owned).not.toEqual(fallbackPixels);
     expect(owned).toEqual(await pixels(artwork));
     expect.soft(await pixels(artwork, false, true)).not.toEqual(await pixels(fallback, false, true));
@@ -147,7 +153,7 @@ describe("direct media sources", () => {
     } finally { await runtime.dispose(); }
   }, 30000);
 
-  it("renders a format-1 font through the browser fallback", async () => {
+  it("reports unsupported format-1 aliases without browser fallback", async () => {
     const regular = await readFile(resolve(process.cwd(), "../superimg-core/assets/fonts/Inter-400.ttf"));
     const directory = Array.from({ length: regular.readUInt16BE(4) }, (_, index) => 12 + 16 * index)
       .find((offset) => regular.toString("ascii", offset, offset + 4) === "name")!;
@@ -185,9 +191,8 @@ describe("direct media sources", () => {
     const runtime = await init({ defaultFonts: false });
     try {
       const pixels = async (value: ReturnType<typeof media>) => sharp(await (await render(value, { as: "png", runtime })).bytes()).ensureAlpha().raw().toBuffer();
-      const reference = await pixels(media(regular, true));
-      expect(Buffer.compare(await pixels(media(formatOne, false)), reference)).toBe(0);
-      expect(Buffer.compare(await pixels(media(formatOne, false, true)), reference)).toBe(0);
+      await expect(pixels(media(formatOne, false))).rejects.toThrow(/format-1/);
+      await expect(pixels(media(formatOne, false, true))).rejects.toThrow(/format-1/);
     } finally { await runtime.dispose(); }
   }, 30000);
 
@@ -218,8 +223,6 @@ describe("direct media sources", () => {
       const originalFaces = [{ family: "CollectionAlias", weight: 400, src: new Uint8Array(regular) }, { family: "CollectionAlias", weight: 700, src: new Uint8Array(bold) }];
       expect(Buffer.compare(await pixels(media(400, collectionFaces)), await pixels(media(400, originalFaces)))).toBe(0);
       expect(Buffer.compare(await pixels(media(700, collectionFaces)), await pixels(media(700, originalFaces)))).toBe(0);
-      expect(Buffer.compare(await pixels(media(400, collectionFaces, true)), await pixels(media(400, originalFaces, true)))).toBe(0);
-      expect(Buffer.compare(await pixels(media(700, collectionFaces, true)), await pixels(media(700, originalFaces, true)))).toBe(0);
       if (spawnSync("ffmpeg", ["-version"], { stdio: "ignore" }).status === 0) {
         const movie = (faces: typeof collectionFaces) => video({ size: { width: 300, height: 80 }, duration: "1s", fps: 1, background: "#fff", fonts: faces, render: () => SvgArtwork({ document: document(700), width: 300, height: 80 }) });
         const decode = async (faces: typeof collectionFaces) => {
@@ -237,7 +240,7 @@ describe("direct media sources", () => {
       const secondTable = offsets[1]! + 12;
       unsupported.write("fvar", secondTable, "ascii");
       await expect(pixels(media(700, [{ family: "CollectionAlias", weight: 700, src: unsupported }]))).rejects.toThrow(/cannot be selected reliably/);
-      await expect(pixels(media(700, [{ family: "CollectionAlias", weight: 700, src: unsupported }], true))).rejects.toThrow(/cannot be selected reliably/);
+      await expect(pixels(media(700, [{ family: "CollectionAlias", weight: 700, src: unsupported }], true))).rejects.toThrow(/Html|cannot be selected reliably/);
     } finally { await runtime.dispose(); }
   }, 30000);
 

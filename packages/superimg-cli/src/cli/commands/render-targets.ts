@@ -35,8 +35,8 @@ export interface RenderOptions {
   debandStrength?: string;
   stillBitDepth?: string;
   debugHtml?: boolean;
-  /** HTML rasterizer. Default playwright. `blitz` is browser-free wasm. */
-  rasterizer?: "playwright" | "blitz";
+  /** Node renderer. Blitz provides isolated HTML surfaces. */
+  rasterizer?: "native" | "blitz";
   distributed?: string;
   timeout?: string;
   force?: boolean;

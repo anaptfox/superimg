@@ -1,6 +1,6 @@
 import { unzlibSync } from "fflate";
 import { describe, expect, it } from "vitest";
-import { Frame, Instance, Raster, Scene, Vector, vector, visual, vsvg } from "./index.js";
+import { Frame, Instance, Raster, RasterSurface, Scene, Vector, vector, visual, vsvg } from "./index.js";
 import { lower } from "./lower.js";
 import { lowerSvg } from "./lower-svg.js";
 import { lowerDisplayList } from "./display-list.js";
@@ -123,6 +123,18 @@ describe("Vector drawing", () => {
 });
 
 describe("Raster", () => {
+  it("keeps a live resource key out of network requests and uses source-sized canvas pixels", () => {
+    const source = 'screen "<&>';
+    const tree = RasterSurface({ width: 3, height: 2, cell: 6, source, alt: 'hot "spot"' });
+    const html = lower(tree);
+    expect(html).toContain('data-superimg-raster="screen &quot;&lt;&amp;&gt;" width="3" height="2"');
+    expect(html).toContain('aria-label="hot &quot;spot&quot;"');
+    expect(html).not.toMatch(/<img|src=|rasterWidth|rasterHeight/);
+    expect(lowerDisplayList(tree).ops[0]).toMatchObject({
+      kind: "image", asset: source, pixelArt: true, bounds: { width: 18, height: 12 },
+    });
+  });
+
   it("encodes one nearest-neighbor PNG at cell resolution with correct colors and alpha", () => {
     const tree = Raster({ width: 2, height: 2, cell: 8, data: new Uint8ClampedArray([0, 1, 1, 0]), palette: ["#f00", "rgba(0, 0, 255, 0.5)"] });
     const bytes = Uint8Array.from(atob(tree.props.src.split(",")[1]!), char => char.charCodeAt(0));
@@ -139,6 +151,18 @@ describe("Raster", () => {
     expect(lower(tree)).toContain("image-rendering:pixelated");
     expect(lowerSvg(tree)).toContain('width="16" height="16" preserveAspectRatio="none" image-rendering="pixelated"');
     expect(lowerDisplayList(tree).ops[0]).toMatchObject({ kind: "image", pixelArt: true, bounds: { width: 16, height: 16 } });
+  });
+
+  it("fingerprints only rendered grid colors without exposing the PNG or changing slot identity", () => {
+    const view = (color: string, unused: string) => walkMediaTree(
+      Raster({ width: 1, height: 1, cell: 1, data: [0], palette: [color, unused] }),
+    )[0]!;
+    const sample = view("#fff", "#000");
+    expect(sample.rasterHash).toMatch(/^[0-9a-f]{8}$/);
+    expect(sample.contentHash).toBeUndefined();
+    expect(view("#fff", "#abc").rasterHash).toBe(sample.rasterHash);
+    expect(view("#f00", "#000").rasterHash).not.toBe(sample.rasterHash);
+    expect(walkMediaTree(RasterSurface({ width: 1, height: 1, source: "live" }))[0]?.rasterHash).toBeUndefined();
   });
 
   it("accepts grayscale but rejects incomplete grids and invalid palette entries", () => {

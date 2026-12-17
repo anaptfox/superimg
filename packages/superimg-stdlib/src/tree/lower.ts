@@ -4,12 +4,13 @@ import { lowerScreenFilters } from "./vector-screen-filter.js";
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
 import { css } from "./style-serialize.js";
 import { escapeHtml } from "../escape-html.js";
-import { h, isMediaElement } from "./h.js";
+import { assertMediaElement, h, isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
 import { typographyForPaint } from "./typography.js";
 import { formatVectorPoints, type VectorPointsValue } from "./vector.js";
 import type { TextMeasurer } from "../svg/measure.js";
 import { isStructuredCodeProps } from "./structured-code.js";
+import { joinRawTextRuns, sliceTextRunsByLines, type RawTextRun } from "./text-runs.js";
 
 const HTML_VOID = new Set([
   "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta",
@@ -81,7 +82,7 @@ const SVG_ATTR: Record<string, string> = {
 };
 
 const SKIP_ATTR = new Set([
-  "key", "children", "style", "html", "opaque", "pixelArt", "motion", "className", "class", "opacity", "blendMode",
+  "key", "children", "style", "html", "opaque", "pixelArt", "rasterWidth", "rasterHeight", "motion", "className", "class", "opacity", "blendMode",
   "semantic", "entity", "sourceRef", "pad", "gap", "columns", "aspectRatio", "runs", "align", "justify", "direction", "variant", "size", "weight",
   "maxWidth", "preset", "radius", "border", "lang", "theme", "code", "lineNumbers",
   "x", "y", "width", "height", "fill", "overflow", "origin",
@@ -435,51 +436,46 @@ function laidOutTextHtml(el: MediaElement, canvasWidth: number, requirePurificat
 
 function serializeTextRunsHtml(
   el: MediaElement,
+  canvasWidth: number,
   requirePurification: PurificationObserver,
 ): string | undefined {
   if (el.type !== "Text" || !Array.isArray(el.props.runs) || el.props.runs.length === 0) {
     return undefined;
   }
-  const reveal = typeof el.props.reveal === "number" ? Math.max(0, Math.min(1, el.props.reveal)) : undefined;
-  const fullText = el.props.runs
-    .map((r) => (typeof r === "string" ? r : r && typeof r === "object" && typeof r.text === "string" ? r.text : ""))
-    .join("");
-  let remaining = reveal !== undefined ? Math.round(Array.from(fullText).length * reveal) : Infinity;
-  let out = "";
-  for (const run of el.props.runs) {
-    if (remaining <= 0) break;
-    if (typeof run === "string") {
-      const chars = Array.from(run);
-      const slice = remaining < chars.length ? chars.slice(0, remaining).join("") : run;
-      remaining -= chars.length;
-      out += escapeHtml(slice);
-      continue;
+  const rawRuns = el.props.runs as readonly RawTextRun[];
+  const type = typographyForPaint(el, canvasWidth);
+  const rawLines = type.lines && type.lines.length > 0 ? type.lines : joinRawTextRuns(rawRuns).split("\n");
+  const reveal = clampReveal(el.props.reveal);
+  const lines = reveal !== undefined && reveal < 1 ? sliceStringLinesByReveal(rawLines, reveal) : rawLines;
+  const lineRuns = sliceTextRunsByLines(rawRuns, lines);
+
+  const htmlLines: string[] = [];
+  for (const runs of lineRuns) {
+    let lineHtml = "";
+    for (const run of runs) {
+      const styleObj: Record<string, unknown> = {};
+      if (run.color !== undefined) styleObj.color = run.color;
+      if (run.fontWeight !== undefined) styleObj.fontWeight = run.fontWeight;
+      if (run.fontStyle !== undefined) styleObj.fontStyle = run.fontStyle;
+      if (run.fontSize !== undefined) styleObj.fontSize = run.fontSize;
+      if (run.fontFamily !== undefined) styleObj.fontFamily = run.fontFamily;
+      if (run.opacity !== undefined) styleObj.opacity = run.opacity;
+      if (run.baseline === "sub") {
+        styleObj.verticalAlign = "sub";
+        if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
+      } else if (run.baseline === "super") {
+        styleObj.verticalAlign = "super";
+        if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
+      }
+      const styleStr = css(styleObj);
+      const escaped = escapeHtml(run.text);
+      lineHtml += styleStr
+        ? `<span style="${escapeAttr(styleStr, requirePurification)}">${escaped}</span>`
+        : escaped;
     }
-    if (!run || typeof run !== "object" || typeof run.text !== "string") continue;
-    const chars = Array.from(run.text);
-    const slice = remaining < chars.length ? chars.slice(0, remaining).join("") : run.text;
-    remaining -= chars.length;
-    const styleObj: Record<string, unknown> = {};
-    if (typeof run.color === "string") styleObj.color = run.color;
-    if (typeof run.weight === "number") styleObj.fontWeight = run.weight;
-    if (run.italic) styleObj.fontStyle = "italic";
-    if (typeof run.size === "number") styleObj.fontSize = run.size;
-    if (typeof run.fontFamily === "string") styleObj.fontFamily = run.fontFamily;
-    if (typeof run.opacity === "number") styleObj.opacity = run.opacity;
-    if (run.baseline === "sub") {
-      styleObj.verticalAlign = "sub";
-      if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
-    } else if (run.baseline === "super") {
-      styleObj.verticalAlign = "super";
-      if (styleObj.fontSize === undefined) styleObj.fontSize = "0.75em";
-    }
-    const styleStr = css(styleObj);
-    const escaped = escapeHtml(slice);
-    out += styleStr
-      ? `<span style="${escapeAttr(styleStr, requirePurification)}">${escaped}</span>`
-      : escaped;
+    htmlLines.push(lineHtml);
   }
-  return out;
+  return htmlLines.join("<br>");
 }
 
 function num(value: unknown): number | undefined {
@@ -939,6 +935,12 @@ function fillBackground(el: MediaElement): string {
 function serializeImage(el: MediaElement, attrs: string): string {
   const src = typeof el.props.src === "string" ? el.props.src : "";
   const fit = typeof el.props.fit === "string" ? el.props.fit : "cover";
+  const { rasterWidth, rasterHeight } = el.props;
+  if (typeof rasterWidth === "number" && typeof rasterHeight === "number") {
+    const alt = typeof el.props.alt === "string" ? el.props.alt : "";
+    const label = alt ? `role="img" aria-label="${escapeAttr(alt)}"` : 'aria-hidden="true"';
+    return `<div${attrs}><canvas data-superimg-raster="${escapeAttr(src)}" width="${rasterWidth}" height="${rasterHeight}" ${label} style="width:100%;height:100%;display:block;image-rendering:pixelated"></canvas></div>`;
+  }
   const kb = el.props.kenBurns;
   const kbObj =
     typeof kb === "number"
@@ -1118,7 +1120,7 @@ function serialize(
   }
   const explicitText =
     namespace === "html"
-      ? serializeTextRunsHtml(el, requirePurification) ?? laidOutTextHtml(el, canvasWidth, requirePurification)
+      ? serializeTextRunsHtml(el, canvasWidth, requirePurification) ?? laidOutTextHtml(el, canvasWidth, requirePurification)
       : undefined;
   const childNamespace = namespace === "svg" && el.type === "foreignObject" ? "html" : namespace;
   const inner = explicitText ?? serializeChildren(revealChildren(el), childNamespace, el, canvasWidth, requirePurification, paintDefs);
@@ -1132,6 +1134,7 @@ function serialize(
  * Lower a semantic render tree to an HTML or SVG string.
  */
 export function lower(node: MediaNode, options: LowerOptions | "html" | "svg" = "html"): string {
+  assertMediaElement(node, "lower()");
   const opts: LowerOptions = typeof options === "string" ? { medium: options } : options;
   const medium = opts.medium ?? "html";
   const canvasWidth = opts.width ?? 1920;

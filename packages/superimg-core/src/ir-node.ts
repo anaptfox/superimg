@@ -3,6 +3,7 @@
 export {
   compileMediaArtifact,
   compileMediaArtifactFromBundle,
+  attachArtifactFile,
   readMediaArtifact,
   loadArtifactProgram,
   templateFromArtifact,

@@ -54,11 +54,20 @@ scrolls or writes a presentation marker.
 
 # Browser measurements
 
+Browser measurements and web integration tests are opt-in. Set
+`SUPERIMG_WEBKIT_DRIVER` to the absolute path of an external ES module exporting
+`webkit.launch({ headless: true })`. The returned browser must support the page
+and context methods listed in [the driver contract](../../scripts/webkit-runner.d.mts).
+For Vitest browser suites set `SUPERIMG_WEBKIT_PROVIDER` to an absolute module
+path exporting a `provider()` factory for WebKit. Keep the driver and WebKit
+installation outside this workspace. These runs use normal CPU speed. Forced
+garbage collection, heap snapshots and CPU profiles are unavailable.
+
 `node tooling/benchmarks/scripts/measure-browser.mjs --check` runs the existing player/capture budget suite.
 
 `--runtime --review-focused` selects the ten typed/interactive/shared pipeline
 cases without the semantic/history microbenchmarks. Prepare once as below, then
-run three fresh processes; use `--diagnostic` separately for stage/CPU attribution.
+run three fresh processes; use `--diagnostic` separately for stage attribution.
 `scripts/review-loading-dx.mjs` supports `--graph`, `--prepare`, `--bundle` and
 the explicitly opt-in `--dx --media PATH`; each requires `--output NEW_DIRECTORY`.
 
@@ -98,13 +107,12 @@ matching fixture/harness identities are prerequisites for a comparison.
 The runtime fixture measures shallow/deep semantic snapshots, retained host
 operation history, and complete accepted presentations for raw, typed,
 interactive, and shared spatial media. Mount, first repeat, command setup, and
-steady samples are separate. Every process uses normal and 4× CPU settings, a
+steady samples are separate. Every process uses normal CPU settings, a
 440×763 viewport at DPR 3, and a new browser. It verifies requested accepted
 frames, visible labels, shared instance counts, and iframe disposal. Timed
 presentation acceptance is not a measurement of GPU paint or field INP.
 
-`--diagnostic` records a separate 4× run with runtime instrumentation and a CPU
-profile. Do not include diagnostic timings in the ordinary comparison. Source
+`--diagnostic` records a separate run with runtime instrumentation. Do not include diagnostic timings in the ordinary comparison. Source
 bundles are unminified and source-linked; qualify packed public entries
 separately before making claims about a shipped consumer. Runtime mode currently
 records evidence without setting hardware-independent pass/fail timing budgets.
@@ -115,15 +123,9 @@ with `--bundle PREPARED_DIRECTORY --output NEW_RUN_DIRECTORY`. This mode freezes
 the three font files alongside the source bundle and verifies their hashes and
 the runner hash. It requires local `ffprobe` for decoded frame/timestamp checks.
 
-It records 60/600 exact HTML frames at 1×/4× CPU, then 60/600-frame real WebM
+It records 60/600 exact HTML frames at normal CPU, then 60/600-frame real WebM
 exports at normal CPU. HTML frame evaluation includes document encoding; full
 export includes raster capture and video encoding. Parsing caches are warm after
 the first workload within a process. Repeat three fresh processes per variant,
 compare every text width and decoded observation, and keep process summaries
-separate. `--fonts-only`, `--memory-only`, `--export-only`, and `--skip-export` restrict experiments. Export observations wait for seek completion and a matching presented video frame; external cancellation is exercised after three captured frames.
-
-The memory workloads retain jobs, bundles, and artifact handles after disposal.
-Live artifacts and retained caller-owned reads are positive controls. Chromium
-backing-storage measurements use forced GC between phases. `--heap-snapshots`
-captures separate diagnostic retaining-path evidence; do not mix that overhead
-with ordinary timings or turn GC collection deadlines into unit assertions.
+separate. `--fonts-only`, `--export-only`, and `--skip-export` restrict experiments. Export observations wait for seek completion and a matching presented video frame; external cancellation is exercised after three captured frames.

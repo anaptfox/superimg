@@ -3,7 +3,7 @@ import { createServer } from "node:net";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
-import { chromium, type Browser, type Page } from "playwright";
+import { launchWebKit, type Browser, type Page } from "../../../scripts/webkit-runner.mjs";
 import { describe, expect, it } from "vitest";
 import type { PreviewSnapshot } from "@foxworth/superimg/inspection";
 import { repoRoot } from "../browser-inspection/support/fixture-server.js";
@@ -54,13 +54,13 @@ async function stop(child: ChildProcess) {
 }
 
 async function waitForSnapshot(page: Page, predicate: (snapshot: PreviewSnapshot) => boolean) {
-  let last: PreviewSnapshot | null = null;
+  const observed: { last?: PreviewSnapshot } = {};
   let lastError: string | null = null;
   try {
     await expect.poll(async () => {
       try {
         const snapshot = await page.evaluate(() => window.superimgInspection.inspect({ surfaceId: "dev-preview" }));
-        last = snapshot;
+        observed.last = snapshot;
         lastError = null;
         return predicate(snapshot);
       } catch (error) {
@@ -69,6 +69,7 @@ async function waitForSnapshot(page: Page, predicate: (snapshot: PreviewSnapshot
       }
     }, { timeout: 30_000 }).toBe(true);
   } catch (error) {
+    const { last } = observed;
     const compact = last && {
       source: last.source,
       compilation: last.compilation,
@@ -111,7 +112,7 @@ function semanticNode(snapshot: PreviewSnapshot, id: string) {
   return root?.nodes?.find(node => node.id === id)?.metadata;
 }
 
-describe("variant and interactive CLI dev preview", { timeout: 180_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("variant and interactive CLI dev preview", { timeout: 180_000 }, () => {
   it("keeps inspection available on a still while hiding playback and temporal scrubbing", async () => {
     await mkdir(join(repoRoot, "tests/integration/output"), { recursive: true });
     const root = await mkdtemp(join(repoRoot, "tests/integration/output/dev-preview-still-"));
@@ -130,7 +131,7 @@ export default image({
     const server = await startCliDev(mediaPath);
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", error => pageErrors.push(String(error)));
@@ -162,7 +163,7 @@ export default image({
     const server = await startCliDev(mediaPath, ["--variant", "teams", "--edition", "square"]);
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
       const pageErrors: string[] = [];
       page.on("pageerror", error => pageErrors.push(String(error)));
@@ -260,7 +261,7 @@ export default image({
     const server = await startCliDev(mediaPath);
     let browser: Browser | undefined;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
       const pageErrors: string[] = [];
       page.on("pageerror", error => pageErrors.push(String(error)));

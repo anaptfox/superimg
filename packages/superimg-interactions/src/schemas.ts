@@ -503,7 +503,7 @@ const EXPORT_INPUT_SCHEMA = {
         },
       ],
     },
-    rasterizer: { enum: ["playwright", "blitz"] },
+    rasterizer: { enum: ["native", "blitz"] },
     debugHtml: { type: "boolean" },
     encoding: ENCODING_SCHEMA,
   },
@@ -588,7 +588,7 @@ export const MEDIA_INTERACTION_SPECS = Object.freeze({
     output: CHECK_BATCH_RESULT_SCHEMA,
     reads: ["media.sources"],
     changes: [],
-    summary: "Batch-check multiple media sources with session compile cache, pooled Chromium, and optional disk cache",
+    summary: "Batch-check multiple media sources with session compile cache and optional disk cache",
   }),
   check: Object.freeze({
     id: MEDIA_INTERACTION_IDS.check,

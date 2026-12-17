@@ -2,7 +2,7 @@
 
 export async function setupCommand() {
   const { setup } = await import("@superimg/node");
-  console.log("Installing SuperImg runtime requirements...\n");
+  console.log("Checking SuperImg native rendering...\n");
 
   try {
     await setup({
@@ -12,7 +12,7 @@ export async function setupCommand() {
     });
     console.log("\nSetup complete! You can now use 'superimg export'.");
   } catch (err) {
-    console.error("\nFailed to install SuperImg runtime requirements.");
+    console.error("\nNative rendering failed to initialize.");
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);
   }

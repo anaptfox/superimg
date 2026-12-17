@@ -104,4 +104,4 @@ For trusted source changes, use the [exact source editing guide](exact-source-ed
 
 `@foxworth/superimg/ir` exposes IR diffing, expected-change classification, semantic frame comparison, and comparison failure policy. CLI exit codes are presentation of those results. Consumers can apply the same rules without starting a subprocess.
 
-Runtime capabilities vary by platform. Node encoders, Chromium, and plate preparation tools must be available where used. The default edge runtime supports documents; opt-in edge rasterization requires explicitly supplied WASM. Check the selected runtime's capabilities before requesting a format.
+Runtime capabilities vary by platform. Node encoders and plate preparation tools must be available where used. The default edge runtime supports documents; opt-in edge rasterization requires explicitly supplied WASM. Check the selected runtime's capabilities before requesting a format.

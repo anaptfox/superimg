@@ -173,7 +173,7 @@
       "env": ["CI"],
       "outputs": []
     },
-    "@superimg/playwright#test": {
+    "@superimg/encode#test": {
       "dependsOn": ["^build", "generate", "@foxworth/superimg#build"],
       "env": ["CI"],
       "outputs": []

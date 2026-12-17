@@ -122,10 +122,10 @@ function conversionBenchmark(variant) {
 
 const authoredExportProgram = String.raw`
 import { performance } from "node:perf_hooks";
-import { video, Html } from "@foxworth/superimg";
+import { video, Fill } from "@foxworth/superimg";
 import { createNodeRuntimeAdapter } from "@superimg/node/runtime";
 import { createRuntime, startExport } from "@superimg/core/runtime";
-const media = video({ size: { width: 64, height: 64 }, duration: "2s", fps: 30, render: () => Html({ html: '<div style="width:64px;height:64px;background:#36c"></div>' }) });
+const media = video({ size: { width: 64, height: 64 }, duration: "2s", fps: 30, render: () => Fill({ color: "#36c" }) });
 const runtime = createRuntime(createNodeRuntimeAdapter());
 try {
   const started = performance.now();
@@ -147,7 +147,7 @@ function authoredExportRun() {
 
 function authoredExportBenchmark() {
   const warmup = authoredExportRun(); const samples = Array.from({ length: 3 }, authoredExportRun);
-  return { fixture: "public superimg video()+Html(), 64x64, 2 seconds, 30 fps, VP9 WebM via Node Chromium", warmup, samples, medianWallMs: median(samples.filter((sample) => sample.exitStatus === 0).map((sample) => sample.elapsedMs)), medianExportMs: median(samples.filter((sample) => sample.exitStatus === 0 && sample.metrics !== undefined).map((sample) => sample.metrics.exportMs)), allSucceeded: samples.every((sample) => sample.exitStatus === 0) };
+  return { fixture: "public superimg video()+Fill(), 64x64, 2 seconds, 30 fps, VP9 WebM via native Node", warmup, samples, medianWallMs: median(samples.filter((sample) => sample.exitStatus === 0).map((sample) => sample.elapsedMs)), medianExportMs: median(samples.filter((sample) => sample.exitStatus === 0 && sample.metrics !== undefined).map((sample) => sample.metrics.exportMs)), allSucceeded: samples.every((sample) => sample.exitStatus === 0) };
 }
 
 async function historicalBuild(path) {

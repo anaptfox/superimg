@@ -49,6 +49,8 @@ describe("captureFrame", () => {
   });
 
   it("rejects invalid size, embedded video and cancelled captures before mounting", async () => {
+    await expect(captureFrame({ ...frame, compositeHtml: '<canvas data-superimg-raster="screen"></canvas>' }))
+      .rejects.toThrow("snapshotFrame");
     await expect(captureFrame(frame, { scale: 0 })).rejects.toThrow(RangeError);
     await expect(captureFrame({ ...frame, compositeHtml: "<video></video>" })).rejects.toThrow("static media");
     await expect(captureFrame(frame, { signal: AbortSignal.abort() })).rejects.toMatchObject({ name: "AbortError" });
@@ -56,7 +58,7 @@ describe("captureFrame", () => {
   });
 });
 
-describe("BrowserRenderer capture contract in Chromium", () => {
+describe("BrowserRenderer capture contract in WebKit", () => {
   it.each([
     '<script>document.body.style.background="red"</script>',
     '<script type="module">export {}</script>',

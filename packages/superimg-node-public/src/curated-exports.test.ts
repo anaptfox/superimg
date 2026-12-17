@@ -9,6 +9,8 @@ import * as exporter from "./export.js";
 import * as takes from "./takes.js";
 
 it("keeps compatibility functions while presenting direct operations", () => {
+  expect(review.openMovie).toBeTypeOf("function");
+  expect(review.checkDeliveredVisibility).toBeTypeOf("function");
   expect(review.captureValueReview).toBeTypeOf("function");
   expect(review.captureSourceReview).toBeTypeOf("function");
   expect(review.captureDeliveryReview).toBeTypeOf("function");
@@ -16,6 +18,7 @@ it("keeps compatibility functions while presenting direct operations", () => {
   expect(advanced.captureQaStrip).toBeTypeOf("function");
   expect(review).not.toHaveProperty("writeReviewPacket");
   expect(source.compileNodeMediaSource).toBeTypeOf("function");
+  expect(source.compilePreparedScene).toBeTypeOf("function");
   expect(source.loadNodeMediaValue).toBeTypeOf("function");
   expect(source.checkCompiledSource).toBeTypeOf("function");
   expect(source.inspectCompiledSource).toBeTypeOf("function");
@@ -26,7 +29,12 @@ it("keeps compatibility functions while presenting direct operations", () => {
   expect(narration.publishDirectory).toBeTypeOf("function");
   expect(exporter.exportNodeMedia).toBeTypeOf("function");
   expect(exporter.exportNodeBatch).toBeTypeOf("function");
-  expect(exporter.acquireChromiumSlot).toBeTypeOf("function");
+  expect(exporter.exportMedia).toBeTypeOf("function");
+  expect(exporter.renderStill).toBeTypeOf("function");
+  expect(exporter.renderStrip).toBeTypeOf("function");
+  expect(exporter.verifyFilm).toBeTypeOf("function");
+  expect(exporter.renderFrameRange).toBeTypeOf("function");
+  expect(exporter.acquireRenderSlot).toBeTypeOf("function");
   expect(takes.captureTake).toBeTypeOf("function");
   expect(takes.listTakes).toBeTypeOf("function");
   expect(takes.readTake).toBeTypeOf("function");

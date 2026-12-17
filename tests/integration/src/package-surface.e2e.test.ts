@@ -289,7 +289,7 @@ describe("package surface", { timeout: TIMEOUT_MS, hookTimeout: TIMEOUT_MS }, ()
       // No repo package or external dependency may secretly resolve through a
       // workspace symlink. Symlinks within this independent install are fine.
       const modules = join(project, "node_modules");
-      for (const name of ["@foxworth/superimg", "@foxworth/superimg-node", "mediabunny", "playwright", "typescript"]) {
+      for (const name of ["@foxworth/superimg", "@foxworth/superimg-node", "mediabunny", "typescript"]) {
         expect((await realpath(join(modules, name))).startsWith(`${await realpath(project)}/`)).toBe(true);
       }
       for (const name of ["@superimg", "@foxworth/boundary", "@foxworth/superimg-cli"]) {
@@ -339,13 +339,11 @@ describe("package surface", { timeout: TIMEOUT_MS, hookTimeout: TIMEOUT_MS }, ()
     for (const name of Object.keys(manifest.peerDependencies ?? {})) {
       expect(name.startsWith("@ops-first/")).toBe(false);
     }
-    expect(manifest.peerDependencies?.["@foxworth/boundary"]).toBe("^0.2.0");
+    expect(manifest.peerDependencies?.["@foxworth/boundary"]).toBe("^0.3.0");
     expect(manifest.peerDependenciesMeta?.["@foxworth/boundary"]?.optional).toBe(true);
     expect(manifest.exports?.["./inspection"]).toBeTruthy();
     expect(manifest.exports?.["./inspection/boundary"]).toBeTruthy();
-    expect(manifest.peerDependencies).toHaveProperty("playwright");
     expect(manifest.peerDependencies).toHaveProperty("node-av");
-    expect(manifest.peerDependenciesMeta?.playwright?.optional).toBe(true);
     expect(manifest.peerDependenciesMeta?.["node-av"]?.optional).toBe(true);
     expect(packedSuperimg.listing).not.toContain("package/dist/cli.js");
     expect(packedSuperimg.listing).not.toContain("package/dist/interactions.js");
@@ -375,7 +373,7 @@ describe("package surface", { timeout: TIMEOUT_MS, hookTimeout: TIMEOUT_MS }, ()
     expect(manifest.dependencies?.["@foxworth/superimg-interactions"]).toBeTruthy();
     expect(packedCli.listing).not.toContain("package/dist/interactions.js");
     expect(manifest.exports?.["./operations"]).toBeUndefined();
-    expect(manifest.dependencies?.["@foxworth/boundary"]).toBe("^0.2.0");
+    expect(manifest.dependencies?.["@foxworth/boundary"]).toBe("^0.3.0");
     expect(manifest.name).toBe("@foxworth/superimg-cli");
     expect(packedCli.tarball.split("/").at(-1)).toMatch(/^foxworth-superimg-cli-/);
     expect(manifest.peerDependencies?.["@foxworth/superimg"]).toBeTruthy();

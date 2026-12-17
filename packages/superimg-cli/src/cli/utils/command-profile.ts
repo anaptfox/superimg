@@ -35,7 +35,7 @@ export async function profileStage<T>(stage: string, work: () => Promise<T>): Pr
   finally { placeholder.durationMs = performance.now() - started; }
 }
 export async function withCommandProfile<T>(kind: string, options: { profile?: boolean; trace?: boolean; renderedLayout?: boolean }, work: () => Promise<T>, emit: (value: unknown) => void = value => process.stderr.write(JSON.stringify(value) + "\n")): Promise<T> {
-  if (options.trace && !options.renderedLayout) throw new Error("--trace requires --rendered-layout; ordinary checks do not open Chromium");
+  if (options.trace && !options.renderedLayout) throw new Error("--trace requires --rendered-layout");
   if (!options.profile && !options.trace) return work();
   const started = performance.now();
   const profile: CommandProfile = { schemaVersion: 1, kind, clockDomain: `node:${process.pid}:${randomUUID()}`, wallTimeMs: 0, processElapsedMs: 0, spans: [], counts: {}, truncated: false, notes: ["Spans are inclusive and may overlap; do not sum them. Renderer durations use its local monotonic clock. wallTimeMs covers the command action, including its module load; processElapsedMs covers Node startup through the final observation, before process exit. External benchmarks measure whole-process wall time including exit. Build orchestration occurs outside this CLI process."] };

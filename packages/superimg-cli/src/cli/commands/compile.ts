@@ -1,10 +1,13 @@
 //! superimg compile — direct CLI adapter over media.artifact.compile.
 
+import { existsSync } from "node:fs";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
-import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { compileTemplate, createRenderContext } from "@superimg/core";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { compileTemplate, createNativeRuntime } from "@superimg/core";
+import { compilePreparedScene, type PreparedSceneOptions } from "@superimg/core/bundler";
+import { attachArtifactFile } from "@superimg/core/ir-node";
 import { formatError } from "@superimg/core/errors";
-import { compileNativeTimeline, generateInputBindings, isMediaElement, lowerDisplayList } from "@superimg/core/runtime";
+import { compileNativeTimeline, generateInputBindings } from "@superimg/core/runtime";
 import { MEDIA_INTERACTION_IDS, type MediaArtifactTarget } from "@foxworth/superimg-interactions";
 import { SuperImgError, type JsonObject } from "@superimg/types";
 import { resolveTemplatePath } from "../utils/resolve-template.js";
@@ -26,6 +29,8 @@ export interface CompileCommandOptions {
   output?: string;
   swiftOut?: string;
   zeroJs?: boolean;
+  prepared?: boolean;
+  preparedOptions?: string;
   json?: boolean;
   pretty?: boolean;
 }
@@ -73,6 +78,14 @@ export interface CompileReport {
   swiftBindingPath?: string;
   zeroJsTimelinePath?: string;
   zeroJsReason?: string;
+  /** Fidelity at encoded frame times, for the resolved job inputs only. */
+  zeroJsStatus?: "exact" | "unsupported";
+  zeroJsFramesChecked?: number;
+  preparedScenePath?: string;
+  preparedStatus?: "exact" | "unsupported";
+  preparedFrames?: number;
+  preparedVariants?: string[];
+  preparedReason?: string;
 }
 
 function toPascalTypeName(raw: string): string {
@@ -98,6 +111,68 @@ function formatBlockingReasons(reasons: readonly NativePortabilityReason[]): str
   return reasons
     .map((entry) => (entry.nodeId ? `#${entry.nodeId} (${entry.reason})` : entry.reason))
     .join(", ");
+}
+
+// Sample through the same runtime as Swift. The normalized job owns the clock,
+// data, loop semantics and viewport. The last encoded frame is (total - 1) / fps.
+async function compileZeroJs(directory: string, programCode: string) {
+  const job = JSON.parse(await readFile(join(directory, "job.json"), "utf8"));
+  const media = JSON.parse(await readFile(join(directory, "media.json"), "utf8"));
+  const runtime = createNativeRuntime();
+  const { id, fps, durationSeconds, totalFrames } = runtime.loadArtifact({ job, media, programCode });
+  try {
+    const samples: Parameters<typeof compileNativeTimeline>[0][number][] = [];
+    for (let index = 0; index < totalFrames; index++) {
+      const time = index / fps;
+      const frame = runtime.sampleArtifact(id, { frame: index, seconds: time });
+      const issue = frame.issues[0];
+      if (issue) {
+        return { ok: false as const, checked: index + 1,
+          reason: `${issue.code}:${issue.nodeId ?? "root"}:frame=${index}` };
+      }
+      samples.push({ time, frame });
+    }
+    return { ...compileNativeTimeline(samples, { fps, duration: durationSeconds }), checked: samples.length };
+  } finally {
+    runtime.disposeArtifact(id);
+  }
+}
+
+async function loadPreparedOptions(
+  arg: string,
+  templateDir: string,
+): Promise<PreparedSceneOptions> {
+  const trimmed = arg.trim();
+  let parsed: unknown;
+  if (trimmed.startsWith("{")) {
+    try {
+      parsed = JSON.parse(trimmed);
+    } catch (err) {
+      throw new Error(
+        `--prepared-options: inline value is not valid JSON: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+  } else {
+    const candidates = isAbsolute(trimmed)
+      ? [trimmed]
+      : [resolve(process.cwd(), trimmed), resolve(templateDir, trimmed)];
+    const filePath = candidates.find((candidate) => existsSync(candidate));
+    if (!filePath) {
+      throw new Error(`--prepared-options: file not found: ${candidates[0]}`);
+    }
+    const raw = await readFile(filePath, "utf8");
+    try {
+      parsed = JSON.parse(raw);
+    } catch (err) {
+      throw new Error(
+        `--prepared-options: ${filePath} is not valid JSON: ${err instanceof Error ? err.message : err}`,
+      );
+    }
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("--prepared-options must resolve to one JSON object");
+  }
+  return parsed as PreparedSceneOptions;
 }
 
 /** Compile only the browser-safe media projection. Collection providers are never executed here. */
@@ -176,16 +251,13 @@ export async function runCompile(
     let zeroJsTimelinePath: string | undefined;
     let zeroJsReason: string | undefined;
 
+    let zeroJsFramesChecked = 0;
     if (options.swiftOut !== undefined || options.zeroJs === true) {
-      const programRaw = await readFile(join(destination.path, "program.mjs"), "utf8");
-      const compiledResult = compileTemplate(programRaw);
-      const compiled = compiledResult.media;
-      if (!compiled) {
-        throw compiledResult.error ?? new Error("Failed to evaluate compiled program.mjs");
-      }
-      const baseName = toPascalTypeName(basename(templatePath, ".ts"));
-
+      const programCode = await readFile(join(destination.path, "program.mjs"), "utf8");
       if (options.swiftOut !== undefined) {
+        const { media: compiled, error } = compileTemplate(programCode);
+        if (!compiled) throw error ?? new Error("Failed to evaluate compiled program.mjs");
+        const baseName = toPascalTypeName(basename(templatePath, ".ts"));
         const swiftDir = resolve(options.swiftOut);
         await mkdir(swiftDir, { recursive: true });
         const swiftCode = generateInputBindings(compiled, { lang: "swift", name: baseName });
@@ -194,40 +266,43 @@ export async function runCompile(
       }
 
       if (options.zeroJs === true) {
-        const width = compiled.config?.width ?? 1920;
-        const height = compiled.config?.height ?? 1080;
-        const fps = compiled.config?.fps ?? 30;
-        const duration = typeof compiled.config?.duration === "number" ? compiled.config.duration : 1;
-        const totalFrames = Math.max(1, Math.round(duration * fps));
-        const sampleCount = Math.min(totalFrames, 61);
-        const samples: Array<{ time: number; frame: ReturnType<typeof lowerDisplayList> }> = [];
-        for (let i = 0; i < sampleCount; i++) {
-          const t = sampleCount === 1 ? 0 : (i / (sampleCount - 1)) * duration;
-          const frameIndex = Math.round(t * fps);
-          const ctx = createRenderContext(
-            frameIndex,
-            fps,
-            totalFrames,
-            width,
-            height,
-            { ...(compiled.sample ?? {}), ...(data ?? {}) },
-          );
-          const output = compiled.render(ctx);
-          if (!isMediaElement(output)) {
-            zeroJsReason = "NON_TREE_OUTPUT";
-            break;
-          }
-          samples.push({ time: t, frame: lowerDisplayList(output, { width, height }) });
+        const result = await compileZeroJs(destination.path, programCode);
+        zeroJsFramesChecked = result.checked;
+        if (result.ok) {
+          zeroJsTimelinePath = join(destination.path, "timeline.sidl.json");
+          await writeFile(zeroJsTimelinePath, JSON.stringify(result.timeline, null, 2), "utf8");
+        } else {
+          zeroJsReason = result.reason;
         }
-        if (!zeroJsReason) {
-          const result = compileNativeTimeline(samples, { fps, duration });
-          if (result.ok) {
-            zeroJsTimelinePath = join(destination.path, "timeline.sidl.json");
-            await writeFile(zeroJsTimelinePath, JSON.stringify(result.timeline, null, 2), "utf8");
-          } else {
-            zeroJsReason = result.reason;
-          }
-        }
+      }
+    }
+
+    let preparedScenePath: string | undefined;
+    let preparedReason: string | undefined;
+    let preparedFrames: number | undefined;
+    let preparedVariants: string[] | undefined;
+    let finalArtifactHash = receipt.artifactHash;
+    let finalManifest: unknown = receipt.manifest;
+    const wantPrepared = options.prepared === true || options.preparedOptions !== undefined;
+    if (wantPrepared) {
+      const preparedOpts = options.preparedOptions !== undefined
+        ? await loadPreparedOptions(options.preparedOptions, dirname(templatePath))
+        : {};
+      try {
+        const prepared = await compilePreparedScene(templatePath, preparedOpts);
+        preparedScenePath = join(destination.path, "prepared.json");
+        const updatedManifest = attachArtifactFile(
+          destination.path,
+          "prepared.json",
+          JSON.stringify(prepared),
+        );
+        finalArtifactHash = updatedManifest.artifactHash;
+        finalManifest = updatedManifest;
+        preparedFrames = prepared.frames;
+        preparedVariants = prepared.variants.map((variant) => variant.name);
+      } catch (err) {
+        if (options.strict === true) throw err;
+        preparedReason = err instanceof Error ? err.message : String(err);
       }
     }
 
@@ -243,12 +318,18 @@ export async function runCompile(
         intentHash: receipt.intentHash,
         markupHash: receipt.markupHash,
       },
-      artifactHash: receipt.artifactHash,
-      manifest: receipt.manifest,
+      artifactHash: finalArtifactHash,
+      manifest: finalManifest,
       ...(target === "native" ? { target: "native" as const, nativePortable: true as const } : {}),
       ...(swiftBindingPath ? { swiftBindingPath } : {}),
+      ...(options.zeroJs ? { zeroJsFramesChecked, zeroJsStatus: zeroJsTimelinePath ? "exact" as const : "unsupported" as const } : {}),
       ...(zeroJsTimelinePath ? { zeroJsTimelinePath } : {}),
       ...(zeroJsReason ? { zeroJsReason } : {}),
+      ...(wantPrepared ? { preparedStatus: preparedScenePath ? "exact" as const : "unsupported" as const } : {}),
+      ...(preparedScenePath ? { preparedScenePath } : {}),
+      ...(preparedFrames !== undefined ? { preparedFrames } : {}),
+      ...(preparedVariants ? { preparedVariants } : {}),
+      ...(preparedReason ? { preparedReason } : {}),
     };
   } finally {
     await session.dispose();
@@ -269,6 +350,15 @@ export async function compileCommand(
       );
     } else {
       console.log(`Compiled ${report.path}`);
+      if (report.zeroJsStatus) {
+        console.log(`  zero-js: ${report.zeroJsStatus} (${report.zeroJsFramesChecked} frames checked) ${report.zeroJsReason ?? report.zeroJsTimelinePath}`);
+      }
+      if (report.preparedStatus) {
+        const summary = report.preparedFrames !== undefined
+          ? ` (${report.preparedFrames} frames, ${report.preparedVariants?.length ?? 0} variants)`
+          : "";
+        console.log(`  prepared: ${report.preparedStatus}${summary} ${report.preparedReason ?? report.preparedScenePath}`);
+      }
       console.log(`  intent: ${report.hashes.intentHash.slice(0, 12)}…`);
       console.log(`  artifact: ${report.artifactHash.slice(0, 12)}…`);
       if (report.target === "native") {

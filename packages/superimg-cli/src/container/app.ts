@@ -112,7 +112,7 @@ export function createContainerApp(options: ContainerAppOptions): Hono {
       capabilities: {
         schemaVersion: 0 as const,
         profile: profile as "node" | "node-media",
-        rasterizers: ["playwright", "resvg", "blitz"] as const,
+        rasterizers: ["resvg"] as const,
         encoders: ffmpeg
           ? (["mediabunny-node", "ffmpeg"] as const)
           : (["mediabunny-node"] as const),

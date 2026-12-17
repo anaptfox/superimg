@@ -58,7 +58,7 @@ export function createPlayerAudioController(options: {
   let activeVoices: ActiveVoice[] = [];
   const decoded = new Map<string, Promise<AudioBuffer | null>>();
 
-  function ensureContext(): AudioContext | null {
+  const ensureContext = (): AudioContext | null => {
     if (disposed) return null;
     if (!ctx) {
       ctx = new AudioCtx();
@@ -67,7 +67,7 @@ export function createPlayerAudioController(options: {
       masterGain.connect(ctx.destination);
     }
     return ctx;
-  }
+  };
 
   function loadBuffer(audioCtx: AudioContext, src: string): Promise<AudioBuffer | null> {
     let pending = decoded.get(src);

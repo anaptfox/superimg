@@ -49,7 +49,7 @@ export function capabilitiesForProfile(
       return {
         schemaVersion: 0,
         profile: "node",
-        rasterizers: ["playwright", "resvg", "blitz"],
+        rasterizers: ["resvg"],
         encoders: ["mediabunny-node"],
         decoders: [],
         stitchers: ["mediabunny-node"],
@@ -61,7 +61,7 @@ export function capabilitiesForProfile(
       return {
         schemaVersion: 0,
         profile: "node-media",
-        rasterizers: ["playwright", "resvg", "blitz"],
+        rasterizers: ["resvg"],
         encoders: ffmpegPresent
           ? ["mediabunny-node", "ffmpeg"]
           : ["mediabunny-node"],
@@ -184,24 +184,25 @@ export function negotiateRenderPath(
     if (contentDependentStill) {
       const hasStillRaster =
         capabilities.rasterizers.includes("resvg") ||
-        capabilities.rasterizers.includes("playwright") ||
+        capabilities.rasterizers.includes("blitz") ||
         capabilities.rasterizers.includes("dom");
       if (!hasStillRaster) {
         push(
           unsupported,
           "missing_rasterizer",
-          "HTML stills need resvg or a browser rasterizer",
+          "Stills need resvg or an HTML provider",
         );
       }
     } else {
       const hasHtmlRaster =
-        capabilities.rasterizers.includes("playwright") ||
+        (capabilities.profile !== "edge" && capabilities.rasterizers.includes("resvg")) ||
+        capabilities.rasterizers.includes("blitz") ||
         capabilities.rasterizers.includes("dom");
       if (!hasHtmlRaster) {
         push(
           unsupported,
           "missing_rasterizer",
-          "HTML rendering requires playwright or dom rasterizer",
+          "Typed frames require resvg, or a host with HTML support",
         );
       }
     }
@@ -307,7 +308,7 @@ function buildPath(
   capabilities: RuntimeCapabilities,
   outs: RenderOutputFormat[],
 ): RenderPath {
-  let rasterizer: RenderPath["rasterizer"] = "playwright";
+  let rasterizer: RenderPath["rasterizer"] = "resvg";
   if (
     requirements.medium === "svg" &&
     capabilities.rasterizers.includes("resvg")
@@ -315,10 +316,8 @@ function buildPath(
     rasterizer = "resvg";
   } else if (capabilities.rasterizers.includes("dom")) {
     rasterizer = "dom";
-  } else if (capabilities.rasterizers.includes("playwright")) {
-    rasterizer = "playwright";
-  } else if (capabilities.rasterizers.includes("resvg")) {
-    rasterizer = "resvg";
+  } else if (!capabilities.rasterizers.includes("resvg") && capabilities.rasterizers.includes("blitz")) {
+    rasterizer = "blitz";
   }
 
   let encoder: RenderPath["encoder"];

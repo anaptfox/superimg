@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 
 const execFile = promisify(execFileCb);
 const here = new URL(".", import.meta.url);
@@ -92,7 +92,7 @@ function namesFromList(result: Result): string[] {
   return entries.map((entry) => typeof entry === "string" ? entry : entry.relativePath ?? entry.name ?? entry.path ?? "").filter(Boolean);
 }
 
-describe("media onboarding CLI", { timeout, hookTimeout: timeout }, () => {
+describe("media onboarding CLI", { timeout }, () => {
   let scratch = "";
 
   beforeAll(async () => {
@@ -249,7 +249,7 @@ describe("media onboarding CLI", { timeout, hookTimeout: timeout }, () => {
     const installedCli = join(project, "node_modules", "@foxworth", "superimg-cli", "dist", "cli.js");
     expect((await lstat(join(project, "node_modules", "@foxworth", "superimg"))).isSymbolicLink()).toBe(false);
     expect((await lstat(join(project, "node_modules", "@foxworth", "superimg-cli"))).isSymbolicLink()).toBe(false);
-    const init = await runEntry(installedCli, ["init", ".", "--yes", "--skip-browser", "--skip-skill"], project, true);
+    const init = await runEntry(installedCli, ["init", ".", "--yes", "--skip-skill"], project, true);
     expect(init.code, `${init.stdout}\n${init.stderr}`).toBe(0);
     const manifest = await readJson<{
       scripts: Record<string, string>;
@@ -396,7 +396,7 @@ describe("media onboarding CLI", { timeout, hookTimeout: timeout }, () => {
 
     // Both the first install and the initializer's manifest-driven install use
     // this exact executable and the workspace's shared lockfile.
-    const init = await execFile(pnpm, ["--dir", media, "exec", "superimg", "init", ".", "--dir", ".", "--yes", "--skip-browser", "--skip-skill"], {
+    const init = await execFile(pnpm, ["--dir", media, "exec", "superimg", "init", ".", "--dir", ".", "--yes", "--skip-skill"], {
       cwd: workspace,
       env,
       maxBuffer: 8 * 1024 * 1024,
@@ -476,18 +476,20 @@ describe("media onboarding CLI", { timeout, hookTimeout: timeout }, () => {
       expect(config).toMatchObject({ previewKind: "media", mediaKind: "video" });
       const selectedPreviewUrl = devOutput.match(/running at (https?:\/\/\S+)/i)?.[1];
       expect(selectedPreviewUrl, devOutput).toBeTruthy();
-      const page = await (await chromium.launch({ headless: true })).newPage({ viewport: { width: 1280, height: 900 } });
-      const browserErrors: string[] = [];
-      page.on("pageerror", (error) => browserErrors.push(error.message));
-      page.on("requestfailed", (request) => browserErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
-      try {
-        await page.goto(`${origin}${new URL(selectedPreviewUrl!).search}`);
-        await expect.poll(async () => page.locator(".si-deck").count(), { timeout: 30_000 }).toBeGreaterThan(0);
-        await expect.poll(async () => page.evaluate(() => Boolean(window.superimgInspection)), { timeout: 30_000, message: JSON.stringify({ browserErrors, devOutput, html: await page.locator("body").innerHTML() }) }).toBe(true);
-        const inspection = await page.evaluate(async () => await window.superimgInspection.inspect({ surfaceId: "dev-preview" }));
-        expect(inspection.compilation?.status, JSON.stringify({ inspection, browserErrors, devOutput })).toBe("succeeded");
-      } finally {
-        await page.context().browser()?.close();
+      if (process.env.SUPERIMG_WEBKIT_DRIVER) {
+        const page = await (await launchWebKit({ headless: true })).newPage({ viewport: { width: 1280, height: 900 } });
+        const browserErrors: string[] = [];
+        page.on("pageerror", (error) => browserErrors.push(error.message));
+        page.on("requestfailed", (request) => browserErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
+        try {
+          await page.goto(`${origin}${new URL(selectedPreviewUrl!).search}`);
+          await expect.poll(async () => page.locator(".si-deck").count(), { timeout: 30_000 }).toBeGreaterThan(0);
+          await expect.poll(async () => page.evaluate(() => Boolean(window.superimgInspection)), { timeout: 30_000, message: JSON.stringify({ browserErrors, devOutput, html: await page.locator("body").innerHTML() }) }).toBe(true);
+          const inspection = await page.evaluate(async () => await window.superimgInspection.inspect({ surfaceId: "dev-preview" }));
+          expect(inspection.compilation?.status, JSON.stringify({ inspection, browserErrors, devOutput })).toBe("succeeded");
+        } finally {
+          await page.context().browser()?.close();
+        }
       }
     } finally {
       dev.kill("SIGTERM");

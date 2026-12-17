@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import { AgentBrowser, touchSession, until } from "./support/agent-browser.js";
 import { Evidence, pixel } from "./support/evidence.js";
 import { startFixture } from "./support/fixture-server.js";
-import { traceWebMcp } from "./support/cdp-trace.js";
 
 interface Snapshot {
   schemaVersion: number; surfaceId: string; generation: number; totalFrames: number; fps: number;
@@ -81,7 +80,7 @@ async function text(browser: AgentBrowser, surfaceId = "primary"): Promise<strin
   return browser.evaluate(`window.__inspectionFixture.document('${surfaceId}').body.innerText`);
 }
 
-describe("shared inspection in a real native browser", () => {
+describe.skipIf(!process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE)("shared inspection in a real native browser", () => {
   it("holds the seventh authored frame through delayed capture and rejects frame seven", () => withCase("seven", async (browser, evidence) => {
     const initial = await hold(browser);
     expect(initial).toMatchObject({ schemaVersion: 1, totalFrames: 7, fps: 25, presented: { frame: 0 } });
@@ -167,7 +166,6 @@ describe("shared inspection in a real native browser", () => {
 
   it("commits a successful branch and preserves the displayed route after a failed replacement", () => withCase("branch", async (browser, evidence) => {
     const initial = await hold(browser);
-    const trace = await traceWebMcp(browser, await browser.evaluate("location.origin"));
     let advanced: Snapshot;
     try { advanced = await native<Snapshot>(browser, "selectRoute", { surfaceId: "primary", path: "branch", selection: "advanced", expectedGeneration: initial.generation }); }
     catch (error) {
@@ -187,7 +185,7 @@ describe("shared inspection in a real native browser", () => {
       await evidence.json("detached-video-route-state", await js(browser, "inspect", { surfaceId: "primary" }));
       await evidence.json("detached-video-sdk-execution-outcomes", await browser.evaluate("window.__inspectionFixture.sdkExecutions()"));
       throw error;
-    } finally { await evidence.json("raw-cdp-route-events", trace.events); trace.close(); }
+    }
     expect(advanced.routes).toEqual({ branch: "advanced" });
     expect(advanced.totalFrames).toBe(12);
     await evidence.json("candidate-document-policy", await browser.evaluate(`(()=>{const d=window.__inspectionFixture.document();return {compatMode:d.compatMode,iframe:d.defaultView.frameElement.outerHTML}})()`));

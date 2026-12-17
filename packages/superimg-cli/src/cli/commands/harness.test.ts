@@ -74,6 +74,7 @@ describe("superimg CLI harness, plugin & pack commands", () => {
           version: "0.1.0",
           entryPath: "./my-plugin.ts",
           realizedExports: ["describe"],
+          asks: { request: ["proposeEdit"] },
         }],
       };`,
     );
@@ -83,6 +84,13 @@ describe("superimg CLI harness, plugin & pack commands", () => {
 
     const listRes = await runPluginCommand("list", undefined, { dir, json: true });
     expect(listRes.exitCode).toBe(0);
-    expect((listRes.output as { plugins: Array<{ id: string }> }).plugins[0]?.id).toBe("cli.demo");
+    const listed = (listRes.output as { plugins: Array<{ id: string; receipt: { authority: { interactions: Array<Record<string, unknown>> } } }> }).plugins[0];
+    expect(listed?.id).toBe("cli.demo");
+    const requestAuthority = listed?.receipt.authority.interactions.find((item) =>
+      item.seam === "ask" && item.interactionId === "superimg.host.proposeEdit",
+    );
+    expect(requestAuthority).toMatchObject({ seam: "ask", mode: "request" });
+    expect(requestAuthority?.contractDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
+    expect(requestAuthority?.controlDigest).toMatch(/^sha256:[a-f0-9]{64}$/u);
   });
 });

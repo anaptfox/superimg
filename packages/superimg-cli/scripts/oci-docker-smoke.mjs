@@ -54,7 +54,6 @@ async function main() {
     tag: IMAGE.includes(":") ? IMAGE.split(":").slice(1).join(":") : "local",
     profile: "node",
     nodeVersion: assembled.nodeVersion,
-    playwrightVersion: assembled.playwrightVersion,
   });
   const files = materializeDeployPlan(plan);
   for (const [rel, body] of Object.entries(files)) {
@@ -82,7 +81,10 @@ async function main() {
   try {
     await run("docker", ["cp", fixture, `${name}:/app/manifest.json`]);
     await run("docker", ["start", name]);
-    await waitHealth(baseUrl);
+    const health = await waitHealth(baseUrl);
+    if (health.capabilities?.rasterizers?.join() !== "resvg") {
+      throw new Error("Expected a native-only image with the resvg rasterizer");
+    }
     console.log("[oci-smoke] healthz ok");
     await run("docker", ["exec", name, "node", "--input-type=module", "-e", `
       import { readFileSync } from "node:fs";
@@ -91,6 +93,9 @@ async function main() {
       const manifest = new URL("file:///app/package.json");
       const { dependencies } = JSON.parse(readFileSync(manifest, "utf8"));
       assert.equal(process.versions.node, process.argv[1], "Node release pin");
+      for (const name of ["playwright", "playwright-core"]) {
+        assert.throws(() => import.meta.resolve(name), { code: "ERR_MODULE_NOT_FOUND" });
+      }
       for (const [name, version] of Object.entries(dependencies)) {
         const installed = JSON.parse(readFileSync(findPackageJSON(name, manifest), "utf8"));
         assert.equal(installed.version, version, name);
@@ -137,13 +142,13 @@ async function main() {
 
 function renderFixture() {
   const config = { width: 64, height: 64, fps: 2, duration: 1 };
-  // Pre-bundled Html forces the worker through Chromium and the lazy native encoder.
+  // Exercise native frame painting and the lazy video encoder in the worker.
   const code = `const __template = { default: {
     kind: "media", media: "video", fallbackFormat: "mp4", medium: "html", animated: true,
     config: ${JSON.stringify(config)},
     render: () => ({
-      $$typeof: "@foxworth/superimg/element", type: "Html", children: [],
-      props: { width: 64, height: 64, html: '<div style="width:64px;height:64px;background:red"></div>' }
+      $$typeof: "@foxworth/superimg/element", type: "Frame", children: [],
+      props: { width: 64, height: 64, fill: "#ff0000" }
     })
   } };`;
   return {

@@ -89,10 +89,10 @@ register `superimgCodeVite()` from `@foxworth/superimg/vite`.
 
 ## Node Video Rendering Peers
 
-For Node video rendering and media inspection/conversion with this package alone, install compatible codec peers alongside Playwright's Chromium binary (`npx superimg doctor --json`):
+For Node video rendering and media inspection/conversion with this package alone, install compatible codec peers (`npx superimg doctor --json`):
 
 ```bash
-npm install mediabunny@^1.66.5 @mediabunny/server@^1.66.5 @mediabunny/dts@^1.66.5 node-av@^6.2.0 playwright@^1.65.1
+npm install mediabunny@^1.66.5 @mediabunny/server@^1.66.5 @mediabunny/dts@^1.66.5 node-av@^6.2.0
 ```
 
 Authoring, browser, and edge entry points do not require these native peers.

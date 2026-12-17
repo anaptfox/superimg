@@ -1,14 +1,13 @@
 //! Selects a Rasterizer by medium.
 //!
 //! Prefers a browser-free rasterizer (resvg) when one accepts the medium;
-//! otherwise uses the host-provided HTML rasterizer factory (Playwright,
-//! supplied by the node CLI — omitted at the edge where only SVG renders).
+//! otherwise uses the host-provided HTML rasterizer factory when configured.
 
 import type { Medium, Rasterizer } from "@superimg/types";
 import { ResvgRasterizer } from "./resvg-rasterizer.js";
 
 export interface RasterizerRegistryOptions {
-  /** Factory for the HTML rasterizer (Playwright). Node-only; absent at the edge. */
+  /** Optional host-provided HTML rasterizer. */
   htmlRasterizer?: () => Rasterizer;
   /** Override the SVG rasterizer factory (defaults to ResvgRasterizer). */
   svgRasterizer?: () => Rasterizer;
@@ -28,7 +27,7 @@ export function selectRasterizer(
   if (!opts.htmlRasterizer) {
     throw new Error(
       `No rasterizer registered for medium "html". ` +
-        `Provide htmlRasterizer (Playwright) — it is unavailable at the edge.`,
+        `Provide an htmlRasterizer or lower a supported scene to SVG.`,
     );
   }
   return opts.htmlRasterizer();

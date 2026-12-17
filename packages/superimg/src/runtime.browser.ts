@@ -26,6 +26,7 @@ export async function doctor(): Promise<DoctorReport> {
 }
 
 export async function init(options: InitOptions = {}): Promise<Runtime> {
+  if (options.renderer || options.htmlSurface) throw new TypeError("Explicit frame renderers require the Node runtime");
   if (options.signal?.aborted) throw new RuntimeCancelledError({ operation: "init" });
   const adapter = createBrowserRuntimeAdapter({
     ...(options.defaultFonts !== undefined ? { defaultFonts: options.defaultFonts } : {}),

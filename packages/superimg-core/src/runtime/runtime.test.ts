@@ -597,10 +597,10 @@ describe("value-first runtime kernel", () => {
 
   it("lets adapter SuperImgError codes through and keeps the cause of other failures", async () => {
     const coded = new SuperImgError(
-      "Chromium missing",
-      "CHROMIUM_MISSING",
-      { installCommand: "superimg setup" },
-      "Install the Chromium runtime with `superimg setup` or call setup().",
+      "Render cancelled",
+      "RUNTIME_CANCELLED",
+      { operation: "render" },
+      "Retry rendering.",
     );
     const codedAdapter = fakeAdapter();
     codedAdapter.render = async () => {

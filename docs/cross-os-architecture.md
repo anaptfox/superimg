@@ -1,6 +1,8 @@
 # SuperImg Cross-OS Architecture
 
-SuperImg compiles deterministic media authored in TypeScript (`*.media.ts`) into self-contained `.superimg/` artifact bundles and renders them identically across **Web/Chromium**, **Apple (iOS/iPadOS/macOS)**, **Android (Jetpack Compose / JVM)**, and **Desktop** via the canonical **DisplayList v1** contract.
+SuperImg compiles deterministic media authored in TypeScript (`*.media.ts`) into self-contained `.superimg/` artifact bundles and targets **Web/Node**, **Apple (iOS/iPadOS/macOS)**, **Android (Jetpack Compose / JVM)**, and **Desktop** via the canonical **DisplayList v1** contract.
+See [Indexed pixels](pixels.md) for portable raster snapshots, live image bindings and cell hit testing.
+
 
 ## 1. Unified Cross-OS Pipeline
 
@@ -11,7 +13,7 @@ flowchart LR
   Compile --> Integrity["SHA-256 Manifest Verification"]
   Integrity --> JS["Embedded JS Runtime (__superimgNative)"]
   JS --> DL["DisplayList v1 JSON"]
-  DL --> Web["Web / Chromium / SVG"]
+  DL --> Web["Web / Node / SVG"]
   DL --> Apple["Apple (JSC + Core Animation / Metal)"]
   DL --> Android["Android (QuickJS/Hermes + Compose Canvas / Skia)"]
   DL --> Export["On-Device Export (AVAssetWriter / MediaCodec)"]
@@ -32,6 +34,62 @@ flowchart LR
 5. **Native Rasterization & Export**: Platform renderers paint `DisplayListFrame` onto retained or immediate-mode GPU surfaces (`CALayer` / CoreGraphics / Metal on Apple; Compose `DrawScope` / Android `Canvas` / Skia on Android) or encode offscreen frames directly into H.264 MP4 (`AVAssetWriter` / `MediaCodec`).
 
 ---
+
+### Choosing a Swift playback path
+
+Use the SwiftPM product `SuperImg` on iOS 18+ or macOS 13+. For interactive
+content, load the bundled directory with `SuperImgArtifact.load(directory:)`.
+Pass a snapshot to `sample(_:dataPatchJSON:)` for one frame, or use
+`setInputs` for persistent changes. Run `hitTest` on the displayed frame,
+mapping the viewport back to authored coordinates. Dispose the artifact when
+the session ends. The host owns the clock and application state.
+
+For fixed motion, run `superimg compile pulse.media.ts --target native --zero-js --json`.
+The CLI samples every encoded frame of the resolved job, including the last
+frame at `(totalFrames - 1) / fps`. Compilation holds these samples in memory,
+so cost increases with frame count and scene complexity.
+
+- `zeroJsStatus: "exact"` means the TypeScript timeline evaluator reproduced
+  the sampled display lists after compression, allowing absolute numeric
+  error up to 1e-9 and treating an omitted matrix as identity. Check
+  `zeroJsFramesChecked` and load `zeroJsTimelinePath` with
+  `NativeCompiledTimeline.load(from:)`. The timeline is a separate sidecar
+  outside the artifact manifest. Ship it as a trusted app resource.
+- `zeroJsStatus: "unsupported"` gives a `zeroJsReason` and leaves the compiled
+  artifact available for JavaScriptCore. Changing node order, text content
+  or an unsupported property can cause this result. Select the fallback
+  explicitly. A successful artifact compile alone does not promise a timeline.
+
+Sample `SuperImgZeroJsTimelinePlayer` at `Double(frame) / timeline.fps`.
+The host wraps frame indices for loops. Between frames the player interpolates.
+The check covers the compiled inputs at encoded times. Live input, different
+font metrics, rasterization and arbitrary intermediate timestamps require
+separate validation.
+
+Run `just build-render` then `pnpm --filter @superimg/runtime-conformance test:native-pulse`
+on macOS. Set `SUPERIMG_SIMULATOR_UDID` to a booted arm64 iPad simulator to
+run there instead. The [standalone consumer](../packages/superimg-runtime-conformance/native-pulse)
+checks the [authored pulse](../packages/superimg-runtime-conformance/src/fixtures/pulse.media.ts)
+against Node snapshots and independently calculated pixels and hit targets.
+
+### Prepared scenes (Rust sampler, zero JS engine during playback)
+
+For interactive scenes with live numeric inputs, state-machine triggers, live text wrapping, exact font metrics, responsive reflow, or `contain`/`cover` fitting without running JavaScript on each frame, emit a `prepared.json` sidecar inside the `.superimg/` bundle:
+
+```sh
+superimg compile examples/apple-swiftui-demo/scene/LaunchCard.media.ts \
+  --target native \
+  --prepared-options examples/apple-swiftui-demo/scene/LaunchCard.options.json \
+  -o LaunchCard.superimg --json
+```
+
+The same Node compiler is exported as `compilePreparedScene(entryPath, options)` from `@foxworth/superimg-node/source`.
+When `--prepared` encounters an unsupported scene (such as a looping template or dynamic topology), `superimg compile` reports `preparedStatus: "unsupported"` with `preparedReason` and retains the verified `.superimg/` bundle for JS VM fallback (pass `--strict` to fail closed).
+
+- **Apple (`packages/superimg-swift`)**: Call `SuperImgPreparedScene.load(directory:libraryURL:)` or `SuperImgPreparedScene.load(named:in:libraryURL:)` to verify the `.superimg/` bundle, register vendored fonts, bind image/video assets, and open `prepared.json` through `libsuperimg_rust` with zero `JSContext`.
+- **Android / JVM (`packages/superimg-kotlin`)**: Call `PreparedScene.loadFromArtifact(directoryPath)` (or `PreparedScene.fromArtifact(loaded)`) to verify the bundle and sample frames through `libsuperimg_jni`.
+- **Opt-in GPU-native Metal compositor (`SuperImgGPURenderer`)**: Pass `useGPUCompositor: true` to `SuperImgMetalSurface` (or set `SuperImgMetalCanvas.useGPUCompositor = true`) on macOS 15+ / iOS 18+. Metal shaders draw shapes, linear gradients, rounded rects, ellipses, round strokes, CoreText R8 glyph atlas instances (`GPUGlyphAtlas`), and zero-copy `CVMetalTextureCache` video surfaces (`MetalVideoMapping`), caching complex layers (`mask`, `shadow`, `feather`) individually and falling back to `SuperImgMetalRenderer` for unsupported frames (e.g. non-normal blends).
+- **Verification gate**: Run `just test-prepared` to build the render stack and Rust library, run Rust tests and 1,867-frame cross-runtime byte parity, compile a prepared `.superimg/` bundle through the CLI, and execute the full Swift `PreparedSceneTests`, `GPURendererTests`, and `BorrowedDisplayListTests` suites. See [packages/superimg-rust/README.md](../packages/superimg-rust/README.md) for compiler constraints and options.
 
 ## 2. Canonical DisplayList v1 JSON Schema
 
@@ -176,7 +234,7 @@ For high-FPS native playback, `encodeDisplayListBinary()` / `decodeDisplayListBi
 
 | Platform | JS Engine | Bridge Implementation | Threading Model |
 |---|---|---|---|
-| **Apple (iOS / macOS)** | `JavaScriptCore` (`JSContext`) | `SuperImgScene` actor (`packages/superimg-swift`) | Serial Swift `actor` off the main thread |
+| **Apple (iOS / macOS)** | `JavaScriptCore` (`JSContext`) | `SuperImgArtifact` for compiled programs, `SuperImgScene` for custom samplers | Swift actor |
 | **Android / KMP** | QuickJS (`quickjs-kt` / JNI) or Hermes | `SuperImgJsEngine` / `QuickJsEngineAdapter` + `SuperImgArtifactSession` (`packages/superimg-kotlin`) | Single-threaded VM `CoroutineDispatcher` guarded by `Mutex` |
 | **Web / Node / Edge** | V8 / Browser Worker | Direct in-process JS evaluation / `@foxworth/superimg/runtime` | Main thread or Worker |
 
@@ -184,7 +242,7 @@ For high-FPS native playback, `encodeDisplayListBinary()` / `decodeDisplayListBi
 
 ## 4. Platform Capability Matrix
 
-| Feature | Web (Chromium) | Apple (`superimg-swift`) | Android (`superimg-kotlin`) |
+| Feature | Web and Node | Apple (`superimg-swift`) | Android (`superimg-kotlin`) |
 |---|---|---|---|
 | `Frame`, `Stack`, `Spacer`, `Safe` | Full | Full (via DisplayList) | Full (via DisplayList) |
 | `Fill` (solid, linear, radial gradients) | Full | DisplayList v1 `DisplayPaint` | Full (`LinearGradient` / `RadialGradient`) |
@@ -195,7 +253,7 @@ For high-FPS native playback, `encodeDisplayListBinary()` / `decodeDisplayListBi
 | Clips, 2D affine matrices, opacity, blend modes | Full | CoreGraphics / Core Animation | `Canvas.clipPath` / `Matrix` / `saveLayer` |
 | Anchors (`onFrameApplied`) | DOM / Scene snapshot | `SuperImgAppliedFrame.anchor` | `SuperImgAppliedFrame.anchor` |
 | `Html()`, `Video()`, `Plate()`, CSS / Tailwind | Full | Browser-only (rejected) | Browser-only (rejected) |
-| Off-device / On-device MP4 Export | Playwright + FFmpeg / MediaBunny | `AVAssetWriter` | `SuperImgMediaCodecExporter` (`MediaCodec` + `MediaMuxer`) |
+| Off-device / On-device MP4 Export | Native rasterization + MediaBunny | `AVAssetWriter` | `SuperImgMediaCodecExporter` (`MediaCodec` + `MediaMuxer`) |
 
 ---
 
@@ -212,7 +270,7 @@ Native renderers execute in a browser-free JS VM without DOM, CSS layout engines
 - `opacity`, `blendMode` (`normal`, `multiply`, `screen`, `overlay`), `clips`, and 2D affine transforms.
 
 ### Browser-Only (Rejected by `--target native`)
-- `Html`, `foreignObject`, `Video`, `Plate` (require Chromium DOM/media pipeline).
+- `Html`, `foreignObject`, `Video`, `Plate` are outside the portable display list. Node can separately decode declared video assets.
 - `tailwind`, `stylesheets`, `inlineCss`, `className` / `class`, or arbitrary raw `style` objects.
 - Non-color `background` CSS expressions (e.g. CSS `url(...)`, multi-layer `conic-gradient`).
 - `kenBurns` prop and unsupported CSS `filter` effects (other than simple blur where lowered).

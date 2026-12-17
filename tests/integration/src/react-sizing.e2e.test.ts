@@ -3,7 +3,7 @@ import { mkdir, writeFile } from "node:fs/promises";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
-import { chromium, type Browser } from "playwright";
+import { launchWebKit, type Browser } from "../../../scripts/webkit-runner.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type {} from "../../../packages/superimg/test-fixtures/player-size/react-sizing-consumer.js";
 
@@ -12,7 +12,7 @@ let browser: Browser;
 let server: Server;
 let origin: string;
 
-describe("React resizing through the built public Player", { timeout: 60_000, hookTimeout: 60_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("React resizing through the built public Player", { timeout: 60_000 }, () => {
   beforeAll(async () => {
     const bundle = await rolldown({
       input: join(repoRoot, "packages/superimg/test-fixtures/player-size/react-sizing-consumer.ts"),
@@ -42,8 +42,8 @@ describe("React resizing through the built public Player", { timeout: 60_000, ho
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP address");
     origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true });
-  });
+    browser = await launchWebKit({ headless: true });
+  }, 60_000);
 
   afterAll(async () => {
     await browser?.close();
@@ -52,7 +52,7 @@ describe("React resizing through the built public Player", { timeout: 60_000, ho
       // Node keeps active fixture HTTP connections alive after browser teardown.
       server.closeAllConnections();
     });
-  });
+  }, 60_000);
 
   it("preserves accepted frames, playback, and iframe identity across equal sizes and numeric resizes", async () => {
     const page = await browser.newPage({ viewport: { width: 860, height: 520 } });

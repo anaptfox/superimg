@@ -43,6 +43,8 @@ function ensureShimmerStyle() {
   shimmerInjected = true;
 }
 
+type RasterBinding = Parameters<CorePlayer["bindRaster"]>[1];
+
 export type PlayerControlsMode = boolean | "minimal" | "full";
 
 export interface PassivePlayerProps<Media extends PlayerInput = PlayerInput> {
@@ -58,6 +60,8 @@ export interface PassivePlayerProps<Media extends PlayerInput = PlayerInput> {
   onReadyChange?: (ready: boolean) => void;
   ref?: Ref<PlayerRef<NoInfer<Media>>>;
   media?: Media;
+  /** Live IndexedRaster resources keyed by authored RasterSurface source. */
+  rasters?: Readonly<Record<string, RasterBinding>>;
   data?: Partial<DataOf<NoInfer<Media>>>;
   assets?: Record<string, AssetMeta>;
   assetResolver?: (filename: string) => string;
@@ -132,6 +136,8 @@ export interface PassivePlayerProps<Media extends PlayerInput = PlayerInput> {
 
 export interface PlayerRef<Media extends PlayerInput = PlayerInput> {
   readonly acceptedFrame: AcceptedFrame | null;
+  /** Freeze live rasters into the accepted frame on demand. */
+  snapshotFrame: () => AcceptedFrame | null;
   player: CorePlayer | null;
   store: RuntimeStore | null;
   play: () => void;
@@ -164,6 +170,7 @@ export interface PlayerRef<Media extends PlayerInput = PlayerInput> {
 export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
   ref,
   media: mediaProp,
+  rasters,
   playing,
   suspended = false,
   fit,
@@ -217,6 +224,7 @@ export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
   policy.current = { playing, reducedMotion, suspended, onFrameAccepted, onReadyChange };
   const containerRef = useRef<HTMLDivElement>(null);
   const playerRef = useRef<CorePlayer | null>(null);
+  const rasterBindings = useRef(new Map<string, { raster: RasterBinding; release: () => void }>());
   const hoverTimeoutRef = useRef<number | undefined>(undefined);
   /** onceThenHover: first full play finished; hover may loop after this. */
   const firstPlayDoneRef = useRef(false);
@@ -499,6 +507,7 @@ export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
       player.dispose();
       if (playerRef.current === player) {
         playerRef.current = null;
+        rasterBindings.current.clear();
       }
       if (reconcilePropsRef.current === reconcileProps) {
         reconcilePropsRef.current = null;
@@ -552,6 +561,28 @@ export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
     playerMode,
     notifyStore,
   ]);
+
+  // Reconcile after structural mounts and before the queued initial load.
+  // New object literals with the same resources leave playback and pixels intact.
+  useEffect(() => {
+    const player = playerRef.current;
+    if (!player) return;
+    const bindings = rasterBindings.current;
+    for (const [source, entry] of bindings) {
+      if (!rasters || !Object.hasOwn(rasters, source)) {
+        entry.release();
+        bindings.delete(source);
+      }
+    }
+    for (const [source, raster] of Object.entries(rasters ?? {})) {
+      if (bindings.get(source)?.raster === raster) continue;
+      try {
+        bindings.set(source, { raster, release: player.bindRaster(source, raster) });
+      } catch (error) {
+        onErrorRef.current?.(error instanceof Error ? error : new Error(String(error)));
+      }
+    }
+  });
 
   useEffect(() => {
     if (!isReady || !store) return;
@@ -674,7 +705,8 @@ export function PassivePlayer<Media extends PlayerInput = PlayerInput>({
       getCues: () => playerRef.current?.getCues() ?? [],
       getCueFindings: () => playerRef.current?.getCueFindings() ?? [],
       getBreakdown: () => playerRef.current?.getBreakdown() ?? null,
-      captureStillHtml: () => playerRef.current?.getPresentation().accepted?.compositeHtml ?? null,
+      snapshotFrame: () => playerRef.current?.snapshotFrame() ?? null,
+      captureStillHtml: () => playerRef.current?.snapshotFrame()?.compositeHtml ?? null,
       update: (update) => playerRef.current?.update(update) ?? Promise.resolve(),
     }),
     [isReady, isPlaying, store, muted, volume],

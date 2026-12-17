@@ -86,7 +86,7 @@ try {
     assert.equal(path, insideConsumer(nodeRequire.resolve(name)), `${name} resolves to different graphs`);
     resolutions[name] = path;
   }
-  for (const name of ['node-av', 'playwright', 'typescript']) resolutions[name] = insideConsumer(createRequire(import.meta.url).resolve(name));
+  for (const name of ['node-av', 'typescript']) resolutions[name] = insideConsumer(createRequire(import.meta.url).resolve(name));
   const decoderRequire = createRequire(join(dirname(fileURLToPath(import.meta.resolve('@foxworth/superimg-node/edit'))), 'chunks/persistent-frame-decoder.js'));
   const serverRequire = createRequire(nodeRequire.resolve('@mediabunny/server'));
   resolutions.decoderNodeAv = insideConsumer(decoderRequire.resolve('node-av'));

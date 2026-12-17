@@ -88,13 +88,13 @@ describe("superimg package boundary", () => {
     }
     expect(pkg.dependencies?.playwright).toBeUndefined();
     expect(pkg.dependencies?.["node-av"]).toBeUndefined();
-    expect(pkg.peerDependencies?.playwright).toBe("catalog:");
+    expect(pkg.peerDependencies?.playwright).toBeUndefined();
     expect(pkg.peerDependencies?.["node-av"]).toBe("^6.1.1");
     for (const name of ["mediabunny", "@mediabunny/server", "@mediabunny/dts"]) {
       expect(pkg.peerDependencies?.[name]).toBe("catalog:");
       expect(pkg.peerDependenciesMeta?.[name]).toEqual({ optional: true });
     }
-    expect(pkg.peerDependenciesMeta?.playwright).toEqual({ optional: true });
+    expect(pkg.peerDependenciesMeta?.playwright).toBeUndefined();
     expect(pkg.peerDependenciesMeta?.["node-av"]).toEqual({ optional: true });
     for (const foundation of [
       "@foxworth/boundary/program",
@@ -105,7 +105,7 @@ describe("superimg package boundary", () => {
     expect(pkg.peerDependencies?.["@foxworth/boundary/handoff"]).toBeUndefined();
     expect(pkg.peerDependencies?.["@ops-first/manifold"]).toBeUndefined();
     expect(pkg.dependencies?.["@foxworth/boundary"]).toBeUndefined();
-    expect(pkg.peerDependencies?.["@foxworth/boundary"]).toBe("^0.2.0");
+    expect(pkg.peerDependencies?.["@foxworth/boundary"]).toBe("^0.3.0");
     expect(pkg.peerDependenciesMeta?.["@foxworth/boundary"]).toEqual({ optional: true });
     // sharp is initialized only by the Node runtime's binary still encoding path.
     expect(pkg.optionalDependencies?.sharp).toBeDefined();

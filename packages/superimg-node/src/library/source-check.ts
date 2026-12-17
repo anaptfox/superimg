@@ -46,7 +46,7 @@ export interface CheckOptions {
   json?: boolean;
   /**
    * For temporal: "loop", rasterize the encoded wrap and its neighboring
-   * steps; fail on a local discontinuity (requires Playwright/Chromium).
+   * steps; fail on a local discontinuity.
    */
   seamVisual?: boolean;
   /** MAE threshold 0–255 for --seam-visual (default 2.5). */
@@ -557,7 +557,7 @@ export async function checkPreparedSource(
             severity: "error",
             code: "LOOP_SEAM_VISUAL",
             message: `Visual seam check failed: ${err instanceof Error ? err.message : String(err)}`,
-            suggestion: "Ensure Playwright Chromium is installed (superimg setup / doctor)",
+            suggestion: "Check native rendering support and run superimg doctor",
           });
         }
       }

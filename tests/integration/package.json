@@ -9,13 +9,12 @@
     "clean": "rm -rf coverage"
   },
   "devDependencies": {
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/superimg": "workspace:*",
     "@foxworth/superimg-cli": "workspace:*",
     "@foxworth/superimg-interactions": "workspace:*",
     "@mediabunny/server": "catalog:",
     "@superimg/core": "workspace:*",
-    "agent-browser": "0.45.0",
     "mediabunny": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",

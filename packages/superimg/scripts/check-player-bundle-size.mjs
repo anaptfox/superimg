@@ -156,9 +156,8 @@ async function measureFirstPlay() {
       response.end(`(globalThis.__loadedPlayerChunks ??= new Set()).add(${JSON.stringify(path)});\n${chunk.code}`);
     });
     await new Promise((resolve, reject) => { server.once("error", reject); server.listen(0, "127.0.0.1", resolve); });
-    if (process.env.SUPERIMG_BROWSERS_PATH) process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.SUPERIMG_BROWSERS_PATH;
-    const { chromium } = await import("playwright");
-    browser = await chromium.launch({ headless: true });
+    const { launchWebKit } = await import("../../../scripts/webkit-runner.mjs");
+    browser = await launchWebKit();
     const measurements = [];
     for (const [name, budget] of Object.entries(firstPlayBudgets)) {
       const page = await browser.newPage();
@@ -196,7 +195,8 @@ async function measureFirstPlay() {
 const measurements = [];
 for (const fixture of fixtures) measurements.push(await measure(fixture));
 
-measurements.push(...await measureFirstPlay());
+if (process.env.SUPERIMG_WEBKIT_DRIVER) measurements.push(...await measureFirstPlay());
+else console.warn("First-play measurements skipped. Set SUPERIMG_WEBKIT_DRIVER to include WebKit.");
 
 console.log(JSON.stringify({ measurements }, null, 2));
 

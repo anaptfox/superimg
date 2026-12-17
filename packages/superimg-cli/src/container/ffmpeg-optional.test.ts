@@ -40,6 +40,7 @@ describe("container FFmpeg-optional capabilities", () => {
       ffmpeg: string | null;
       profile: string;
       capabilities: {
+        rasterizers: string[];
         encoders: string[];
         versions: { ffmpeg: string | null };
       };
@@ -47,6 +48,7 @@ describe("container FFmpeg-optional capabilities", () => {
     expect(body.ok).toBe(true);
     expect(body.ffmpeg).toBeNull();
     expect(body.profile).toBe("node");
+    expect(body.capabilities.rasterizers).toEqual(["resvg"]);
     expect(body.capabilities.encoders).toEqual(["mediabunny-node"]);
     expect(body.capabilities.encoders).not.toContain("ffmpeg");
     expect(body.capabilities.versions.ffmpeg).toBeNull();

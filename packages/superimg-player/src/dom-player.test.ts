@@ -485,7 +485,7 @@ describe("createDomPlayer", () => {
         Frame(
           { width: 200, height: 100 },
           Text(
-            { entity: "character", x: 0, y: 0, width: 200, height: 100 },
+            { entity: "character" },
             `mood:${String(ctx.data.mood)}|puff:${String(ctx.data.puff ?? 0)}`,
           ),
         ),

@@ -85,16 +85,37 @@ export interface MediaRuntimeCapabilities {
   }>;
 }
 
+/** Host-owned provider for an isolated, fixed-size HTML box. Returns an encoded PNG. */
+export interface HtmlSurfaceProvider {
+  rasterize(input: Readonly<{
+    html: string;
+    width: number;
+    height: number;
+    seconds: number;
+    signal?: AbortSignal;
+  }>): Promise<Uint8Array>;
+}
+
+/** A host can paint the portable SIDL v1 stream with its own graphics implementation. */
+export interface DisplayListRenderer {
+  paint(input: Readonly<{
+    displayList: Uint8Array;
+    width: number;
+    height: number;
+    seconds: number;
+    signal?: AbortSignal;
+  }>): Promise<Uint8Array>;
+}
+
 export interface InitOptions {
+  /** Node frame renderer. The default uses typed SVG and resvg. */
+  readonly renderer?: "native" | DisplayListRenderer;
+  /** Optional HTML leaf renderer, independent of the surrounding native scene. */
+  readonly htmlSurface?: HtmlSurfaceProvider;
   /** Abort initialization before a usable runtime is returned. */
   readonly signal?: AbortSignal;
   /** Maximum semantic jobs evaluated concurrently by this runtime. */
   readonly concurrency?: number;
-  /**
-   * Node stills: reuse Chromium pages of the same size×dpr.
-   * Off by default. Long-lived hosts (Habitat) should set this.
-   */
-  readonly poolStillPages?: boolean;
   /**
    * Faces used as the default family when the host can supply bytes.
    * An array replaces bundled Inter. `false` disables the default.
@@ -299,6 +320,8 @@ export interface ExportRenditionRequest {
   readonly format: OutputFormat;
   readonly width: number;
   readonly height: number;
+  /** Optional explicit edition identity ("default" or a declared edition key). */
+  readonly editionId?: string;
   readonly encoding?: Omit<EncodingOptions, "format">;
 }
 
@@ -430,15 +453,10 @@ export interface PublicationReceipt {
   readonly manifest: ExportManifest | Readonly<JsonObject>;
 }
 
-/** Chromium plus local encoder probes from `doctor()` / `setup()`. */
+/** Node rendering and local codec availability. */
 export interface DoctorReport {
   readonly ok: boolean;
-  readonly chromium: {
-    readonly status: "ok" | "missing" | "launch-denied";
-    readonly executablePath?: string;
-    readonly browsersPath: string;
-    readonly installCommand: string;
-  };
+  readonly renderer: "native";
   readonly encoders: {
     readonly mp4: boolean;
     readonly gif: boolean;
@@ -446,9 +464,9 @@ export interface DoctorReport {
   };
 }
 
-/** Options for installing the Node Chromium runtime before a doctor report. */
+/** Options for initializing the native runtime before a doctor report. */
 export interface SetupOptions {
-  /** Progress text from the Chromium install. */
+  /** Progress text from native initialization. */
   readonly onProgress?: (event: string) => void;
   readonly signal?: AbortSignal;
 }

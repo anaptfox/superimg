@@ -7,7 +7,7 @@ import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { exportMedia, inspect, render, createRuntime } from "@superimg/core/runtime";
 import { choose, replaceOccurrence, sequence, time } from "@superimg/core";
-import type { PlaywrightEngine } from "@superimg/playwright/engine";
+import type { DocumentEngine } from "./adapter.js";
 import {
   MEDIA_ELEMENT,
   collection,
@@ -20,7 +20,7 @@ import {
   type JsonObject,
   type ResolveInput,
 } from "@superimg/types";
-import { createNodeRuntimeAdapter, hasSharpBindingCandidate, nodePlaywrightEngineOptions } from "./adapter.js";
+import { createNodeRuntimeAdapter, hasSharpBindingCandidate } from "./adapter.js";
 
 describe("Sharp platform binding detection", () => {
   it("resolves Sharp's exported native loader subpath when package-root resolution is blocked", async () => {
@@ -823,16 +823,7 @@ describe("Node value-first runtime adapter", () => {
     await adapter.dispose();
   });
 
-  it("leaves still page pooling off unless a host opts in", () => {
-    expect(nodePlaywrightEngineOptions()).toEqual({ perRenderContext: true });
-    expect(nodePlaywrightEngineOptions({ poolStillPages: false })).toEqual({
-      perRenderContext: true,
-    });
-    expect(nodePlaywrightEngineOptions({ poolStillPages: true })).toEqual({
-      perRenderContext: true,
-      poolStillPages: true,
-    });
-  });
+
 
   it("advertises every server-backed animated format when node-av is resolvable", () => {
     const adapter = createNodeRuntimeAdapter();
@@ -891,7 +882,7 @@ function fakeAnimatedEngine(options: Readonly<{
   failAdapter?: number;
   timeoutAdapter?: number;
   failure?: unknown;
-}> = {}): PlaywrightEngine {
+}> = {}): DocumentEngine {
   let adapterIndex = 0;
   const engine = {
     async init() {},
@@ -928,10 +919,10 @@ function fakeAnimatedEngine(options: Readonly<{
     },
     async dispose() {},
   };
-  return engine as unknown as PlaywrightEngine;
+  return engine as unknown as DocumentEngine;
 }
 
-function fakeStillEngine(onRasterize: () => void): PlaywrightEngine {
+function fakeStillEngine(onRasterize: () => void): DocumentEngine {
   let width = 1;
   let height = 1;
   return {
@@ -950,7 +941,7 @@ function fakeStillEngine(onRasterize: () => void): PlaywrightEngine {
       };
     },
     async dispose() {},
-  } as unknown as PlaywrightEngine;
+  } as unknown as DocumentEngine;
 }
 
 async function renderAdapter(

@@ -54,23 +54,22 @@ describe("assembleOciRuntime", () => {
         cliDistDir: fixture,
       });
       const pkg = JSON.parse(readFileSync(result.packageJsonPath, "utf8"));
-      for (const name of ["@hono/node-server", "@mediabunny/dts", "@mediabunny/server", "hono", "mediabunny", "playwright", "sharp", "three"]) {
+      for (const name of ["@hono/node-server", "@mediabunny/dts", "@mediabunny/server", "hono", "mediabunny", "@resvg/resvg-wasm", "sharp"]) {
         const installed = JSON.parse(readFileSync(findPackageJSON(name, import.meta.url)!, "utf8"));
         expect(pkg.dependencies[name]).toBe(installed.version);
       }
       for (const version of Object.values(pkg.dependencies)) {
         expect(version).toMatch(/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/);
       }
-      expect(result.playwrightVersion).toBe(pkg.dependencies.playwright);
+      expect(pkg.dependencies).not.toHaveProperty("playwright");
       expect(result.nodeVersion).toBe(readFileSync(new URL(".node-version", root), "utf8").trim());
       const plan = planDeploy({
         imageName: "superimg-render",
         nodeVersion: result.nodeVersion,
-        playwrightVersion: result.playwrightVersion,
       });
       const dockerfile = materializeDeployPlan(plan)["Dockerfile"];
       expect(dockerfile).toContain(`FROM node:${result.nodeVersion}-bookworm-slim`);
-      expect(dockerfile).toContain(`FROM mcr.microsoft.com/playwright:v${pkg.dependencies.playwright}-jammy`);
+      expect(dockerfile).not.toMatch(/playwright|chromium/i);
       expect(pkg.dependencies["better-sqlite3"]).toBeUndefined();
       expect(pkg.main).toBe("dist/container.js");
       expect(result.files).toEqual(["container-worker.js", "container.js", "encoder.js", "server.js", "worker.js"]);

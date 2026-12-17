@@ -103,9 +103,7 @@ export function Hero() {
         <CopyCommand command={INSTALL} label="install" />
         <CopyCommand command={SKILL} label="skill" />
         <p className="text-xs text-muted-foreground">
-          Offline export needs Chromium once:{" "}
-          <code className="rounded bg-muted px-1 py-0.5">npx superimg setup</code>
-          {" · "}
+          Native export runs without a browser.{" "}
           <Link href="/playground" className="underline-offset-4 hover:underline">
             Playground
           </Link>

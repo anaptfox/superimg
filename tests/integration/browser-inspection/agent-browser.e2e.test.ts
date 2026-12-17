@@ -5,7 +5,7 @@ import { startFixture } from "./support/fixture-server.js";
 
 interface Tool { name: string; frameId: string; inputSchema?: Record<string, unknown>; }
 
-describe("real agent-browser and Boundary WebMCP", () => {
+describe.skipIf(!process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE)("real agent-browser and Boundary WebMCP", () => {
   it("discovers an installed binding, checks success and admission, captures pixels, and withdraws", async () => {
     const fixture = await startFixture("native-binding-app.ts");
     const browser = new AgentBrowser();
@@ -55,10 +55,7 @@ describe("real agent-browser and Boundary WebMCP", () => {
 
   it("keeps the ordinary JavaScript fixture usable when native WebMCP is disabled", async () => {
     const fixture = await startFixture("native-binding-app.ts");
-    // --no-webmcp disables agent-browser's observation/enable flags. Newer
-    // Chromium can expose the page API independently, so disable that runtime
-    // feature explicitly to exercise the actual unavailable-host fallback.
-    const browser = new AgentBrowser({ globalArgs: ["--no-webmcp", "--args", "--disable-blink-features=WebMCP"] });
+    const browser = new AgentBrowser({ globalArgs: ["--no-webmcp"] });
     const evidence = new Evidence(browser, "javascript-fallback");
     await evidence.initialize();
     await evidence.fixture(fixture.bundle);

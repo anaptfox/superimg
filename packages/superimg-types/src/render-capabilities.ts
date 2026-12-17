@@ -74,7 +74,7 @@ export interface RenderRequirements {
   };
 }
 
-export type RasterizerKind = "dom" | "playwright" | "resvg" | "blitz";
+export type RasterizerKind = "dom" | "resvg" | "blitz";
 export type EncoderKind = "mediabunny-browser" | "mediabunny-node" | "ffmpeg";
 export type MediaDecoderKind = "browser" | "ffmpeg";
 export type StitcherKind = "mediabunny-node" | "ffmpeg";
@@ -99,7 +99,6 @@ export interface RuntimeCapabilities {
   /** Optional diagnostic versions (e.g. ffmpeg binary version or null if absent). */
   versions?: {
     ffmpeg?: string | null;
-    playwright?: string | null;
     resvg?: string | null;
   };
 }

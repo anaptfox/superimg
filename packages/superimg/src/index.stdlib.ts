@@ -101,3 +101,12 @@ export * from "@superimg/stdlib/text";
 // SVG geometry & motion paths (pure)
 export { path as motionPath, createMotionPath, morphPath, type MorphOptions } from "@superimg/stdlib/path";
 export * as svgMath from "@superimg/stdlib/svg/base";
+
+// Semantic timeline, reactive parameters, simulation, fields, articulated figures, camera, procedural audio & storyboard
+export * from "@superimg/stdlib/story-timeline";
+export * from "@superimg/stdlib/simulation";
+export * from "@superimg/stdlib/field";
+export * from "@superimg/stdlib/figure";
+export * from "@superimg/stdlib/camera";
+export * from "@superimg/stdlib/procedural-audio";
+export * from "@superimg/stdlib/storyboard";

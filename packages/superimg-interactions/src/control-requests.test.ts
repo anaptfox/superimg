@@ -15,14 +15,9 @@ const sourceSchema = {
   type: "object", additionalProperties: false,
   required: ["source"], properties: { source: { type: "string" } },
 } satisfies JsonObject;
-const allowRequestOnly: ControlPolicy<string> = {
+const allowRequestOnly: Pick<ControlPolicy<string>, "identify" | "request"> = {
   identify: actor => actor,
   request: () => ({ allow: true }),
-  approve: () => ({ allow: false, reason: "request-only fixture" }),
-  grant: () => ({ allow: false, reason: "request-only fixture" }),
-  execute: () => ({ allow: false, reason: "request-only fixture" }),
-  reconcile: () => ({ allow: false, reason: "request-only fixture" }),
-  preflight: () => undefined,
 };
 
 describe("native Control request contribution", () => {
@@ -57,7 +52,7 @@ describe("native Control request contribution", () => {
     );
     let current: InteractionInstallation<Context> | undefined;
     const requester = createControlRequester<string, Context>(
-      { journal: new MemoryJournal(), clock: new TestClock(100), policy: allowRequestOnly, executor: { owner: "test" } },
+      { journal: new MemoryJournal(), clock: new TestClock(100), policy: allowRequestOnly },
       {
         inspect: () => {
           if (!current) throw new Error("installation is not ready");

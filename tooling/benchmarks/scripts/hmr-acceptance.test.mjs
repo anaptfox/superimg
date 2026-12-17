@@ -127,7 +127,7 @@ test("failed-source observation awaits async false states and the structured bun
   const retainedSource = { id: "bench", revision: "new-output" };
   let reads = 0, screenshots = 0;
   const page = {
-    waitForFunction() { throw Error("An async predicate must not use Playwright waitForFunction"); },
+    waitForFunction() { throw Error("An async predicate must not use driver waitForFunction"); },
     screenshot() { screenshots++; throw Error("Failure observation must not capture"); },
     async evaluate(fn) {
       assert.equal(fn.name, "readMarkerEvidence"); reads++;

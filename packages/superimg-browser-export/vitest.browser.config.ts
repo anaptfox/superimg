@@ -1,4 +1,4 @@
-import { playwright } from "@vitest/browser-playwright";
+import { webKitProvider } from "../../scripts/webkit-runner.mjs";
 import { defineConfig } from "vitest/config";
 
 export default defineConfig({
@@ -7,8 +7,8 @@ export default defineConfig({
     include: ["src/*.browser.test.ts"],
     browser: {
       enabled: true,
-      provider: playwright(),
-      instances: [{ browser: "chromium" }],
+      provider: await webKitProvider(),
+      instances: [{ browser: "webkit" }],
       headless: true,
       // Opt in for interactive failure replay; canvas and image snapshots are
       // valuable for export tests but make the trace artifacts larger.

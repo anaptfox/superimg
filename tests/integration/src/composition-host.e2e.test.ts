@@ -4,10 +4,10 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
-import { chromium, type Browser } from "playwright";
+import { launchWebKit, type Browser } from "../../../scripts/webkit-runner.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { PlayerPresentation } from "@foxworth/superimg/player";
-import type { ProgramActionEvent } from "@foxworth/superimg/player";
+import type { ProgramActionEvent } from "@foxworth/superimg/compose";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..");
@@ -19,7 +19,7 @@ let origin = "";
 let root = "";
 let files: Set<string>;
 
-describe("retained composition browser host", { timeout: 60_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("retained composition browser host", { timeout: 60_000 }, () => {
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "superimg-composition-host-"));
     const bundle = await rolldown({ input: fixture, platform: "browser" });
@@ -41,7 +41,7 @@ describe("retained composition browser host", { timeout: 60_000 }, () => {
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP server address");
     origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
   });
 
   afterAll(async () => {
@@ -54,7 +54,7 @@ describe("retained composition browser host", { timeout: 60_000 }, () => {
     await rm(root, { recursive: true, force: true });
   });
 
-  it("navigates a named route and scroll-seeks the single retained timeline in Chromium", async () => {
+  it("navigates a named route and scroll-seeks the single retained timeline in WebKit", async () => {
     const page = await browser.newPage({ viewport: { width: 640, height: 400 } });
     for (const path of files) if (path !== "app.js" && path.endsWith(".js")) {
       const response = await page.request.get(`${origin}/${path}`);
@@ -146,7 +146,7 @@ interface CompositionState {
   session: { routes: Record<string, string>; interactive: Record<string, { activeState?: string }> };
 }
 
-async function state(page: import("playwright").Page): Promise<CompositionState> {
+async function state(page: import("../../../scripts/webkit-runner.mjs").Page): Promise<CompositionState> {
   return page.evaluate(() => window.__compositionAcceptance.state());
 }
 

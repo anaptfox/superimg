@@ -342,6 +342,7 @@ export async function analyzeExportMediaValue(
       selector: {
         ...(options.entryIds !== undefined ? { entryIds: options.entryIds } : {}),
         ...(options.variantIds !== undefined ? { variantIds: options.variantIds } : {}),
+        ...(options.editionIds !== undefined ? { editionIds: options.editionIds } : {}),
       },
       ...(options.encoding !== undefined ? { encoding: options.encoding } : {}),
       ...(at !== undefined ? { stillFrame: { kind: "at", at } } : {}),
@@ -370,31 +371,6 @@ export async function analyzeExportMediaValue(
       error instanceof Error ? error.message : "Export targets could not be planned",
     ));
     return freezeAnalysis({ ...base, findings });
-  }
-
-  if (options.editionIds !== undefined) {
-    const known = new Set(["default", ...Object.keys(definition.editions ?? {})]);
-    for (const editionId of options.editionIds) {
-      if (!known.has(editionId)) {
-        findings.push(finding(
-          "error",
-          "authoring",
-          "EXPORT_EDITION_UNKNOWN",
-          `Unknown media edition ${JSON.stringify(editionId)}`,
-        ));
-      }
-    }
-    renditions = renditions.filter((rendition) =>
-      options.editionIds!.includes(rendition.coordinates.editionId)
-    );
-    if (renditions.length === 0 && !findings.some((item) => item.code === "EXPORT_EDITION_UNKNOWN")) {
-      findings.push(finding(
-        "error",
-        "authoring",
-        "EXPORT_EDITION_NOT_SELECTED",
-        "No requested target selects one of the requested exact-aspect editions",
-      ));
-    }
   }
 
   const selections = new Map<string, RuntimeMediaSelection>();
@@ -1067,6 +1043,7 @@ function plannerExportTarget(target: string | ExportRenditionRequest): string | 
     width: target.width,
     height: target.height,
     format: target.format,
+    ...(target.editionId !== undefined ? { editionId: target.editionId } : {}),
     ...(target.encoding !== undefined ? { encoding: target.encoding } : {}),
   };
 }

@@ -2,7 +2,7 @@ import { createRequire } from "node:module";
 import type { Server as HttpServer } from "node:http";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { chromium, type Browser, type Page } from "playwright";
+import { launchWebKit, type Browser, type Page } from "../../../scripts/webkit-runner.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -161,9 +161,9 @@ async function reloadAndReattach(page: Page): Promise<Snapshot> {
   return inspect(page);
 }
 
-describe("actual marketing lockup browser hosts", { timeout, hookTimeout: timeout }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("actual marketing lockup browser hosts", { timeout }, () => {
   beforeAll(async () => {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const [pointer, scroll] = await Promise.all([startVite("lockup-pointer"), startVite("lockup-scroll")]);
     origins.set("lockup-pointer", pointer);
     origins.set("lockup-scroll", scroll);

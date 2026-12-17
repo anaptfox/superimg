@@ -6,11 +6,6 @@ import {
 import { createPreparedStdlibForTemplate } from "@superimg/core/player-core";
 import { buildPageShell } from "@superimg/core/html";
 import {
-  nodeEnsureInit,
-  rasterizeSvgSync,
-  countSvgTextElements,
-} from "@superimg/core/rendering/resvg-rasterizer.node";
-import {
   parseRuntimeAt,
   prepareRuntimeCompositionMedia,
   type RuntimeAdapter,
@@ -21,7 +16,23 @@ import {
   type RuntimeAdapterArtifactData,
   type RuntimeArtifactBacking,
 } from "@superimg/core/runtime";
-import { PlaywrightEngine } from "@superimg/playwright/engine";
+import type { RenderEngine } from "@superimg/types";
+/** Optional host integration for document inspection and test fixtures. */
+export interface DocumentEngine extends RenderEngine<Buffer> {
+  inspectFrame(html: string, config: import("@superimg/types").RasterizerConfig,
+    options?: import("@superimg/types").FrameCaptureOptions,
+    observationOptions?: { tracePath?: string; captureTextPair?: boolean }
+  ): Promise<import("@superimg/core/html").BrowserDocumentObservation & {
+    paintStatus?: string;
+    paintPair?: { visible: Uint8Array; background: Uint8Array };
+    diagnostics: JsonObject;
+    trace?: { kind: string; path: string; error: string | null };
+  }>;
+}
+import { availableParallelism } from "node:os";
+import { createNodeEncoder, type CapturedFrame } from "@superimg/encode";
+import { inspectNativeRenderedLayout, paintNativeFrame, paintNativeFrameRgba, svgFontBuffers, type PaintHost } from "./native-paint.js";
+import { cropRgbaFrame, rasterizeNodeSvgToPng } from "./native-rasterizer.js";
 import { randomUUID } from "node:crypto";
 import { ExportArtifactStorage } from "./artifact-storage.js";
 import {
@@ -52,7 +63,7 @@ import { deterministicDefinition, mediaForRendition, prepareExportPlan, withoutS
 import { metricFonts, createResourcePreparer, type PreparedRuntimeResources, type RuntimeFetch } from "./resources.js";
 import { convertNativeMedia, inspectNativeMedia } from "./media.js";
 import { CompositionFrameCache, type CompositionFrameCacheOptions } from "./composition-frame-cache.js";
-import { aliasSvgFont, UnsupportedSvgFontAliasError } from "@superimg/core/edge";
+import { UnsupportedSvgFontAliasError } from "@superimg/core/edge";
 
 const ABI = "superimg-runtime-v0/node";
 /** Host-owned, operation-scoped optional capture; image bytes never enter portable reports. */
@@ -61,17 +72,15 @@ export interface InspectionPaintCapture {
   dpr: number;
   pair?: { visible: Uint8Array; background: Uint8Array };
 }
-export interface NodeRuntimeAdapterOptions {
+export interface NodeRuntimeAdapterOptions extends Pick<import("@superimg/types").InitOptions, "renderer" | "htmlSurface"> {
   /** Host-only diagnostics; no observer enters authored media or portable IR. */
   readonly onTiming?: import("@superimg/types").FrameCaptureOptions["onTiming"];
   readonly onInspectionDiagnostics?: (value: JsonObject) => void;
   readonly inspectionPaintCapture?: InspectionPaintCapture;
-  /** Record Playwright inspection traces only when rendered layout is requested. */
+  /** Record host inspection traces only when rendered layout is requested. */
   readonly inspectionTraceDirectory?: string;
   readonly fetch?: RuntimeFetch;
-  readonly createEngine?: () => PlaywrightEngine;
-  /** Reuse Chromium still pages. Off unless a long-lived host opts in. */
-  readonly poolStillPages?: boolean;
+  readonly createEngine?: () => DocumentEngine;
   /** Private test/embedding override; defaults to cheap backing detection. */
   readonly rasterFormats?: readonly RuntimeRasterFormat[];
   /** Private test/embedding override; defaults to cheap backing detection. */
@@ -83,16 +92,6 @@ export interface NodeRuntimeAdapterOptions {
   readonly maxFetchedBytes?: number;
   /** Native codec execution mode (`"auto"` isolates under Electron). */
   readonly codecWorker?: import("./codec-worker.js").CodecWorkerMode;
-}
-
-export function nodePlaywrightEngineOptions(
-  options: Pick<NodeRuntimeAdapterOptions, "poolStillPages" | "onTiming"> = {},
-): { perRenderContext: true; poolStillPages?: true; onTiming?: NonNullable<import("@superimg/types").FrameCaptureOptions["onTiming"]> } {
-  return {
-    perRenderContext: true,
-    ...(options.poolStillPages === true ? { poolStillPages: true as const } : {}),
-    ...(options.onTiming ? { onTiming: options.onTiming } : {}),
-  };
 }
 
 export interface NodePreparedState {
@@ -136,18 +135,32 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
   const fetcher = options.fetch ?? globalThis.fetch;
   if (typeof fetcher !== "function") throw new TypeError("The Node runtime requires global fetch support");
   const capabilities = nodeCapabilities(options);
+  const renderer = options.renderer ?? (options.createEngine ? "document" : "native");
+  if (typeof renderer === "string" && renderer !== "native" && !(renderer === "document" && options.createEngine)) throw new TypeError("Unsupported Node renderer");
+  const host: PaintHost = Object.freeze({
+    renderer: typeof renderer === "object" ? { paint: renderer.paint.bind(renderer) } : renderer,
+    ...(options.htmlSurface ? { htmlSurface: { rasterize: options.htmlSurface.rasterize.bind(options.htmlSurface) } } : {}),
+  });
   const compositionFrameCache = new CompositionFrameCache(options.compositionFrameCache);
-  let enginePromise: Promise<PlaywrightEngine> | undefined;
+  let enginePromise: Promise<DocumentEngine> | undefined;
   let disposed = false;
 
-  const getEngine = (): Promise<PlaywrightEngine> => {
+  const getEngine = (): Promise<DocumentEngine> => {
     if (disposed) return Promise.reject(new Error("Node runtime adapter has been disposed"));
     if (enginePromise === undefined) {
-      const engine = options.createEngine?.() ?? new PlaywrightEngine(nodePlaywrightEngineOptions(options));
-      enginePromise = engine.init().then(() => engine).catch((error) => {
-        enginePromise = undefined;
-        return engine.dispose().catch(() => undefined).then(() => Promise.reject(error));
-      });
+      if (!options.createEngine) {
+        return Promise.reject(new Error("Rendered DOM inspection requires a document host. Use structural inspection in Node."));
+      }
+      enginePromise = (async () => {
+        const engine = options.createEngine!();
+        try {
+          await engine.init();
+          return engine;
+        } catch (error) {
+          await engine.dispose().catch(() => undefined);
+          throw error;
+        }
+      })().catch(error => { enginePromise = undefined; throw error; });
     }
     return enginePromise;
   };
@@ -195,14 +208,47 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
               const frame = await renderedFrame(definition, selection?.data ?? definition.sample ?? {}, width, height, at, resources[index]!);
               if (seenFrames.has(frame.frame)) continue;
               seenFrames.add(frame.frame);
-              const engine = await getEngine();
               const paint = options.inspectionPaintCapture;
-              const observation = await engine.inspectFrame(
-                definition.medium === "svg" ? svgDocument(frame.svg ?? frame.html, definition, resources[index]!) : frame.compositeHtml,
-                rendererConfig(definition, width, height, resources[index]!, { format: "png", capture: { dpr: paint?.enabled ? paint.dpr : 1 } }),
-                { time: frame.frame / (definition.config?.fps ?? 30), ...(request.options.signal ? { signal: request.options.signal } : {}) },
-                { ...(options.inspectionTraceDirectory ? { tracePath: join(options.inspectionTraceDirectory, `frame-${frame.frame}-${randomUUID()}.zip`) } : {}), ...(paint?.enabled ? { captureTextPair: true } : {}) },
-              );
+              let observation: {
+                coordinateSpace: string;
+                nodes: unknown[];
+                coverage: { truncated: boolean; maxNodes: number; maxTextLength: number; [key: string]: unknown };
+                diagnostics: JsonObject;
+                trace?: { kind: string; path: string; error: string | null };
+                paintPair?: { visible: Uint8Array; background: Uint8Array };
+              };
+              if (!options.createEngine && host.renderer !== "document") {
+                const preparedStdlib = await createPreparedStdlibForTemplate(definition as never);
+                observation = await inspectNativeRenderedLayout(
+                  host,
+                  {
+                    template: definition as never,
+                    frame: frame.frame,
+                    fps,
+                    durationSeconds: duration(definition, fps),
+                    width,
+                    height,
+                    data: selection?.data ?? definition.sample ?? {},
+                    assets: resources[index]!.assetMetadata,
+                    assetResolver: (name) => resources[index]!.assetUrls[name] ?? name,
+                    preparedStdlib,
+                    fonts: metricFonts(resources[index]!),
+                  },
+                  resources[index]!,
+                  {
+                    ...(paint?.enabled ? { dpr: paint.dpr, captureTextPair: true } : {}),
+                    ...(request.options.signal ? { signal: request.options.signal } : {}),
+                  },
+                );
+              } else {
+                const engine = await getEngine();
+                observation = await engine.inspectFrame(
+                  definition.medium === "svg" ? svgDocument(frame.svg ?? frame.html, definition, resources[index]!) : frame.compositeHtml,
+                  rendererConfig(definition, width, height, resources[index]!, { format: "png", capture: { dpr: paint?.enabled ? paint.dpr : 1 } }),
+                  { time: frame.frame / (definition.config?.fps ?? 30), ...(request.options.signal ? { signal: request.options.signal } : {}) },
+                  { ...(options.inspectionTraceDirectory ? { tracePath: join(options.inspectionTraceDirectory, `frame-${frame.frame}-${randomUUID()}.zip`) } : {}), ...(paint?.enabled ? { captureTextPair: true } : {}) },
+                );
+              }
               try { options.onInspectionDiagnostics?.({ ...JSON.parse(JSON.stringify(observation.diagnostics)), ...(observation.trace ? { trace: observation.trace } : {}) }); } catch { /* Observation cannot change inspection success. */ }
               const { paintPair, ...layout } = observation;
               if (paint?.enabled && paintPair) paint.pair = paintPair;
@@ -214,13 +260,11 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
               try { if (Object.keys(details).length) options.onInspectionDiagnostics?.(details); } catch { /* Preserve the original failure. */ }
               request.options.signal?.throwIfAborted();
               const message = error instanceof Error ? error.message : String(error);
-              const browserMissing = captured.code === "CHROMIUM_MISSING" || /(browser|chromium).+not installed|playwright.+install|executable doesn't exist/i.test(message);
               findings.push({
-                ...nativeFinding(browserMissing ? "BROWSER_NOT_INSTALLED" : "RENDERED_LAYOUT_FAILED", browserMissing ? "Rendered layout needs Chromium, which is not installed: run `npx superimg setup`" : message),
+                ...nativeFinding("RENDERED_LAYOUT_FAILED", message),
                 coordinates,
                 ...(Object.keys(details).length ? { details } : {}),
               });
-              if (browserMissing) break;
             }
           }
         }
@@ -273,7 +317,7 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
         ...(request.options.encoding !== undefined ? { encoding: request.options.encoding } : {}),
         ...(request.options.onReport !== undefined ? { onReport: request.options.onReport } : {}),
         resources: prepared.resources,
-        getEngine,
+        host, getEngine,
         compositionFrameCache,
         ...(request.options.signal !== undefined ? { signal: request.options.signal } : {}),
       });
@@ -286,7 +330,7 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
     },
 
     async exportMedia(request) {
-      return await executeExport(request, getEngine, compositionFrameCache);
+      return await executeExport(request, getEngine, compositionFrameCache, host);
     },
 
     async dispose() {
@@ -418,7 +462,7 @@ async function validateNativeEncoding(plan: PreparedExportPlan): Promise<Runtime
   const videoRenditions = plan.renditions.filter((rendition) => ["mp4", "webm", "mov", "mkv"].includes(rendition.format));
   if (videoRenditions.length === 0) return findings;
   const media = await import("mediabunny");
-  const { resolveNodeVideoQualityOptions, resolveNodeAudioQualityOptions } = await import("@superimg/playwright/engine");
+  const { resolveNodeVideoQualityOptions, resolveNodeAudioQualityOptions } = await import("@superimg/encode");
   (await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ "@mediabunny/server")).registerMediabunnyServer();
   (await import("@mediabunny/dts")).registerDtsEncoder();
   for (const rendition of videoRenditions) {
@@ -451,8 +495,9 @@ function nativeFinding(code: string, message: string): RuntimeFinding { return O
 
 async function executeExport(
   request: RuntimeAdapterExportRequest,
-  getEngine: () => Promise<PlaywrightEngine>,
+  getEngine: () => Promise<DocumentEngine>,
   compositionFrameCache: CompositionFrameCache,
+  host: PaintHost,
 ) {
   const prepared = preparedState(request.preflight);
   const plan = prepared.exportPlan;
@@ -505,7 +550,7 @@ async function executeExport(
             ...(request.lifecycle ? { lifecycle: request.lifecycle } : {}),
             ...(rendition.encoding ? { encoding: rendition.encoding } : {}),
             resources: preparedRendition?.resources ?? prepared.resources,
-            getEngine,
+            host, getEngine,
             compositionFrameCache,
             storage,
             onDiagnostics: (value) => diagnostics.push({ renditionId: item.renditionId, ...value }),
@@ -529,7 +574,7 @@ async function executeExport(
             ...(rendition.stillFrame !== undefined ? { at: rendition.stillFrame.at } : {}),
             ...(rendition.encoding !== undefined ? { encoding: rendition.encoding } : {}),
             resources: preparedRendition?.resources ?? prepared.resources,
-            getEngine,
+            host, getEngine,
             compositionFrameCache,
             ...(request.options.signal !== undefined ? { signal: request.options.signal } : {}),
           }) };
@@ -600,7 +645,8 @@ async function renderExact(input: {
   readonly encoding?: Omit<EncodingOptions, "format">;
   readonly onReport?: ReportFact;
   readonly resources: PreparedRuntimeResources;
-  readonly getEngine: () => Promise<PlaywrightEngine>;
+  readonly host: PaintHost;
+  readonly getEngine: () => Promise<DocumentEngine>;
   readonly compositionFrameCache: CompositionFrameCache;
   readonly signal?: AbortSignal;
 }): Promise<Uint8Array> {
@@ -647,6 +693,22 @@ async function renderExact(input: {
   if (cached !== undefined) {
     return deliverStill(await transcodeStill(cached, input.format, outputSize.width, outputSize.height, input.encoding), outputSize);
   }
+  if (input.host.renderer !== "document") {
+    const capture = resolveCaptureDefaults(input.format, encoding.capture);
+    const scale = capture.scale === "device" ? capture.dpr : 1;
+    const preparedStdlib = await createPreparedStdlibForTemplate(input.definition as never);
+    const painted = await paintNativeFrame(input.host, {
+      template: input.definition as never, frame: frameIndex, fps,
+      durationSeconds: duration(input.definition, fps), width: input.width, height: input.height,
+      data: input.data, assets: input.resources.assetMetadata,
+      assetResolver: name => input.resources.assetUrls[name] ?? name,
+      ...(input.onReport ? { onReport: input.onReport } : {}),
+      preparedStdlib, fonts: metricFonts(input.resources),
+    }, input.resources, { width: Math.round(input.width * scale), height: Math.round(input.height * scale) }, input.signal);
+    const png = await cropNative(painted, encoding, scale, outputSize);
+    input.compositionFrameCache.store(frameCache, Uint8Array.from(png));
+    return deliverStill(await transcodeStill(png, input.format, outputSize.width, outputSize.height, input.encoding), outputSize);
+  }
   const frame = await renderedFrame(input.definition, input.data, input.width, input.height, input.at, input.resources, input.onReport);
   if (frame.lane === "svg" && frame.svg !== undefined) {
     if (input.definition.medium === "svg" && input.encoding?.capture !== undefined) {
@@ -654,29 +716,22 @@ async function renderExact(input: {
     }
     let fontBuffers: Uint8Array[] | undefined;
     try {
-      fontBuffers = countSvgTextElements(frame.svg) === 0 ? [...input.resources.fontBuffers]
-        : input.resources.fontBuffers.map((bytes, index) => {
-          const face = input.resources.fonts[index]!;
-          return aliasSvgFont(bytes, face.family, face.weight ?? 400, face.style ?? "normal");
-        });
+      fontBuffers = svgFontBuffers(frame.svg, input.resources);
     } catch (error) {
       if (!(error instanceof UnsupportedSvgFontAliasError)) throw error;
-      if (input.resources.fontBuffers.some(bytes => bytes.length >= 12 && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0) === 0x74746366 && new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(8) > 1)) {
-        throw new TypeError("SVG font collections with unsupported face metadata cannot be selected reliably; provide a standalone font");
-      }
-      // Chromium implements @font-face aliases for containers this native
+      // Document hosts implement @font-face aliases for containers this native
       // path cannot safely rewrite. The original owned font bytes are used.
     }
     if (fontBuffers !== undefined) {
-      await nodeEnsureInit();
       const outputSize = input.definition.medium === "svg"
         ? { width: input.width, height: input.height }
         : capturedOutputSize(input.width, input.height, encoding);
-      const png = rasterizeSvgSync(frame.svg, {
+      const png = await rasterizeNodeSvgToPng(frame.svg, {
         width: outputSize.width,
         height: outputSize.height,
         fontBuffers,
         defaultFontFamily: "Inter",
+        ...(input.signal !== undefined ? { signal: input.signal } : {}),
       });
       return deliverStill(
         await transcodeStill(png, input.format, outputSize.width, outputSize.height, input.encoding),
@@ -707,7 +762,7 @@ async function renderExact(input: {
       outputSize,
     );
   } finally {
-    await Promise.allSettled([renderer.dispose(), encoder.dispose()]);
+    await Promise.allSettled([renderer?.dispose(), encoder.dispose()]);
   }
 }
 
@@ -760,6 +815,16 @@ function pngIhdrSize(bytes: Uint8Array): { width: number; height: number } | und
   return { width: view.getUint32(16), height: view.getUint32(20) };
 }
 
+async function cropNative(png: Uint8Array, encoding: EncodingOptions, scale: number, size: { width: number; height: number }) {
+  const region = encoding.capture?.region;
+  if (!region) return png;
+  const { default: sharp } = await import(/* webpackIgnore: true */ /* turbopackIgnore: true */ "sharp");
+  return sharp(png).extract({
+    left: Math.floor(region.x * scale), top: Math.floor(region.y * scale),
+    width: Math.round(size.width), height: Math.round(size.height),
+  }).png().toBuffer();
+}
+
 function capturedOutputSize(width: number, height: number, encoding: EncodingOptions): { width: number; height: number } {
   const region = resolveCaptureRegion(width, height, encoding.capture);
   const capture = resolveCaptureDefaults(encoding.format, encoding.capture, encoding.video?.alpha === "keep");
@@ -776,7 +841,8 @@ async function renderAnimated(input: {
   readonly fps?: number;
   readonly encoding?: Omit<EncodingOptions, "format">;
   readonly resources: PreparedRuntimeResources;
-  readonly getEngine: () => Promise<PlaywrightEngine>;
+  readonly host: PaintHost;
+  readonly getEngine: () => Promise<DocumentEngine>;
   readonly compositionFrameCache: CompositionFrameCache;
   readonly totalFrames: number;
   readonly storage: ExportArtifactStorage;
@@ -795,70 +861,148 @@ async function renderAnimated(input: {
     fps,
     videoDurationSeconds: durationSeconds,
   });
-  const engine = await input.getEngine();
-  const { renderer, encoder } = engine.createAdapters({ encoding });
+  const browser = input.host.renderer === "document"
+    ? (await input.getEngine()).createAdapters({ encoding }) : undefined;
+  const renderer = browser?.renderer;
+  const encoder = browser?.encoder ?? createNodeEncoder(input.format);
   let pendingEncode: Promise<void> = Promise.resolve();
+  const inFlight = new Map<number, Promise<CapturedFrame>>();
   try {
-    await renderer.init({ ...rendererConfig(input.definition, input.width, input.height, input.resources, encoding), fps });
+    await renderer?.init({ ...rendererConfig(input.definition, input.width, input.height, input.resources, encoding), fps });
     const region = resolveCaptureRegion(input.width, input.height, encoding.capture);
+    const codedWidth = Math.round(region.width);
+    const codedHeight = Math.round(region.height);
     const outputPath = encoder.finalizeToFile === undefined ? undefined : await input.storage.allocate(input.format);
     await encoder.init({
-      width: Math.round(region.width), height: Math.round(region.height), fps, encoding,
+      width: codedWidth, height: codedHeight, fps, encoding,
       durationSeconds: totalFrames / fps,
       ...(resolvedAudio !== null ? { resolvedAudio } : {}),
       ...(outputPath === undefined ? {} : { output: { kind: "file", path: outputPath } }),
       onDiagnostics: (value) => input.onDiagnostics({ ...value }),
     });
     const preparedStdlib = await createPreparedStdlibForTemplate(input.definition as never);
-    for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
-      await input.lifecycle?.checkpoint(frameIndex, totalFrames);
-      if (input.signal?.aborted) throw input.signal.reason ?? new DOMException("Aborted", "AbortError");
-      const authoredFrame = input.definition.composition === undefined
-        ? frameIndex
-        : Math.min(authoredFrames - 1, Math.floor(frameIndex * authoredFps / fps));
-      const frameCache = input.definition.medium === "html"
-        ? input.compositionFrameCache.lookup({
-          definition: input.definition, data: input.data, resources: input.resources, width: input.width, height: input.height,
-          outputFps: fps, outputFrame: frameIndex, authoredFps, authoredFrame,
-          format: input.format, ...(input.encoding === undefined ? {} : { encoding: input.encoding }),
-        })
+    const useDirectRgba = !renderer && typeof input.host.renderer !== "object" && input.format !== "gif";
+    const makeEvaluation = (authoredFrame: number): Parameters<typeof renderTemplateFrame>[0] => ({
+      template: input.definition as never,
+      frame: authoredFrame,
+      fps: authoredFps,
+      durationSeconds,
+      width: input.width,
+      height: input.height,
+      data: input.data,
+      assets: input.resources.assetMetadata,
+      assetResolver: (name) => input.resources.assetUrls[name] ?? name,
+      composite: input.definition.medium === "html",
+      preparedStdlib,
+      fonts: metricFonts(input.resources),
+    });
+
+    if (useDirectRgba) {
+      const lookahead = totalFrames > 1 ? Math.max(1, Math.min(6, availableParallelism())) : 1;
+      const cropRegion = encoding.capture?.region
+        ? { x: encoding.capture.region.x, y: encoding.capture.region.y, width: codedWidth, height: codedHeight }
         : undefined;
-      let captured = frameCache?.bytes;
-      if (captured === undefined) {
-        const frame = renderTemplateFrame({
-          template: input.definition as never,
-          frame: authoredFrame,
-          fps: authoredFps,
-          durationSeconds,
-          width: input.width,
-          height: input.height,
-          data: input.data,
-          assets: input.resources.assetMetadata,
-          assetResolver: (name) => input.resources.assetUrls[name] ?? name,
-          composite: input.definition.medium === "html",
-          preparedStdlib,
-          fonts: metricFonts(input.resources),
-        });
-        captured = Uint8Array.from(await renderer.rasterize(
-          frame.lane === "svg" ? (frame.svg ?? frame.html) : frame.compositeHtml,
-          {
-            time: frameIndex / fps,
-            alpha: encoding.video?.alpha === "keep",
-            ...(input.signal !== undefined ? { signal: input.signal } : {}),
-          },
-        ));
-        if (input.definition.medium === "html") {
-          input.compositionFrameCache.store(frameCache, captured);
+      const captureFrameRgba = async (frameIndex: number): Promise<CapturedFrame> => {
+        const authoredFrame = input.definition.composition === undefined
+          ? frameIndex
+          : Math.min(authoredFrames - 1, Math.floor(frameIndex * authoredFps / fps));
+        const frameCache = input.definition.medium === "html"
+          ? input.compositionFrameCache.lookup({
+            definition: input.definition, data: input.data, resources: input.resources, width: input.width, height: input.height,
+            outputFps: fps, outputFrame: frameIndex, authoredFps, authoredFrame,
+            format: input.format, ...(input.encoding === undefined ? {} : { encoding: input.encoding }),
+          })
+          : undefined;
+        if (frameCache?.bytes !== undefined) {
+          if (frameCache.bytes.byteLength === codedWidth * codedHeight * 4) {
+            return { kind: "rgba", data: frameCache.bytes, width: codedWidth, height: codedHeight };
+          }
+          return frameCache.bytes;
         }
+        let rgba = await paintNativeFrameRgba(input.host, makeEvaluation(authoredFrame), input.resources, {
+          width: input.width, height: input.height,
+        }, input.signal);
+        if (cropRegion) {
+          rgba = cropRgbaFrame(rgba, cropRegion);
+        }
+        if (input.definition.medium === "html") {
+          input.compositionFrameCache.store(frameCache, rgba.data);
+        }
+        return rgba;
+      };
+
+      let nextLaunch = 0;
+      const scheduleUpTo = (limit: number) => {
+        while (nextLaunch < totalFrames && nextLaunch < limit) {
+          if (input.signal?.aborted) break;
+          const idx = nextLaunch++;
+          const task = captureFrameRgba(idx);
+          void task.catch(() => undefined);
+          inFlight.set(idx, task);
+        }
+      };
+
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        await input.lifecycle?.checkpoint(frameIndex, totalFrames);
+        if (input.signal?.aborted) throw input.signal.reason ?? new DOMException("Aborted", "AbortError");
+        scheduleUpTo(frameIndex + lookahead);
+        const task = inFlight.get(frameIndex)!;
+        inFlight.delete(frameIndex);
+        const captured = await task;
+        // Keep one ordered encoder write in flight while lookahead frames
+        // rasterize in parallel on native threads.
+        await pendingEncode;
+        pendingEncode = encoder.addFrame(captured as never, frameIndex / fps).then(async () => {
+          await input.onProgress?.(frameIndex + 1);
+        });
+        void pendingEncode.catch(() => undefined);
       }
-      // Keep one ordered encoder write in flight while Chromium captures the
-      // next frame. At most two captured buffers are live; failure is observed
-      // before the next write and drained before adapter disposal.
-      await pendingEncode;
-      pendingEncode = encoder.addFrame(Buffer.from(captured), frameIndex / fps).then(async () => {
-        await input.onProgress?.(frameIndex + 1);
-      });
-      void pendingEncode.catch(() => undefined);
+    } else {
+      for (let frameIndex = 0; frameIndex < totalFrames; frameIndex += 1) {
+        await input.lifecycle?.checkpoint(frameIndex, totalFrames);
+        if (input.signal?.aborted) throw input.signal.reason ?? new DOMException("Aborted", "AbortError");
+        const authoredFrame = input.definition.composition === undefined
+          ? frameIndex
+          : Math.min(authoredFrames - 1, Math.floor(frameIndex * authoredFps / fps));
+        const frameCache = input.definition.medium === "html"
+          ? input.compositionFrameCache.lookup({
+            definition: input.definition, data: input.data, resources: input.resources, width: input.width, height: input.height,
+            outputFps: fps, outputFrame: frameIndex, authoredFps, authoredFrame,
+            format: input.format, ...(input.encoding === undefined ? {} : { encoding: input.encoding }),
+          })
+          : undefined;
+        let captured = frameCache?.bytes;
+        if (captured === undefined) {
+          const evaluation = makeEvaluation(authoredFrame);
+          if (renderer) {
+            const frame = renderTemplateFrame(evaluation);
+            captured = Uint8Array.from(await renderer.rasterize(
+              frame.lane === "svg" ? (frame.svg ?? frame.html) : frame.compositeHtml,
+              {
+                time: frameIndex / fps,
+                alpha: encoding.video?.alpha === "keep",
+                ...(input.signal !== undefined ? { signal: input.signal } : {}),
+              },
+            ));
+          } else {
+            captured = await paintNativeFrame(input.host, evaluation, input.resources, {
+              width: input.width, height: input.height,
+            }, input.signal);
+            captured = await cropNative(captured, encoding, 1, region);
+          }
+          if (input.definition.medium === "html") {
+            input.compositionFrameCache.store(frameCache, captured);
+          }
+        }
+        // Keep one ordered encoder write in flight while the renderer captures the
+        // next frame. At most two captured buffers are live; failure is observed
+        // before the next write and drained before adapter disposal.
+        await pendingEncode;
+        pendingEncode = encoder.addFrame(Buffer.from(captured), frameIndex / fps).then(async () => {
+          await input.onProgress?.(frameIndex + 1);
+        });
+        void pendingEncode.catch(() => undefined);
+      }
     }
     await pendingEncode;
     await input.lifecycle?.checkpoint(totalFrames, totalFrames);
@@ -872,8 +1016,8 @@ async function renderAnimated(input: {
     }
     return { bytes: await encoder.finalize() };
   } finally {
-    await pendingEncode.catch(() => undefined);
-    await Promise.allSettled([renderer.dispose(), encoder.dispose()]);
+    await Promise.allSettled([...inFlight.values(), pendingEncode]);
+    await Promise.allSettled([renderer?.dispose(), encoder.dispose()]);
   }
 }
 
@@ -885,10 +1029,10 @@ async function transcodeStill(
   encoding?: Omit<EncodingOptions, "format">,
 ): Promise<Uint8Array> {
   if (format === "png" && encoding?.still === undefined) {
-    const { optimizePngBuffer } = await import("@superimg/playwright/sharp-still-encoder");
+    const { optimizePngBuffer } = await import("@superimg/encode/sharp-still-encoder");
     return optimizePngBuffer(png);
   }
-  const { SharpStillEncoder } = await import("@superimg/playwright/sharp-still-encoder");
+  const { SharpStillEncoder } = await import("@superimg/encode/sharp-still-encoder");
   const encoder = new SharpStillEncoder(format);
   try {
     const resolved: EncodingOptions = { ...(encoding ?? {}), format };

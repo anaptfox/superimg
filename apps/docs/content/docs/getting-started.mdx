@@ -10,13 +10,12 @@ on Node.js, its minimum is 22.12.0.
 ```bash
 npm i @foxworth/superimg
 npm i -D @foxworth/superimg-cli
-npx superimg setup
 npx superimg doctor --json
 ```
 
 One-off CLI use without a project install is `npx @foxworth/superimg-cli <cmd>`. With `@foxworth/superimg-cli` installed, keep using `npx superimg <cmd>`.
 
-`setup` downloads Chromium headless shell once into the account Playwright cache (`~/Library/Caches/ms-playwright` on macOS, `~/.cache/ms-playwright` on Linux). Override with `SUPERIMG_BROWSERS_PATH`. Run `setup` again only when doctor reports `CHROMIUM_MISSING`. `CHROMIUM_LAUNCH_DENIED` means the binary is present but could not start — do not re-download.
+Native export works without installing a browser.
 
 ## Make a video
 

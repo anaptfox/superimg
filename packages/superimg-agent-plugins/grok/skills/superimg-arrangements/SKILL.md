@@ -7,7 +7,7 @@ description: >
   corresponding states, show overlapping intervals, or ask whether to
   visualize. Do not use for arbitrary SuperImg video authoring, motion craft,
   or destination export.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg arrangements

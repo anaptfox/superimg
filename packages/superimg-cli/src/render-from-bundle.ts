@@ -2,7 +2,7 @@
 //! Used by the container handler — templates are bundled at deploy time, rendered by name at runtime.
 
 import { createRenderPlan, executeRenderPlan } from "@superimg/core/engine";
-import { PlaywrightEngine } from "@superimg/node/internal";
+import { NativeEngine } from "@superimg/node/internal";
 import { resolve } from "node:path";
 import type {
   EncodingOptions,
@@ -22,7 +22,7 @@ export interface ManifestEntry {
 }
 
 export interface RenderFromBundleOptions extends RenderExecutionOptions {
-  /** Pre-initialized engine to reuse. Caller owns lifecycle. If omitted, a PlaywrightEngine is created and disposed per render. */
+  /** Pre-initialized engine to reuse. Caller owns lifecycle. If omitted, a NativeEngine is created and disposed per render. */
   engine?: RenderEngine;
   data?: Record<string, unknown>;
   encoding?: EncodingOptions;
@@ -45,7 +45,7 @@ export async function renderFromBundle(
 ): Promise<Uint8Array> {
   throwIfExecutionCancelled(options);
   const ownsEngine = !options.engine;
-  const engine = options.engine ?? new PlaywrightEngine();
+  const engine = options.engine ?? new NativeEngine();
 
   try {
     if (ownsEngine) await raceWithExecution(engine.init(), options);
@@ -73,6 +73,7 @@ export async function renderFromBundle(
     });
 
     const plan = await createRenderPlan(job, {
+      resolveFontBytes: true,
       assetResolver,
       resolvedAssets,
       ...(options.startFrame !== undefined ? { startFrame: options.startFrame } : {}),

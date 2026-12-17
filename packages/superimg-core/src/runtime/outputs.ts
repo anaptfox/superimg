@@ -1,10 +1,11 @@
 // A single deterministic definition, expanded by the same planner used by export.
-import type { DeterministicMediaValue, ExportOptions, ExportTarget, OutputFormat } from "@superimg/types";
+import type { DeterministicMediaValue, ExportOptions, ExportTarget, JsonObject, OutputFormat } from "@superimg/types";
 import { parseRuntimeAt } from "./semantic.js";
 import { planMediaExport } from "../export/planner.js";
 import { verify as verifyOne, type Reviewable, type ReviewData, type VerifyOptions, type VerifyReport } from "../critique/craft-review.js";
 
 export interface OutputSelection {
+  readonly data?: Record<string, unknown>;
   readonly variants?: readonly string[];
   readonly at?: ExportOptions["at"];
   readonly editions?: readonly string[];
@@ -42,14 +43,27 @@ function freezeData<T>(value: T): T {
   return value;
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
 export function planOutputs(media: DeterministicMediaValue, selection: OutputSelection = {}): OutputPlan {
   if (media.kind !== "media") throw new TypeError("Plan a single deterministic definition");
   if (selection.for && (selection.editions || selection.format)) throw new TypeError("Choose exact targets or editions");
   if (selection.variants === undefined && Object.keys(media.variants ?? {}).length > 1) {
     throw new TypeError("Select variants explicitly when more than one is declared");
   }
+  if (selection.data !== undefined && !isPlainObject(selection.data)) {
+    throw new TypeError("Selection data must be a plain object");
+  }
   const variantIds = Object.freeze([...(selection.variants ?? ["default"])]);
   if (!variantIds.length) throw new RangeError("Select at least one variant");
+  if (selection.editions !== undefined && selection.editions.length === 0) {
+    throw new RangeError("Select at least one edition");
+  }
+  const plannedData = selection.data !== undefined ? freezeData(structuredClone(selection.data)) : undefined;
   // Detach mutable author data. Keep renderer closures and frozen resource handles intact.
   const definition = Object.freeze({
     ...media,
@@ -57,22 +71,55 @@ export function planOutputs(media: DeterministicMediaValue, selection: OutputSel
     sample: freezeData(structuredClone(media.sample ?? {})),
     variants: freezeData(structuredClone(media.variants ?? {})),
     editions: Object.freeze(Object.fromEntries(Object.entries(media.editions ?? {}).map(([id, value]) =>
-      [id, Object.freeze({ ...value, size: Object.freeze({ ...value.size }) })]))),
+      [id, value && typeof value === "object"
+        ? Object.freeze({
+            ...value,
+            ...(value.size && typeof value.size === "object" ? { size: Object.freeze({ ...value.size }) } : {}),
+          })
+        : value]))),
   }) as DeterministicMediaValue;
+  const seenEditions = new Set<string>();
   const targets = selection.for ? freezeData(structuredClone(selection.for)) :
     Object.freeze((selection.editions ?? ["root"]).map(id => {
+      if (typeof id !== "string" || !id.trim()) throw new RangeError("Unknown edition " + String(id));
+      if (id === "root" && Object.prototype.hasOwnProperty.call(definition.editions ?? {}, "root")) {
+        throw new RangeError('Edition "root" is reserved');
+      }
       const base = id === "root" || id === "default";
-      const edition = base ? undefined : definition.editions?.[id];
+      const edition = base
+        ? undefined
+        : Object.prototype.hasOwnProperty.call(definition.editions ?? {}, id)
+          ? definition.editions?.[id]
+          : undefined;
       if (!base && !edition?.size) throw new RangeError("Unknown edition " + id);
+      const editionId = base ? "default" : id;
+      const folded = editionId.normalize("NFC").toLocaleLowerCase("en-US");
+      if (seenEditions.has(folded)) throw new RangeError("Duplicate edition " + id);
+      seenEditions.add(folded);
       return Object.freeze({
-        id, width: edition?.size.width ?? definition.config?.width ?? 1920,
+        id,
+        editionId,
+        width: edition?.size.width ?? definition.config?.width ?? 1920,
         height: edition?.size.height ?? definition.config?.height ?? 1080,
         format: selection.format ?? definition.fallbackFormat,
       });
     }));
-  const options = Object.freeze({ for: targets, variantIds, ...(selection.at !== undefined ? { at: selection.at } : {}) });
+  const options = Object.freeze({
+    for: targets,
+    variantIds,
+    ...(plannedData !== undefined ? { data: plannedData as JsonObject } : {}),
+    ...(selection.at !== undefined ? { at: selection.at } : {}),
+  });
+  const plannerDefinition = plannedData === undefined
+    ? definition
+    : Object.freeze({
+        ...definition,
+        sample: freezeData({ ...(definition.sample ?? {}), ...plannedData }),
+      }) as DeterministicMediaValue;
   const plan = planMediaExport({
-    sourceId: "media", definition, selector: { variantIds },
+    sourceId: "media",
+    definition: plannerDefinition,
+    selector: { variantIds },
     targets: targets.map(t => typeof t === "string" ? t : { ...t, kind: "custom" as const }),
     ...(selection.at !== undefined ? { stillFrame: { kind: "at", at: selection.at } } : {}),
   });
@@ -81,7 +128,7 @@ export function planOutputs(media: DeterministicMediaValue, selection: OutputSel
     if (!selection.for && editionId !== (renditionId === "root" ? "default" : renditionId)) {
       throw new Error("Ambiguous edition size for " + renditionId);
     }
-    const edition = definition.editions?.[editionId];
+    const edition = editionId === "default" ? undefined : definition.editions?.[editionId];
     const size = Object.freeze({ ...r.canvas });
     const data = freezeData(r.data);
     const selected = Object.freeze({
@@ -100,6 +147,9 @@ export function verify(input: OutputPlan, options?: VerifyOptions): OutputVerifi
 export function verify<M extends Reviewable>(input: M, options?: VerifyOptions<NoInfer<ReviewData<M>>>): VerifyReport;
 export function verify(input: OutputPlan | Reviewable, options: VerifyOptions = {}): OutputVerification | VerifyReport {
   if ("kind" in input && input.kind === "superimg.outputs") {
+    if (options.pixels && input.targets.some(target => target.seconds !== undefined)) {
+      throw new RangeError("Pixel invariants require an animated output. Use inspectPixels for a selected still.");
+    }
     const results = input.targets.map(target => ({
       target, report: verifyOne(target.media, { ...options, size: target.size, data: target.data,
         ...(options.times === undefined && target.seconds !== undefined ? { times: [target.seconds] } : {}) }),

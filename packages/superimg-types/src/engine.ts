@@ -129,7 +129,7 @@ export interface FrameCaptureOptions {
    */
   intermediate?: "png" | "jpeg";
   jpegQuality?: number;
-  /** Playwright screenshot scale: css viewport vs device pixels. */
+  /** Capture scale: CSS viewport vs device pixels. */
   scale?: "css" | "device";
   /** Exact animation time in seconds (`frame / fps`), including reverse seeks. */
   time?: number;
@@ -157,8 +157,7 @@ export interface RasterizerConfig {
   format?: import("./encoding-types.js").OutputFormat;
   /**
    * Pre-resolved font buffers (woff/ttf bytes). Required by the resvg lane —
-   * it cannot fetch Google Fonts CSS the way Chromium does. Ignored by the
-   * Playwright rasterizer, which loads fonts via <link> tags.
+   * it cannot fetch Google Fonts CSS while painting.
    */
   fontBuffers?: Uint8Array[];
   /**
@@ -196,6 +195,8 @@ export interface ResolvedFontFace {
  * single contract.
  */
 export interface Rasterizer<TFrame = unknown> {
+  /** Request strict SVG lowering of each typed frame, including timed compositions. */
+  readonly input?: "svg";
   /** Capability descriptor used by the registry to pick a rasterizer by medium. */
   capabilities?: RasterizerCapabilities;
   /** True if this rasterizer can render the given medium. */

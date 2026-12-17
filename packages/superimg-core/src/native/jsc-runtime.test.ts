@@ -28,6 +28,19 @@ describe('native runtime', () => {
     runtime.disposeArtifact(loaded.id);
     expect(() => runtime.sampleArtifact(loaded.id)).toThrow('Unknown artifact');
   });
+  it("exposes the responsive selector in native programs", () => {
+    const runtime = createNativeRuntime();
+    const loaded = runtime.loadArtifact({
+      ...payload,
+      programCode: programCode.replaceAll("[ctx.data.title]", "[ctx.std.createResponsive(ctx)({ default: 'responsive-ok' })]"),
+    });
+    try {
+      expect(JSON.stringify(runtime.sampleArtifact(loaded.id))).toContain("responsive-ok");
+    } finally {
+      runtime.disposeArtifact(loaded.id);
+    }
+  });
+
   it('decodes base64 without host APIs and installs on a target', () => {
     expect([...decodeBase64('AP+A/w==')]).toEqual([0, 255, 128, 255]);
     expect(() => decodeBase64('!')).toThrow();

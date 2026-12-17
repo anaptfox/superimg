@@ -9,6 +9,7 @@ import { resolveDestinationTarget, type DestinationTarget } from "@superimg/core
 import type { TemplateModule } from "@superimg/types";
 import { decodeNodeMovieFrames, assertMovieReviewSelection } from "../runtime/movie-review.js";
 import { createReviewCapture, publishProjectReview } from "./project-review-store.js";
+import { readBoundedReviewFile } from "./review-file.js";
 import { loadReviewPlan } from "./review.js";
 import type { LoadedNodeMediaValue } from "./source.js";
 type MediaExportReceipt = { targetId: string; publicationId: string; manifestDigest: string; manifest: unknown };
@@ -151,25 +152,4 @@ export async function assertMovieReviewCurrent(packet: ReviewPacket, expectedCap
     const bytes = await readBoundedReviewFile(item.path, item.byteLength, signal);
     if (bytes.byteLength !== item.byteLength || hash(bytes) !== item.sha256) throw Object.assign(new Error("Movie review evidence is stale"), { code: "REVIEW_MOVIE_STALE" });
   }
-}
-
-/** Open once and read only the receipt's bounded length, including a growth check. */
-async function readBoundedReviewFile(path: string, expectedLength: number, signal?: AbortSignal): Promise<Uint8Array> {
-  signal?.throwIfAborted();
-  if (!Number.isSafeInteger(expectedLength) || expectedLength < 0 || expectedLength > 512 * 1024 * 1024) throw Object.assign(new Error("Review file exceeds 512 MiB"), { code: "REVIEW_DECODE_LIMIT" });
-  const file = await open(path, "r");
-  try {
-    if ((await file.stat()).size !== expectedLength) throw Object.assign(new Error("Review file length changed"), { code: "REVIEW_MOVIE_STALE" });
-    const bytes = new Uint8Array(expectedLength);
-    let position = 0;
-    while (position < expectedLength) {
-      signal?.throwIfAborted();
-      const { bytesRead } = await file.read(bytes, position, Math.min(64 * 1024, expectedLength - position), position);
-      if (!bytesRead) throw Object.assign(new Error("Review file was truncated"), { code: "REVIEW_MOVIE_STALE" });
-      position += bytesRead;
-    }
-    if ((await file.read(new Uint8Array(1), 0, 1, expectedLength)).bytesRead) throw Object.assign(new Error("Review file grew"), { code: "REVIEW_MOVIE_STALE" });
-    signal?.throwIfAborted();
-    return bytes;
-  } finally { await file.close(); }
 }

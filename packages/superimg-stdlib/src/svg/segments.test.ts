@@ -34,6 +34,22 @@ describe("segments", () => {
       expect(np.segments[0]!.type).toBe("C");
     });
 
+    it("evicts old animation paths while preserving normalized geometry", () => {
+      const d = "M0 0 C1 2 3 4 5 6";
+      const first = normalizePath(d);
+      for (let i = 0; i < 2048; i++) normalizePath(`M0 0 L${i} 1`);
+      const next = normalizePath(d);
+      expect(next).not.toBe(first);
+      expect(next).toEqual(first);
+    });
+
+    it("evicts by total segment count even with few distinct keys", () => {
+      const d = "M0 0" + "L1 2".repeat(1024);
+      const first = normalizePath(d);
+      for (let i = 1; i <= 32; i++) normalizePath(d + `L${i} 3`);
+      expect(normalizePath(d)).not.toBe(first);
+    });
+
     it("caches parsed results", () => {
       const a = normalizePath("M 0 0 L 50 50");
       const b = normalizePath("M 0 0 L 50 50");

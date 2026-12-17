@@ -34,6 +34,9 @@ export class BrowserCaptureCapabilityError extends Error {
 
 function assertStaticMarkup(fragment: DocumentFragment): void {
   for (const element of fragment.querySelectorAll("*")) {
+    if (element.localName === "canvas" && element.hasAttribute("data-superimg-raster")) {
+      throw new Error("Live RasterSurface requires player.snapshotFrame() or a portable Raster snapshot before capture.");
+    }
     if (element.localName === "script") {
       const type = (element.getAttribute("type") ?? "").trim().toLowerCase().split(";", 1)[0]!;
       if (!type || type === "module" || type === "importmap" || type === "speculationrules" || /(?:java|ecma)script/.test(type)) {

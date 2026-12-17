@@ -8,7 +8,7 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { ALL_FORMATS, AudioSampleSink, BufferSource, Input, VideoSampleSink } from "mediabunny";
 import { registerMediabunnyServer } from "@mediabunny/server";
-import { chromium, type Browser } from "playwright";
+import { launchWebKit, type Browser } from "../../../scripts/webkit-runner.mjs";
 import { directVideoBytes } from "../fixtures/composition/direct-video.js";
 
 const execFile = promisify(execFileCb);
@@ -37,7 +37,7 @@ async function packedPackages(directory: string): Promise<PackedPackages> {
 
 function run(entry: string, args: string[], cwd: string): Promise<ChildResult> {
   return new Promise((resolve, reject) => {
-    const env = { ...process.env, CI: "1", npm_config_audit: "false", npm_config_fund: "false" };
+    const env: NodeJS.ProcessEnv = { ...process.env, CI: "1", npm_config_audit: "false", npm_config_fund: "false" };
     delete env.NODE_PATH;
     delete env.NODE_OPTIONS;
     delete env.SUPERIMG_EXAMPLES_ROOT;
@@ -76,7 +76,7 @@ async function writeJson(path: string, value: unknown): Promise<void> {
   await writeFile(path, `${JSON.stringify(value, null, 2)}\n`);
 }
 
-describe("installed package resource delivery", { timeout, hookTimeout: timeout }, () => {
+describe("installed package resource delivery", { timeout }, () => {
   beforeAll(async () => {
     registerMediabunnyServer();
     scratch = await mkdtemp(join(tmpdir(), "superimg-installed-resources-"));
@@ -199,41 +199,41 @@ describe("installed package resource delivery", { timeout, hookTimeout: timeout 
     const printedPreviewUrl = devOutput.match(/running at (https?:\/\/\S+)/i)?.[1] ?? origin;
     const previewUrl = `${origin}${new URL(printedPreviewUrl).search}`;
 
-    browser = await chromium.launch({ headless: true });
-    const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
-    const browserErrors: string[] = [];
-    page.on("pageerror", (error) => browserErrors.push(error.message));
-    page.on("requestfailed", (request) => browserErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
-    await page.goto(previewUrl);
-    await expect.poll(async () => page.locator(".si-deck").count(), { timeout: 30_000 }).toBeGreaterThan(0);
-    await expect.poll(async () => page.locator("#inspector-btn").count(), { timeout: 30_000 }).toBeGreaterThan(0);
-    await expect.poll(async () => page.evaluate(() => Boolean(window.superimgInspection)), { timeout: 30_000 }).toBe(true);
-    await expect.poll(async () => page.evaluate(async () => (await window.superimgInspection.inspect({ surfaceId: "dev-preview" })).compilation?.status), { timeout: 30_000 }).toBe("succeeded");
-    const snapshot = await page.evaluate(() => window.superimgInspection.inspect({ surfaceId: "dev-preview" }));
-    const frameResources = await Promise.all(page.frames().map(async (frame) => frame.evaluate(async () => ({
-      url: location.href,
-      images: [...document.images].map((image) => ({ complete: image.complete, width: image.naturalWidth, height: image.naturalHeight })),
-      videos: [...document.querySelectorAll("video")].map((video) => ({ readyState: video.readyState, width: video.videoWidth, height: video.videoHeight })),
-      fontLoaded: (await document.fonts.load("16px InstalledFixture")).length > 0 && document.fonts.check("16px InstalledFixture"),
-      fontFamily: [...document.querySelectorAll("*")].map((element) => getComputedStyle(element).fontFamily).find((family) => family.includes("InstalledFixture")) ?? "",
-    })).catch((error) => ({ url: frame.url(), error: String(error) }))));
-    const iframe = page.locator("iframe");
-    const iframeCount = await iframe.count();
-    expect(iframeCount, JSON.stringify({ snapshot, frameResources, browserErrors, body: await page.locator("body").innerText(), html: (await page.locator("body").innerHTML()).slice(0, 2000) })).toBeGreaterThan(0);
-    const videoResources = frameResources.flatMap((frame) => "videos" in frame ? frame.videos : []);
-    const imageResources = frameResources.flatMap((frame) => "images" in frame ? frame.images : []);
-    const fontLoaded = frameResources.some((frame) => "fontLoaded" in frame && frame.fontLoaded && frame.fontFamily.includes("InstalledFixture"));
-    expect(videoResources.some((video) => video.readyState >= 2 && video.width === 64 && video.height === 48), JSON.stringify({ snapshot, frameResources, browserErrors })).toBe(true);
-    expect(imageResources.filter((image) => image.complete && image.width === 24 && image.height === 24), JSON.stringify({ frameResources, browserErrors })).toHaveLength(3);
-    expect(fontLoaded, JSON.stringify({ frameResources, browserErrors })).toBe(true);
-    await page.close();
+    if (process.env.SUPERIMG_WEBKIT_DRIVER) {
+      browser = await launchWebKit({ headless: true });
+      const page = await browser.newPage({ viewport: { width: 1280, height: 900 } });
+      const browserErrors: string[] = [];
+      page.on("pageerror", (error) => browserErrors.push(error.message));
+      page.on("requestfailed", (request) => browserErrors.push(`${request.url()}: ${request.failure()?.errorText ?? "request failed"}`));
+      await page.goto(previewUrl);
+      await expect.poll(async () => page.locator(".si-deck").count(), { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect.poll(async () => page.locator("#inspector-btn").count(), { timeout: 30_000 }).toBeGreaterThan(0);
+      await expect.poll(async () => page.evaluate(() => Boolean(window.superimgInspection)), { timeout: 30_000 }).toBe(true);
+      await expect.poll(async () => page.evaluate(async () => (await window.superimgInspection.inspect({ surfaceId: "dev-preview" })).compilation?.status), { timeout: 30_000 }).toBe("succeeded");
+      const snapshot = await page.evaluate(() => window.superimgInspection.inspect({ surfaceId: "dev-preview" }));
+      const frameResources = await Promise.all(page.frames().map(async (frame) => frame.evaluate(async () => ({
+        url: location.href,
+        images: [...document.images].map((image) => ({ complete: image.complete, width: image.naturalWidth, height: image.naturalHeight })),
+        videos: [...document.querySelectorAll("video")].map((video) => ({ readyState: video.readyState, width: video.videoWidth, height: video.videoHeight })),
+        fontLoaded: (await document.fonts.load("16px InstalledFixture")).length > 0 && document.fonts.check("16px InstalledFixture"),
+        fontFamily: [...document.querySelectorAll("*")].map((element) => getComputedStyle(element).fontFamily).find((family) => family.includes("InstalledFixture")) ?? "",
+      })).catch((error) => ({ url: frame.url(), error: String(error) }))));
+      const iframe = page.locator("iframe");
+      const iframeCount = await iframe.count();
+      expect(iframeCount, JSON.stringify({ snapshot, frameResources, browserErrors, body: await page.locator("body").innerText(), html: (await page.locator("body").innerHTML()).slice(0, 2000) })).toBeGreaterThan(0);
+      const videoResources = frameResources.flatMap((frame) => "videos" in frame ? frame.videos : []);
+      const imageResources = frameResources.flatMap((frame) => "images" in frame ? frame.images : []);
+      const fontLoaded = frameResources.some((frame) => "fontLoaded" in frame && frame.fontLoaded && frame.fontFamily.includes("InstalledFixture"));
+      expect(videoResources.some((video) => video.readyState >= 2 && video.width === 64 && video.height === 48), JSON.stringify({ snapshot, frameResources, browserErrors })).toBe(true);
+      expect(imageResources.filter((image) => image.complete && image.width === 24 && image.height === 24), JSON.stringify({ frameResources, browserErrors })).toHaveLength(3);
+      expect(fontLoaded, JSON.stringify({ frameResources, browserErrors })).toBe(true);
+      await page.close();
+    }
     await stop(dev);
 
     const doctor = await run(installedCli, ["doctor", "--json"], project);
     expect(doctor.code, `${doctor.stdout}\n${doctor.stderr}`).toBe(0);
-    const doctorReport = JSON.parse(doctor.stdout) as { checks?: { status: string; code: string }[]; summary?: { fails: number } };
-    expect(doctorReport.summary?.fails, doctor.stdout).toBe(0);
-    expect(doctorReport.checks?.find((check) => check.code === "SUPERIMG_VERSION")?.status, doctor.stdout).toBe("ok");
+    expect(JSON.parse(doctor.stdout)).toMatchObject({ ok: true, renderer: "native", encoders: { mp4: true } });
 
     const nodeAvDirectory = join(project, "node_modules", "node-av");
     await expect(lstat(nodeAvDirectory)).resolves.toBeTruthy();
@@ -242,7 +242,7 @@ describe("installed package resource delivery", { timeout, hookTimeout: timeout 
     try {
       const withoutEncoder = await run(installedCli, ["doctor", "--json"], project);
       expect(withoutEncoder.code, `${withoutEncoder.stdout}\n${withoutEncoder.stderr}`).toBe(0);
-      expect(JSON.parse(withoutEncoder.stdout).summary.fails).toBe(0);
+      expect(JSON.parse(withoutEncoder.stdout).encoders.mp4).toBe(false);
       await rm(join(project, "output"), { recursive: true, force: true });
       const rejectedExport = await run(installedCli, ["export", mediaPath, "--for", "320x180.mp4", "--json"], commandCwd);
       const rejection = `${rejectedExport.stdout}\n${rejectedExport.stderr}`.toLowerCase();
@@ -255,7 +255,7 @@ describe("installed package resource delivery", { timeout, hookTimeout: timeout 
 
     const restoredDoctor = await run(installedCli, ["doctor", "--json"], project);
     expect(restoredDoctor.code, `${restoredDoctor.stdout}\n${restoredDoctor.stderr}`).toBe(0);
-    expect(JSON.parse(restoredDoctor.stdout).summary.fails).toBe(0);
+    expect(JSON.parse(restoredDoctor.stdout).encoders.mp4).toBe(true);
     await expect(lstat(nodeAvDirectory)).resolves.toBeTruthy();
     const stillExport = await run(installedCli, ["export", mediaPath, "--for", "320x180.png", "--for", "320x180.jpeg", "--for", "320x180.webp", "--at", "0.5s", "--json"], commandCwd);
     expect(stillExport.code, `${stillExport.stdout}\n${stillExport.stderr}`).toBe(0);
@@ -271,6 +271,10 @@ describe("installed package resource delivery", { timeout, hookTimeout: timeout 
     expect(decodedImage.info).toMatchObject({ width: 320, height: 180, channels: 4 });
     const pngPixel = (x: number, y: number) => [...decodedImage.data.subarray((y * decodedImage.info.width + x) * decodedImage.info.channels, (y * decodedImage.info.width + x) * decodedImage.info.channels + 3)];
     expect(pngPixel(4, 4)).toEqual([16, 24, 40]);
+    const embeddedVideo = pngPixel(248, 74);
+    expect(embeddedVideo[0]).toBeGreaterThan(190);
+    expect(embeddedVideo[1]).toBeLessThan(90);
+    expect(embeddedVideo[2]).toBeGreaterThan(120);
     const exportedJpeg = pngPixel(40, 78);
     expect(exportedJpeg[0]).toBeGreaterThan(160);
     expect(exportedJpeg[1]).toBeLessThan(100);
@@ -326,7 +330,10 @@ describe("installed package resource delivery", { timeout, hookTimeout: timeout 
         expect(corner[0]).toBeLessThan(60);
         expect(corner[1]).toBeLessThan(70);
         expect(corner[2]).toBeLessThan(85);
-        expect(rgba.some((value) => value > 100)).toBe(true);
+        const videoPixel = (74 * 320 + 248) * 4;
+        expect(rgba[videoPixel]).toBeGreaterThan(190);
+        expect(rgba[videoPixel + 1]).toBeLessThan(90);
+        expect(rgba[videoPixel + 2]).toBeGreaterThan(120);
       } finally { videoSample.close(); }
       const [audioTrack] = await input.getAudioTracks();
       if (!audioTrack) throw new Error("Installed MP4 export has no audio track");

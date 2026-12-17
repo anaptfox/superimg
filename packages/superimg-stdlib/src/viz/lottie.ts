@@ -42,7 +42,7 @@ export function durationSeconds(animationData: { ip?: number; op?: number; fr?: 
 
 /**
  * Emit a Lottie player driven by SuperImg progress (no RAF).
- * Playwright preloads `window.lottie` when it sees this markup.
+ * The document host must provide `window.lottie`.
  *
  * Seek: `goToAndStop(progress * (totalFrames - 1), true)` only.
  * Reuses loaded animation state for unchanged data and destroys absent instances.

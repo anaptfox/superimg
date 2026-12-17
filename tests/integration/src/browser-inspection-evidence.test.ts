@@ -8,7 +8,7 @@ import { browserDiagnostics, finishBrowserObservation } from "../../../scripts/b
 import type { BrowserConnection, BrowserIdentity } from "../../../scripts/browser-inspection/transport.js";
 
 const snapshot = (): CaptureSnapshot => ({ surfaceId: "media", generation: 1, requestedFrame: 0, presented: { frame: 0, revision: 1 }, readiness: { status: "ready" }, clock: { owner: "inspection" }, source: { id: "media", revision: "a" }, coordinates: { entryId: null, variantId: null, editionId: "square" }, width: 100, height: 100, fps: 30, totalFrames: 1, geometry: { content: { x: 20, y: 30, width: 100, height: 100 } } });
-const identity = (): BrowserIdentity => ({ targetId: "tab", browserVersion: "Chromium test", url: "http://localhost/", documentTimeOrigin: 1, viewport: { width: 200, height: 200, dpr: 2, x: 0, y: 0 } });
+const identity = (): BrowserIdentity => ({ targetId: "tab", browserVersion: "Test driver", url: "http://localhost/", documentTimeOrigin: 1, viewport: { width: 200, height: 200, dpr: 2, x: 0, y: 0 } });
 describe("browser evidence", () => {
   it("serializes named and recorded callers by daemon namespace and releases the lock", async () => {
     const root = await mkdtemp(join(tmpdir(), "superimg-session-lock-"));

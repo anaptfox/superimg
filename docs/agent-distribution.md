@@ -85,7 +85,7 @@ ln -s "$(pwd)/packages/superimg-agent-plugins/grok-bot" ~/.cursor/plugins/local/
 ```
 
 Then Grok Bot → Settings → Plugins → Yours. The Bot computer still needs
-`npm i @foxworth/superimg`, `npm i -D @foxworth/superimg-cli`, and Chromium to rasterize;
+`npm i @foxworth/superimg` and `npm i -D @foxworth/superimg-cli`.
 SVG/image programs that only use layout nodes can
 be authored without binary assets.
 

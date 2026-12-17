@@ -634,7 +634,7 @@ export default { identity: ${JSON.stringify(result.outputSetIdentity)}, moduleUr
     }));
     return { code: chunk.code, sourceMap: toTemplateSourceMap(chunk.map || { version: 3, sources: [], mappings: "" }), sourceFile: prepared.sourceFile,
       dependencies: [...new Set([...dependencies.files(), ...nativeDependencies])].sort(), inputIdentity: await preparedMediaInputIdentity(prepared, options.selection), projectionIdentity: prepared.projectionIdentity,
-      outputIdentity: hashBytes(chunk.code), outputSetIdentity, outputs, ...(nativeModuleSets.length ? { nativeModuleSets: Object.freeze(nativeModuleSets) } : {}), diagnostics: Object.freeze(diagnostics) };
+      outputIdentity: hashBytes(chunk.code), outputSetIdentity, outputs, ...(nativeModuleSets.length ? { nativeModuleSets: Object.freeze(nativeModuleSets) } : {}), diagnostics: Object.freeze([...diagnostics]) };
   } catch (error) {
     logBundlerDebug("generate:fail", debug, { format, error: error instanceof Error ? error.message : String(error) });
     return throwFailure(error, prepared.sourceFile, diagnostics);

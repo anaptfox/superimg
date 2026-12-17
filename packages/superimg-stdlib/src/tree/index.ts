@@ -1,4 +1,4 @@
-export { h, isMediaElement, MEDIA_ELEMENT } from "./h.js";
+export { h, isMediaElement, assertMediaElement, MEDIA_ELEMENT } from "./h.js";
 export type { MediaBlendMode, MediaChild, MediaElement } from "./node-types.js";
 export { lower, type LowerOptions } from "./lower.js";
 export { lowerSvg, type LowerSvgOptions } from "./lower-svg.js";
@@ -26,6 +26,7 @@ export {
 } from "./display-list.js";
 export {
   encodeDisplayListBinary,
+  indexDisplayListBinary,
   decodeDisplayListBinary,
   DISPLAY_LIST_BINARY_MAGIC,
   DISPLAY_LIST_BINARY_VERSION,
@@ -130,7 +131,7 @@ export type { ResolveSceneOptions } from "./scene.js";
 export { resolveCamera, cameraMatrix, interpolateCamera } from "./scene-camera.js";
 
 export { vsvg, svgFragment } from "./vector-markup.js";
-export { Raster, type RasterProps } from "./raster.js";
+export { Raster, RasterSurface, type RasterProps, type RasterSurfaceProps } from "./raster.js";
 export {
   keepRectInside,
   placeBesideAnchor,
@@ -145,3 +146,5 @@ export {
   type ResolvedSpatialItem,
   type SpatialLayoutResult,
 } from "./spatial-layout.js";
+
+export { resolvePaint as resolveDisplayPaint } from "./svg-paint.js";

@@ -151,7 +151,9 @@ function createLayoutPass(canvasWidth: number, measurer?: TextMeasurer) {
     };
     const wrapped = wrapText(text, maxWidth, measureOpts);
     const measured = measureText(text, measureOpts);
-    const rawW = Math.max(measured.width, ...wrapped.lines.map((line) => line.width));
+    const rawW = wrapped.lines.length > 1
+      ? Math.max(0, ...wrapped.lines.map((line) => line.width))
+      : Math.max(measured.width, ...wrapped.lines.map((line) => line.width));
     const lines = wrapped.lines.map((line) => line.text);
     const whiteSpace: ResolvedTypography["whiteSpace"] = lines.length > 1 ? "pre" : "nowrap";
     const metricsExact = measurer?.measure(text, {

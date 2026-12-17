@@ -75,7 +75,7 @@ try {
   if (packedPackage.bin) {
     throw new Error("Packed superimg package must not expose a bin");
   }
-  for (const peer of ["playwright", "node-av", "mediabunny", "@mediabunny/server", "@mediabunny/dts"]) {
+  for (const peer of ["node-av", "mediabunny", "@mediabunny/server", "@mediabunny/dts"]) {
     if (packedPackage.dependencies?.[peer]) {
       throw new Error(`Packed package must not depend on optional peer ${peer}`);
     }
@@ -249,14 +249,12 @@ try {
   consumerEnv.SUPERIMG_PACKAGE_EVIDENCE_DIR = resolve(packageRoot, "../../tests/integration/output/packed-runtime", String(Date.now()));
   delete consumerEnv.SUPERIMG_EXAMPLES_ROOT;
   consumerEnv.npm_config_cache = join(scratch, "npm-cache");
-  // The animated consumer opts into the documented codec peers. Keep Playwright
-  // at the workspace version whose Chromium registry was prepared for this run;
-  // resolving the peer range again could select an unrelated browser revision.
-  const playwrightVersion = JSON.parse(
-    readFileSync(require.resolve("playwright/package.json"), "utf8"),
-  ).version;
-  const optionalPeers = ["playwright", "node-av", "mediabunny", "@mediabunny/server", "@mediabunny/dts"].map((name) => {
-    if (name === "playwright") return `${name}@${playwrightVersion}`;
+  for (const name of ["playwright", "playwright-core"]) {
+    if (packedPackage.peerDependencies?.[name] || packedPackage.dependencies?.[name]) {
+      throw new Error("Unexpected browser dependency " + name);
+    }
+  }
+  const optionalPeers = ["node-av", "mediabunny", "@mediabunny/server", "@mediabunny/dts"].map((name) => {
     const spec = packedPackage.peerDependencies?.[name];
     return typeof spec === "string" && !spec.includes(":") ? `${name}@${spec}` : name;
   });
@@ -491,18 +489,14 @@ if (!disposedReadFailed) throw new Error("disposed bundle still exposes artifact
   });
   writeFileSync(
     join(consumerRoot, "animated-runtime-fixture.media.mjs"),
-    `import { Html, video } from "@foxworth/superimg";
+    `import { Frame, video } from "@foxworth/superimg";
 
 export default video({
   size: { width: 16, height: 16 },
   duration: "100ms",
   fps: 10,
   render() {
-    return Html({
-      width: "fill",
-      height: "fill",
-      html: '<div style="width:16px;height:16px;background:#e11d48"></div>',
-    });
+    return Frame({ width: 16, height: 16, fill: "#e11d48" });
   },
 });
 `,

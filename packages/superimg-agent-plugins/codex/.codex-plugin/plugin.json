@@ -1,6 +1,6 @@
 {
   "name": "superimg",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Programmatic video generation — HTML/CSS templates in *.media.ts rendered to MP4, images, GIFs, and SVGs.",
   "skills": "./skills",
   "interface": {

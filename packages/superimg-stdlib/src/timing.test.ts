@@ -39,6 +39,12 @@ describe("timing", () => {
     expect(msToFraction(100, 0)).toBe(0);
   });
 
+  it("snapToBeat leaves time unchanged without a usable beat interval", () => {
+    expect(snapToBeat(1.1, 0)).toBe(1.1);
+    expect(snapToBeat(1.1, -120)).toBe(1.1);
+    expect(snapToBeat(1.1, Number.NaN)).toBe(1.1);
+  });
+
   it("snapToBeat quantizes", () => {
     // 120bpm → 0.5s beat
     expect(snapToBeat(0.6, 120)).toBeCloseTo(0.5, 5);

@@ -34,11 +34,12 @@ export default defineConfig({
     daemon: "src/daemon/index.ts",
     export: "src/library/export.ts",
     takes: "src/takes/index.ts",
+    surface: "src/library/surface.ts",
   },
   outputOptions: {
     chunkFileNames: "chunks/[name].js",
   },
   deps: {
-    neverBundle: ["playwright", "playwright-core", "chokidar", /^@foxworth\/boundary(?:\/|$)/, /^@foxworth\/sigil(?:\/|$)/, /^@modelcontextprotocol\//],
+    neverBundle: ["chokidar", "@resvg/resvg-js", /^@foxworth\/boundary(?:\/|$)/, /^@foxworth\/sigil(?:\/|$)/, /^@modelcontextprotocol\//],
   },
 });

@@ -2,7 +2,7 @@
 
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { PlaywrightEngine } from "@superimg/node/internal";
+import { NativeEngine } from "@superimg/node/internal";
 import type {
   EncodingOptions,
   RenderLimits,
@@ -37,8 +37,7 @@ type WorkerRequest =
 
 const manifestPath = process.env.SUPERIMG_MANIFEST_PATH ?? "/app/manifest.json";
 const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Manifest;
-const engine = new PlaywrightEngine({
-  perRenderContext: true,
+const engine = new NativeEngine({
   maxRegisteredAssets: Number(process.env.RENDER_MAX_ASSETS ?? 1_000),
 });
 let active: { jobId: string; controller: AbortController } | null = null;

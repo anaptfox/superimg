@@ -1,9 +1,5 @@
 ARG NODE_VERSION=26.13.1
-FROM node:${NODE_VERSION}-bookworm-slim AS node-runtime
-
-FROM mcr.microsoft.com/playwright:v1.65.0-noble
-
-COPY --from=node-runtime /usr/local/ /usr/local/
+FROM node:${NODE_VERSION}-bookworm-slim
 ARG NODE_VERSION
 RUN node --version | grep -Fqx "v${NODE_VERSION}"
 
@@ -17,21 +13,20 @@ RUN npm install --global pnpm@12.18.0
 
 WORKDIR /app
 
-COPY --chown=pwuser:pwuser .node-version pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
-COPY --chown=pwuser:pwuser scripts ./scripts
-COPY --chown=pwuser:pwuser skills ./skills
-COPY --chown=pwuser:pwuser packages ./packages
-COPY --chown=pwuser:pwuser apps ./apps
-COPY --chown=pwuser:pwuser examples ./examples
-COPY --chown=pwuser:pwuser tooling ./tooling
-COPY --chown=pwuser:pwuser tests ./tests
-COPY --chown=pwuser:pwuser vendor ./vendor
+COPY --chown=node:node .node-version pnpm-lock.yaml pnpm-workspace.yaml package.json turbo.json tsconfig.base.json ./
+COPY --chown=node:node scripts ./scripts
+COPY --chown=node:node skills ./skills
+COPY --chown=node:node packages ./packages
+COPY --chown=node:node apps ./apps
+COPY --chown=node:node examples ./examples
+COPY --chown=node:node tooling ./tooling
+COPY --chown=node:node tests ./tests
+COPY --chown=node:node vendor ./vendor
 
-RUN mkdir -p /app/output /pnpm && chown -R pwuser:pwuser /app /pnpm
+RUN mkdir -p /app/output /pnpm && chown -R node:node /app /pnpm
 
-USER pwuser
+USER node
 
-ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
 RUN pnpm install --frozen-lockfile
 
 # The Docker context has no Git checkout for a linked-source receipt.

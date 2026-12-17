@@ -286,7 +286,7 @@ export async function bundleTemplateBrowser(
       sourceMap: toTemplateSourceMap(chunk.map || { version: 3, sources: [], mappings: "" }),
       sourceFile: "<browser>", projectionIdentity,
       inputIdentity: hashBytes(JSON.stringify([projectionIdentity, TEMPLATE_COMPILER_BEHAVIOR, VERSION, selection, [...snippetModules].sort()])),
-      outputIdentity: hashBytes(chunk.code), diagnostics: Object.freeze(diagnostics),
+      outputIdentity: hashBytes(chunk.code), diagnostics: Object.freeze([...diagnostics]),
     };
   } catch (error) {
     const records = [...compilerDiagnostics(error, "generate", virtualId), ...diagnostics];

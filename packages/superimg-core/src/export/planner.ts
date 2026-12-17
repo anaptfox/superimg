@@ -52,6 +52,9 @@ export type ExportPlannerErrorCode =
   | "EXPORT_VARIANT_UNKNOWN"
   | "EXPORT_VARIANT_DELIVERY_FIELD"
   | "EXPORT_EDITION_INVALID"
+  | "EXPORT_EDITION_UNKNOWN"
+  | "EXPORT_EDITION_SELECTOR_EMPTY"
+  | "EXPORT_EDITION_NOT_SELECTED"
   | "EXPORT_EDITION_ASPECT_DUPLICATE"
   | "MISSING_EDITION"
   | "EXPORT_TARGET_REQUIRED"
@@ -83,6 +86,8 @@ export interface ResolvedCollectionEntry<TData extends object = Record<string, u
 export type StillFrameSelection = { readonly kind: "at"; readonly at: number | string };
 
 export interface ExportPlanSelector {
+  /** Select eligible artwork before resolving ambiguous destination sizes. */
+  readonly editionIds?: readonly string[];
   readonly entryIds?: readonly string[];
   readonly variantIds?: readonly string[];
 }
@@ -150,6 +155,7 @@ interface NormalizedTarget {
   id: string;
   canvas: PlannedCanvas;
   format: OutputFormat;
+  editionId?: string;
   encoding?: Omit<EncodingOptions, "format">;
   fps?: number;
 }
@@ -166,6 +172,12 @@ export function planMediaExport<TData extends object>(
   const entries = selectEntries(request, collection, media);
   const variants = selectVariants(media, request.selector?.variantIds);
   validateEditions(media);
+  const requested = request.selector?.editionIds;
+  if (requested?.length === 0) {
+    throw new ExportPlannerError("EXPORT_EDITION_SELECTOR_EMPTY", "Select at least one edition");
+  }
+  for (const id of requested ?? []) validateExplicitEdition(media, id);
+  const allowed = requested && new Set(requested);
   const targets = normalizeTargets(
     media,
     request.targets,
@@ -182,7 +194,8 @@ export function planMediaExport<TData extends object>(
       const data = applyVariant(entry.data, variant.patch);
       const dataDigest = digestData(data);
       for (const rendition of targets) {
-        const editionId = selectEdition(media, rendition.canvas);
+        const editionId = rendition.editionId ?? selectEdition(media, rendition.canvas, allowed);
+        if (allowed && !allowed.has(editionId)) continue;
         const coordinates: RenditionCoordinates = {
           sourceId: request.sourceId,
           ...(entry.id !== undefined ? { entryId: entry.id } : {}),
@@ -216,6 +229,9 @@ export function planMediaExport<TData extends object>(
     }
   }
 
+  if (allowed && renditions.length === 0) {
+    throw new ExportPlannerError("EXPORT_EDITION_NOT_SELECTED", "No requested target selects one of the requested exact-aspect editions");
+  }
   const coordinates = [...mediaCoordinates.values()];
   const requestDigest = digestRequest(request.sourceId, renditions);
   return deepFreeze({
@@ -349,9 +365,24 @@ function selectByIds<T extends { id: string }>(
 }
 
 function validateEditions<TData extends object>(media: DeterministicMediaDefinition<TData>): void {
+  const declared = Object.entries(media.editions ?? {});
+  assertUniqueIds(declared.map(([id]) => id), "edition", "EXPORT_EDITION_INVALID");
   const aspectOwners = new Map<string, string>();
-  for (const [id, edition] of Object.entries(media.editions ?? {})) {
+  for (const [id, edition] of declared) {
     assertSafeId("edition id", id, "EXPORT_EDITION_INVALID");
+    if (id.normalize("NFC").toLocaleLowerCase("en-US") === DEFAULT_EDITION_ID) {
+      throw new ExportPlannerError(
+        "EXPORT_EDITION_INVALID",
+        `Edition ${JSON.stringify(id)} is reserved`,
+      );
+    }
+    const rawEdition: unknown = edition;
+    if (!isRecord(rawEdition) || !isRecord(rawEdition.size)) {
+      throw new ExportPlannerError(
+        "EXPORT_EDITION_INVALID",
+        `Edition ${JSON.stringify(id)} must declare a positive safe-integer size`,
+      );
+    }
     assertCanvas(edition.size, `Edition ${JSON.stringify(id)}`, "EXPORT_EDITION_INVALID");
     const aspect = aspectKey(edition.size);
     const previous = aspectOwners.get(aspect);
@@ -365,17 +396,40 @@ function validateEditions<TData extends object>(media: DeterministicMediaDefinit
   }
 }
 
-function selectEdition<TData extends object>(media: DeterministicMediaDefinition<TData>, canvas: PlannedCanvas): string {
+function validateExplicitEdition<TData extends object>(
+  media: DeterministicMediaDefinition<TData>,
+  editionId: string | undefined,
+): string | undefined {
+  if (editionId === undefined) return undefined;
+  if (typeof editionId !== "string") {
+    throw new ExportPlannerError("EXPORT_EDITION_INVALID", "edition id must be a string");
+  }
+  assertSafeId("edition id", editionId, "EXPORT_EDITION_INVALID");
+  if (editionId === DEFAULT_EDITION_ID) return DEFAULT_EDITION_ID;
+  if (!Object.prototype.hasOwnProperty.call(media.editions ?? {}, editionId)) {
+    throw new ExportPlannerError(
+      "EXPORT_EDITION_UNKNOWN",
+      `Unknown media edition ${JSON.stringify(editionId)}`,
+    );
+  }
+  return editionId;
+}
+
+function selectEdition<TData extends object>(
+  media: DeterministicMediaDefinition<TData>,
+  canvas: PlannedCanvas,
+  allowed?: ReadonlySet<string>,
+): string {
   const authored = authoredCanvas(media);
-  if (sameCanvas(canvas, authored)) return DEFAULT_EDITION_ID;
+  if ((!allowed || allowed.has(DEFAULT_EDITION_ID)) && sameCanvas(canvas, authored)) return DEFAULT_EDITION_ID;
   for (const [id, edition] of Object.entries(media.editions ?? {})) {
-    if (sameCanvas(canvas, edition.size)) return id;
+    if ((!allowed || allowed.has(id)) && sameCanvas(canvas, edition.size)) return id;
   }
 
   // Integer targets can sit half a pixel off an exact ratio (700×368 vs 40:21).
   let best: { id: string; distance: number; root: boolean } | undefined;
   const consider = (id: string, size: PlannedCanvas, root: boolean) => {
-    if (!aspectsMatch(size, canvas)) return;
+    if ((allowed && !allowed.has(id)) || !aspectsMatch(size, canvas)) return;
     const distance = Math.abs(size.width * size.height - canvas.width * canvas.height);
     if (
       best === undefined ||
@@ -390,6 +444,10 @@ function selectEdition<TData extends object>(media: DeterministicMediaDefinition
     consider(id, edition.size, false);
   }
   if (best !== undefined) return best.id;
+
+  // Preserve ordinary fallback and missing-edition errors for unmatched sizes.
+  // The caller drops a target whose inferred artwork is outside the selection.
+  if (allowed) return selectEdition(media, canvas);
 
   if (isSquare(canvas) && !isSquare(authored)) {
     throw new ExportPlannerError(
@@ -496,11 +554,13 @@ function normalizeCustomTarget<TData extends object>(
   assertCanvas(canvas, `Custom destination ${JSON.stringify(target.id)}`, "EXPORT_EDITION_INVALID");
   const format = target.format ?? defaultFormat(media);
   assertFormatCompatibility(media, format, stillFrame);
+  const editionId = validateExplicitEdition(media, target.editionId);
   return {
     target,
     id: target.id,
     canvas,
     format,
+    ...(editionId === undefined ? {} : { editionId }),
     ...(target.encoding === undefined ? {} : { encoding: target.encoding }),
   };
 }

@@ -47,7 +47,6 @@
   "devDependencies": {
     "@superimg/build-config": "workspace:*",
     "@vitest/browser": "catalog:",
-    "@vitest/browser-playwright": "catalog:",
     "@vitest/ui": "catalog:",
     "happy-dom": "catalog:",
     "vitest": "catalog:"

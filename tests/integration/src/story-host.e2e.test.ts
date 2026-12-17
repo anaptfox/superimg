@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
-import { chromium, type Browser, type Page } from "playwright";
+import { launchWebKit, type Browser, type Page } from "../../../scripts/webkit-runner.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -24,7 +24,7 @@ let tempRoot = "";
 const pages = new Set<Page>();
 let files: Set<string>;
 
-describe("retained story browser host", { timeout: 90_000, hookTimeout: 90_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("retained story browser host", { timeout: 90_000 }, () => {
   beforeAll(async () => {
     tempRoot = await mkdtemp(join(tmpdir(), "superimg-story-host-"));
     const bundle = await rolldown({ input: fixture, platform: "browser" });
@@ -68,8 +68,8 @@ describe("retained story browser host", { timeout: 90_000, hookTimeout: 90_000 }
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP server address");
     origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true });
-  });
+    browser = await launchWebKit({ headless: true });
+  }, 90_000);
 
   afterAll(async () => {
     await Promise.all([...pages].map((page) => page.close().catch(() => undefined)));
@@ -79,7 +79,7 @@ describe("retained story browser host", { timeout: 90_000, hookTimeout: 90_000 }
       server.closeAllConnections();
     });
     if (tempRoot) await rm(tempRoot, { recursive: true, force: true });
-  });
+  }, 90_000);
 
   it("uses one retained Program for manual pages and timed delivery across route replacement, resize, reduced motion and disposal", async () => {
     const page = await browser.newPage({ viewport: { width: 1000, height: 720 } });

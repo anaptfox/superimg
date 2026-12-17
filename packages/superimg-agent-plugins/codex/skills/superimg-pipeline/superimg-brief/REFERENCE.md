@@ -5,7 +5,7 @@ description: >
   format, tone, must-show facts). Use when the user wants a video idea, reel
   script, launch announce outline, explainer structure, or "what should this
   video say" before writing *.media.ts. Hands off to video-designer or superimg.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg Brief
@@ -40,7 +40,7 @@ next:              # video-designer | superimg | animator
 ## How to brief
 
 1. **One goal.** If the user lists five messages, pick the primary and park the rest.
-2. **Beats = director phases or named parts.** Prefer 3–5 beats mapped to `ctx.director({ … })` or retained `Program`/`sequence()`/`time()` composition.
+2. **Beats = director phases or shared semantic timeline.** Prefer 3–5 beats mapped to `ctx.director({ … })` for single scenes, or shared `timeline(fps, layout)` + `storyboard({ question, beats })` from `@foxworth/superimg/stdlib` for multi-beat films so cues, camera tracks, audio, and verification ranges stay synchronized when a beat duration changes.
 3. **Format drives composition.**
    - `youtube` / horizontal → 16:9, room for titles + lower thirds
    - `reel` → 9:16, large type, center-safe, shorter holds

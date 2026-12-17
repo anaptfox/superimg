@@ -95,7 +95,6 @@ export async function deployCommand(
     imageName,
     tag,
     nodeVersion: assembled.nodeVersion,
-    playwrightVersion: assembled.playwrightVersion,
     withFfmpeg: options.withFfmpeg ?? profile === "node-media",
   });
   const files = materializeDeployPlan(plan);

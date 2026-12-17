@@ -15,6 +15,11 @@ export function truncate(str: string, len: number, suffix = "..."): string {
   if (str.length <= len) {
     return str;
   }
+  if (len < suffix.length) {
+    const prefix = suffix.substring(0, len);
+    const last = suffix.codePointAt(prefix.length - 1) ?? 0;
+    return last > 0xffff ? prefix.slice(0, -1) : prefix;
+  }
   return str.substring(0, len - suffix.length) + suffix;
 }
 

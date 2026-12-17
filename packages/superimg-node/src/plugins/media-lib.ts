@@ -2,18 +2,17 @@
 //! (Media Libs) cleanly above the SuperImg kernel with zero boilerplate.
 
 import type { BuiltMod, Json } from "@foxworth/sigil";
-import type { ModAskUse } from "@foxworth/sigil/host";
 import type { CraftCritic } from "@superimg/core";
 import type { Plugin as RolldownPlugin } from "rolldown";
-import {
-  SUPERIMG_PLUGIN_CONTRACT,
-  SUPERIMG_PLUGIN_FOOTPRINTS,
-  type SuperImgPluginExportAlias,
-} from "./contract.js";
+import { SUPERIMG_PLUGIN_FOOTPRINTS, type SuperImgPluginExportAlias } from "./contract.js";
 import type {
   RegisterSuperImgPluginOptions,
   SuperImgPluginHost,
   SuperImgPluginInfo,
+  SuperImgPluginAskSelection,
+  SuperImgPluginSourceImports,
+  SuperImgPluginHelpers,
+  SuperImgPluginAdapter,
 } from "./host.js";
 import type { Pack, PackHost } from "./packs.js";
 
@@ -26,14 +25,20 @@ export interface MediaLibDefinition {
   readonly extensions?: readonly string[];
   /** Inline TypeScript/JavaScript source for the sealed Sigil plugin. */
   readonly source?: string;
+  /** Import resolution for inline `source` (default `"guest-only"`; `"project"` bundles project-relative imports). */
+  readonly imports?: SuperImgPluginSourceImports;
+  /** Host modules a guest-only `source` may import (see `RegisterSuperImgPluginOptions.helpers`). */
+  readonly helpers?: SuperImgPluginHelpers;
+  /** Adapter wrapping a guest-only `source` (see `RegisterSuperImgPluginOptions.adapter`). */
+  readonly adapter?: SuperImgPluginAdapter;
   /** Entry path for the sealed Sigil plugin. */
   readonly entryPath?: string;
   /** Pre-built sealed Sigil bundle. */
   readonly built?: BuiltMod;
   /** Realized Sigil exports (defaults to all 4 when plugin source/entry/built is supplied). */
   readonly realizedExports?: readonly SuperImgPluginExportAlias[];
-  /** Declared host asks (`proposeEdit` is always forced into request-only mode). */
-  readonly uses?: readonly ModAskUse<typeof SUPERIMG_PLUGIN_CONTRACT.askDefinitions>[];
+  /** Selected host asks. `proposeEdit` can only be selected as a request. */
+  readonly asks?: SuperImgPluginAskSelection;
   /** Read footprints declared for the plugin receipt. */
   readonly reads?: readonly string[];
   /** Optional initial JSON config/pack data passed into plugin invocations. */
@@ -46,6 +51,8 @@ export interface MediaLibDefinition {
   readonly critic?: CraftCritic;
   readonly limit?: number;
   readonly deadlineMs?: number;
+  /** Hard byte ceiling for each scope's `step` state. */
+  readonly maxStateBytes?: number;
 }
 
 export interface MediaLibRegistrationResult {
@@ -115,15 +122,19 @@ export function defineMediaLib(spec: MediaLibDefinition): MediaLibDescriptor {
       id: spec.id,
       version: spec.version,
       ...(spec.source !== undefined ? { source: spec.source } : {}),
+      ...(spec.imports !== undefined ? { imports: spec.imports } : {}),
+      ...(spec.helpers !== undefined ? { helpers: spec.helpers } : {}),
+      ...(spec.adapter !== undefined ? { adapter: spec.adapter } : {}),
       ...(spec.entryPath !== undefined ? { entryPath: spec.entryPath } : {}),
       ...(spec.built !== undefined ? { built: spec.built } : {}),
       extensions,
       ...(spec.realizedExports ? { realizedExports: spec.realizedExports } : {}),
-      ...(spec.uses ? { uses: spec.uses } : {}),
+      ...(spec.asks ? { asks: spec.asks } : {}),
       reads: inferredReads,
       ...(spec.data !== undefined ? { data: spec.data } : {}),
       ...(spec.limit !== undefined ? { limit: spec.limit } : {}),
       ...(spec.deadlineMs !== undefined ? { deadlineMs: spec.deadlineMs } : {}),
+      ...(spec.maxStateBytes !== undefined ? { maxStateBytes: spec.maxStateBytes } : {}),
     };
   }
 

@@ -26,7 +26,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
     "@superimg/types": "workspace:*"
   },

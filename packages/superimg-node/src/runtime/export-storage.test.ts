@@ -3,7 +3,7 @@ import { access, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import { describe, expect, it } from "vitest";
 import { createRuntime, exportMedia, render } from "@superimg/core/runtime";
-import type { PlaywrightEngine } from "@superimg/playwright/engine";
+import type { DocumentEngine } from "./adapter.js";
 import { MEDIA_ELEMENT, video, type VideoEncoderConfig } from "@superimg/types";
 import { createNodeRuntimeAdapter } from "./adapter.js";
 
@@ -17,7 +17,7 @@ function engine(hooks: {
   capture?: (time: number | undefined) => Promise<void>;
   encode?: (time: number) => Promise<void>;
   init?: (config: VideoEncoderConfig) => void;
-}): PlaywrightEngine {
+}): DocumentEngine {
   const impl = {
     async init() {}, async dispose() {},
     createAdapters() {
@@ -50,7 +50,7 @@ function engine(hooks: {
       };
     },
   };
-  return impl as unknown as PlaywrightEngine;
+  return impl as unknown as DocumentEngine;
 }
 
 describe("Node export execution ownership", () => {

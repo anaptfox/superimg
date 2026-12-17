@@ -76,7 +76,7 @@ export async function inspectionConnection(values: Record<string, string | boole
     } catch (error) { await release(); throw error; }
   }
   if (typeof values.session !== "string") throw new Error("Use --session-file PATH, or --session NAME with the original --config PATH when applicable.");
-  const options: ConnectionOptions = { session: values.session, executable: typeof values.executable === "string" ? resolve(values.executable) : join(root, "tests/integration/node_modules/.bin/agent-browser"), cwd: root, globalArgs: typeof values.config === "string" ? ["--config", resolve(values.config)] : [] };
+  const options: ConnectionOptions = { session: values.session, executable: typeof values.executable === "string" ? resolve(values.executable) : process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE ?? "agent-browser", cwd: root, globalArgs: typeof values.config === "string" ? ["--config", resolve(values.config)] : [] };
   const release = await lockBrowserSession(options.session, process.env, undefined, options.cwd);
   return { browser: new BrowserConnection(options), release };
 }

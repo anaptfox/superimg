@@ -10,6 +10,7 @@ export default defineConfig({
     program: "src/index.program.ts",
     inspection: "src/index.inspection.ts",
     "timeline-lanes": "src/timeline-lanes.ts",
+    "prepared-wasm": "src/prepared-wasm.ts",
   },
   outDir: "dist",
   outputOptions: { chunkFileNames: "chunks/[name].js" },

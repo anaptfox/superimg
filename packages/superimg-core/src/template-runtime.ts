@@ -52,6 +52,20 @@ export type {
   RenderOutput,
 } from "@superimg/types";
 export {
+  Pixels,
+  palette,
+  type PixelsProps,
+  type PixelRenderContext,
+  type PixelTime,
+  type PixelFrameSnapshot,
+  definePixels,
+  type PixelDefinition,
+  type PixelSampleContext,
+  type PixelSampler,
+  type PixelSnapshot,
+  type PixelSpec,
+} from "@superimg/stdlib/pixel";
+export {
   h,
   Frame,
   Stack,
@@ -65,6 +79,7 @@ export {
   Fill,
   Image,
   Raster,
+  RasterSurface,
   Video,
   Plate,
   Html,
@@ -107,6 +122,7 @@ export type {
   FillGradient,
   ImageProps,
   RasterProps,
+  RasterSurfaceProps,
   VideoProps,
   PlateProps,
   HtmlProps,

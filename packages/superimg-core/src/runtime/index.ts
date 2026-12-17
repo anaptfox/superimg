@@ -112,12 +112,49 @@ export {
   SUPERIMG_INSPECTION_VERSION,
 } from "./outline.js";
 export {
+  inspectPixels,
   inspectMotion,
   renderContactSheet,
   checkCraft,
   inspectTrajectories,
   diffTrajectories,
 } from "../critique/craft-review.js";
+export { explore, describeExploreAxes } from "./explore.js";
+export type {
+  ExploreAxisValue,
+  ExploreAxes,
+  ExploreChoice,
+  ExploreDecision,
+  ExploreStatus,
+  ExploreEvaluationResult,
+  ExploreCandidateRow,
+  ExploreSpec,
+  ExploreReport,
+  ExploreAxisControlKind,
+  ExploreAxisDescriptor,
+} from "./explore.js";
+export { revise, checkPixelLocality } from "./revise.js";
+export type {
+  ReviseOptions,
+  ReviseMismatchKind,
+  ReviseMismatch,
+  ReviseRenditionSummary,
+  ReviseReport,
+  RgbaTuple,
+  PixelLocalityScope,
+  PixelLocalityEdit,
+  PixelLocalityFrame,
+  PixelLocalityMismatch,
+  PixelLocalityReport,
+} from "./revise.js";
+export { explainMismatch } from "./explain.js";
+export type {
+  ExplainOpSnapshot,
+  ExplainMismatchFrame,
+  ExplainMismatchOptions,
+  MismatchExplanation,
+} from "./explain.js";
+export type { PixelCheck, PixelCheckReport, PixelInspection, PixelChange, PixelInvariant } from "../critique/pixel-review.js";
 export type {
   TemporalCraftCode,
   AudioCraftCode,
@@ -147,3 +184,14 @@ export type {
 } from "../critique/craft-review.js";
 
 export { planOutputs, verify, type OutputSelection, type PlannedOutput, type OutputPlan, type OutputVerification } from "./outputs.js";
+export {
+  checkEdit,
+  type CheckEditFrameRange,
+  type CheckEditTarget,
+  type CheckEditOptions,
+  type CheckEditGap,
+  type CheckEditMismatch,
+  type CheckEditRendition,
+  type CheckEditScope,
+  type CheckEditReport,
+} from "./check-edit.js";

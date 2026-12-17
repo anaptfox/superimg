@@ -453,4 +453,141 @@ describe("schema-0 export planner", () => {
       canvas: { width: 1080, height: 1080 },
     });
   });
+
+  it("preserves explicit editionId even when default shares its dimensions, while keeping size-only inference", () => {
+    const media = video<{ tone: string }>({
+      size: { width: 1920, height: 1080 },
+      duration: "2s",
+      sample: { tone: "base" },
+      variants: { night: { tone: "night" } },
+      editions: {
+        landscape: { size: { width: 1920, height: 1080 }, render: renderHtml },
+        square: { size: { width: 1080, height: 1080 }, render: renderHtml },
+      },
+      render: renderHtml,
+    });
+
+    // Plain size-only requests still prefer default on an exact canvas match.
+    const inferred = planMediaExport({
+      sourceId: "badge",
+      definition: media,
+      selector: { variantIds: ["default"] },
+      targets: [
+        "1920x1080.mp4",
+        "youtube",
+        { kind: "custom", id: "plain-hd", width: 1920, height: 1080, format: "mp4" },
+        "1080x1080.mp4",
+      ],
+    });
+    expect(Object.fromEntries(inferred.renditions.map((r) => [r.coordinates.renditionId, r.coordinates.editionId]))).toEqual({
+      "1080x1080.mp4": "square",
+      "1920x1080.mp4": "default",
+      "plain-hd": "default",
+      youtube: "default",
+    });
+
+    // CLI and catalog requests have an edition selector and a size-only target.
+    const selected = planMediaExport({
+      sourceId: "badge", definition: media,
+      selector: { variantIds: ["default"], editionIds: ["landscape"] },
+      targets: ["1920x1080.mp4", "youtube", "1080x1080.mp4"],
+    });
+    expect(selected.renditions.map(r => r.coordinates.editionId)).toEqual(["landscape", "landscape"]);
+    expect(() => planMediaExport({
+      sourceId: "badge", definition: media,
+      selector: { variantIds: ["default"], editionIds: ["square"] }, targets: ["youtube"],
+    })).toThrow(expect.objectContaining({ code: "EXPORT_EDITION_NOT_SELECTED" }));
+
+    // Explicit editionId survives planning for both root ("default") and "landscape" at the same size.
+    const explicit = planMediaExport({
+      sourceId: "badge",
+      definition: media,
+      selector: { variantIds: ["default", "night"] },
+      targets: [
+        { kind: "custom", id: "root", width: 1920, height: 1080, format: "mp4", editionId: "default" },
+        { kind: "custom", id: "landscape", width: 1920, height: 1080, format: "mp4", editionId: "landscape" },
+        { kind: "custom", id: "landscape-720", width: 1280, height: 720, format: "mp4", editionId: "landscape" },
+      ],
+    });
+    expect(explicit.coordinates).toEqual([
+      { sourceId: "badge", variantId: "default", editionId: "landscape" },
+      { sourceId: "badge", variantId: "default", editionId: "default" },
+      { sourceId: "badge", variantId: "night", editionId: "landscape" },
+      { sourceId: "badge", variantId: "night", editionId: "default" },
+    ]);
+    expect(explicit.renditions.map((r) => [
+      r.coordinates.variantId,
+      r.coordinates.editionId,
+      r.coordinates.renditionId,
+      r.relativePath,
+    ])).toEqual([
+      ["default", "landscape", "landscape", "landscape.mp4"],
+      ["default", "landscape", "landscape-720", "landscape-720.mp4"],
+      ["default", "default", "root", "root.mp4"],
+      ["night", "landscape", "landscape", "night/landscape.mp4"],
+      ["night", "landscape", "landscape-720", "night/landscape-720.mp4"],
+      ["night", "default", "root", "night/root.mp4"],
+    ]);
+
+    // Same rendition id + canvas with different explicit editionId produces a distinct requestDigest.
+    const onlyDefault = planMediaExport({
+      sourceId: "badge",
+      definition: media,
+      selector: { variantIds: ["default"] },
+      targets: [{ kind: "custom", id: "cut", width: 1920, height: 1080, format: "mp4", editionId: "default" }],
+    });
+    const onlyLandscape = planMediaExport({
+      sourceId: "badge",
+      definition: media,
+      selector: { variantIds: ["default"] },
+      targets: [{ kind: "custom", id: "cut", width: 1920, height: 1080, format: "mp4", editionId: "landscape" }],
+    });
+    expect(onlyDefault.requestDigest).not.toBe(onlyLandscape.requestDigest);
+  });
+
+  it("rejects unknown, unsafe, or reserved edition identifiers", () => {
+    const media = video({
+      size: { width: 1920, height: 1080 },
+      duration: "2s",
+      editions: { landscape: { size: { width: 1920, height: 1080 } } },
+      render: renderHtml,
+    });
+
+    for (const editionId of ["missing", "root", "toString"]) {
+      expect(() => planMediaExport({
+        sourceId: "badge",
+        definition: media,
+        targets: [{ kind: "custom", id: "cut", width: 1920, height: 1080, format: "mp4", editionId }],
+      })).toThrowError(expect.objectContaining({ code: "EXPORT_EDITION_UNKNOWN" }));
+    }
+
+    for (const editionId of ["", " landscape ", "../escape", "CON"]) {
+      expect(() => planMediaExport({
+        sourceId: "badge",
+        definition: media,
+        targets: [{ kind: "custom", id: "cut", width: 1920, height: 1080, format: "mp4", editionId }],
+      })).toThrowError(expect.objectContaining({ code: "EXPORT_EDITION_INVALID" }));
+    }
+
+    expect(() => planMediaExport({
+      sourceId: "badge",
+      definition: image({
+        editions: { default: { size: { width: 800, height: 600 } } },
+        render: renderHtml,
+      }),
+      targets: ["800x600.png"],
+    })).toThrowError(expect.objectContaining({ code: "EXPORT_EDITION_INVALID" }));
+
+    expect(() => planMediaExport({
+      sourceId: "badge",
+      definition: image({
+        editions: {
+          Landscape: { size: { width: 1920, height: 1080 } },
+          landscape: { size: { width: 1080, height: 1920 } },
+        },
+        render: renderHtml,
+      }),
+      targets: ["1920x1080.png"],
+    })).toThrowError(expect.objectContaining({ code: "EXPORT_EDITION_INVALID" }));
+  });
 });

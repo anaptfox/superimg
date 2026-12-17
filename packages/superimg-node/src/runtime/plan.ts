@@ -38,29 +38,12 @@ export function prepareExportPlan(input: {
     appendEmptySelectorFindings(input.options, findings);
     const plan = planRuntimeExport(input, definition);
 
-    const requestedEditions = input.options.editionIds;
-    if (requestedEditions !== undefined) {
-      const known = new Set(["default", ...Object.keys(definition.editions ?? {})]);
-      for (const editionId of requestedEditions) {
-        if (!known.has(editionId)) {
-          findings.push(finding("EXPORT_EDITION_UNKNOWN", `Unknown media edition ${JSON.stringify(editionId)}`));
-        }
-      }
-    }
-    const renditions = plan.renditions.filter((rendition) =>
-      requestedEditions === undefined || requestedEditions.includes(rendition.coordinates.editionId)
-    ).map((rendition) => {
+    const renditions = plan.renditions.map((rendition) => {
       const selected = selectionForRendition(input.selections, rendition);
       return selected === undefined ? rendition : {
         ...rendition, data: selected.data, dataDigest: digestData(selected.data),
       };
     });
-    if (requestedEditions !== undefined && renditions.length === 0 && findings.length === 0) {
-      findings.push(finding(
-        "EXPORT_EDITION_NOT_SELECTED",
-        "No requested target selects one of the requested exact-aspect editions",
-      ));
-    }
     for (const rendition of renditions) {
       if (!supportsFormat(input.capabilities, rendition.format)) {
         findings.push(Object.freeze({
@@ -90,7 +73,7 @@ export function prepareExportPlan(input: {
     });
   } catch (error) {
     findings.push(finding(
-      "EXPORT_PLAN_INVALID",
+      error instanceof ExportPlannerError ? error.code : "EXPORT_PLAN_INVALID",
       error instanceof Error ? error.message : "Export targets could not be planned",
     ));
     return Object.freeze({ findings: Object.freeze(findings) });
@@ -132,6 +115,7 @@ function planRuntimeExport(
     selector: {
       ...(input.options.entryIds !== undefined ? { entryIds: input.options.entryIds } : {}),
       ...(input.options.variantIds !== undefined ? { variantIds: input.options.variantIds } : {}),
+      ...(input.options.editionIds !== undefined ? { editionIds: input.options.editionIds } : {}),
     },
     ...(at !== undefined ? { stillFrame: { kind: "at" as const, at } } : {}),
   });
@@ -157,9 +141,6 @@ function appendEmptySelectorFindings(options: ExportOptions, findings: RuntimeFi
   }
   if (options.variantIds?.length === 0) {
     findings.push(finding("EXPORT_VARIANT_SELECTOR_EMPTY", "variantIds must contain at least one variant when provided"));
-  }
-  if (options.editionIds?.length === 0) {
-    findings.push(finding("EXPORT_EDITION_SELECTOR_EMPTY", "editionIds must contain at least one edition when provided"));
   }
 }
 
@@ -225,6 +206,7 @@ function exportTarget(target: string | ExportRenditionRequest): string | CustomD
     width: target.width,
     height: target.height,
     format: target.format,
+    ...(target.editionId === undefined ? {} : { editionId: target.editionId }),
     ...(target.encoding === undefined ? {} : { encoding: target.encoding }),
   };
 }

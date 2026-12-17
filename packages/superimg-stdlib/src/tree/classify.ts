@@ -1,5 +1,6 @@
 //! Which trees (and delivery config) cannot be painted by `lowerSvg`.
 
+import { vectorGradientIds } from "./display-list.js";
 import { isMediaElement } from "./h.js";
 import type { MediaChild, MediaElement, MediaNode } from "./node-types.js";
 import {
@@ -44,7 +45,7 @@ function nonBlank(values: readonly unknown[] | null | undefined): boolean {
   return !!values?.some((value) => typeof value === "string" && value.trim().length > 0);
 }
 
-function walk(el: MediaElement, reasons: BrowserReason[], allowNativeVideo: boolean): void {
+function walk(el: MediaElement, reasons: BrowserReason[], allowNativeVideo: boolean, gradients?: () => ReadonlySet<string>): void {
   if (el.type === "foreignObject") reasons.push(reason(el, "foreignObject"));
   if (el.type === "Html" || el.type === "Plate") {
     reasons.push(reason(el, el.type));
@@ -65,7 +66,13 @@ function walk(el: MediaElement, reasons: BrowserReason[], allowNativeVideo: bool
   for (const key of paint.unsupportedStyle) reasons.push(reason(el, `style:${key}`));
   if (paint.blendModeInvalid) reasons.push(reason(el, "blendMode"));
   if (paint.opacityInvalid) reasons.push(reason(el, "style:opacity"));
-  if (paint.gradientInvalid) reasons.push(reason(el, "gradient"));
+  if (paint.gradientInvalid) {
+    const fill = typeof el.props.fill === "string" ? el.props.fill.trim() : "";
+    const ref = /^url\(\s*#([^)]+)\s*\)$/i.exec(fill)?.[1]?.trim();
+    const localPaint = gradients && el.props.gradient === undefined &&
+      (fill.toLowerCase() === "none" || (ref && gradients().has(ref)));
+    if (!localPaint) reasons.push(reason(el, "gradient"));
+  }
   if (paint.borderInvalid) reasons.push(reason(el, "border"));
   if (paint.radiusInvalid) reasons.push(reason(el, "radius"));
   if (el.props.kenBurns != null && el.props.kenBurns !== false) reasons.push(reason(el, "kenBurns"));
@@ -74,15 +81,19 @@ function walk(el: MediaElement, reasons: BrowserReason[], allowNativeVideo: bool
     reasons.push(reason(el, "filter"));
   }
 
-  for (const child of el.children) visit(child, reasons, allowNativeVideo);
+  if (el.type === "Vector") {
+    let ids: ReadonlySet<string> | undefined;
+    gradients = () => ids ??= vectorGradientIds(el);
+  }
+  for (const child of el.children) visit(child, reasons, allowNativeVideo, gradients);
 }
 
-function visit(child: MediaChild, reasons: BrowserReason[], allowNativeVideo: boolean): void {
+function visit(child: MediaChild, reasons: BrowserReason[], allowNativeVideo: boolean, gradients?: () => ReadonlySet<string>): void {
   if (Array.isArray(child)) {
-    child.forEach((entry) => visit(entry, reasons, allowNativeVideo));
+    child.forEach((entry) => visit(entry, reasons, allowNativeVideo, gradients));
     return;
   }
-  if (isMediaElement(child)) walk(child, reasons, allowNativeVideo);
+  if (isMediaElement(child)) walk(child, reasons, allowNativeVideo, gradients);
 }
 
 function collectBrowserReasons(tree: MediaNode, config: NeedsBrowserConfig | undefined, allowNativeVideo: boolean): BrowserReason[] {

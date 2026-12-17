@@ -9,7 +9,7 @@ import os from 'node:os';
 import { existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { rolldown } from 'rolldown';
-import { chromium } from 'playwright';
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import { prepareRuntimeBundle } from './runtime-browser.mjs';
 import { exclusiveDirectory } from './run-support.mjs';
 const root = resolve(import.meta.dirname, '../../..');
@@ -114,8 +114,7 @@ if (process.argv.includes('--graph')) {
   await new Promise((done, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', done); });
   let browser;
   try {
-    if (process.env.SUPERIMG_BROWSERS_PATH) process.env.PLAYWRIGHT_BROWSERS_PATH = process.env.SUPERIMG_BROWSERS_PATH;
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const page = await browser.newPage();
     const errors = []; page.on('pageerror', e => errors.push(String(e)));
     await page.goto(`http://127.0.0.1:${server.address().port}`);
@@ -124,10 +123,8 @@ if (process.argv.includes('--graph')) {
       await page.evaluate(() => Object.defineProperty(Uint8Array.prototype, 'toBase64', { configurable: true, value: undefined }));
     }
     const nativeBase64 = await page.evaluate(() => typeof Uint8Array.prototype.toBase64 === 'function');
-    const cdp = await page.context().newCDPSession(page);
     const runs = [];
-    for (const rate of [1, 4]) {
-      await cdp.send('Emulation.setCPUThrottlingRate', { rate });
+    for (const rate of [1]) {
       runs.push({ rate, results: await page.evaluate(() => globalThis.reviewLoadingDx([1024, 65536, 1048576, 4194304])) });
     }
     if (errors.length) throw Error(errors.join('\n'));

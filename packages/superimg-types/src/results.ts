@@ -94,9 +94,6 @@ export interface SourceLocation {
  * literals while still accepting codes owned by other packages.
  */
 export type SuperImgErrorCode =
-  | "CHROMIUM_MISSING"
-  | "CHROMIUM_LAUNCH_DENIED"
-  | "CHROMIUM_INSTALL_FAILED"
   | "RUNTIME_INFRASTRUCTURE_ERROR"
   | "RUNTIME_DISPOSED"
   | "CAPABILITY_UNAVAILABLE"

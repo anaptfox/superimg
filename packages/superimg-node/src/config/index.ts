@@ -387,15 +387,21 @@ export async function prepareProjectExtensionsFromConfig(
   const packRegistry = createRegistry(SUPERIMG_DATA_PACK_KINDS, resolvedPacks);
   const pluginHost = createSuperImgPluginHost({ projectRoot: root });
 
-  for (const lib of config.libs ?? []) {
-    const reg = lib.toPluginRegistration();
-    if (reg) await pluginHost.registerPlugin(reg);
-  }
-
-  for (const pluginEntry of config.plugins ?? []) {
-    if (!isRolldownPluginEntry(pluginEntry)) {
-      await pluginHost.registerPlugin(pluginEntry);
+  try {
+    for (const lib of config.libs ?? []) {
+      const reg = lib.toPluginRegistration();
+      if (reg) await pluginHost.registerPlugin(reg);
     }
+
+    for (const pluginEntry of config.plugins ?? []) {
+      if (!isRolldownPluginEntry(pluginEntry)) {
+        await pluginHost.registerPlugin(pluginEntry);
+      }
+    }
+  } catch (error) {
+    // Release every runner (and its temporary images) registered before the failure.
+    await pluginHost.close();
+    throw error;
   }
 
   const bundlerPlugins = collectProjectBundlerPlugins(config, { includeRawQuery: false });

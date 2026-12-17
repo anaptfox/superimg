@@ -10,7 +10,8 @@ export interface NodeEditPreviewOptions {
   readonly adapter?: {
     readonly fetch?: typeof globalThis.fetch;
     readonly defaultFonts?: InitOptions["defaultFonts"];
-    readonly poolStillPages?: boolean;
+    readonly renderer?: NonNullable<InitOptions["renderer"]>;
+    readonly htmlSurface?: NonNullable<InitOptions["htmlSurface"]>;
   };
 }
 

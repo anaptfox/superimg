@@ -63,6 +63,12 @@ describe("createTextMeasurer", () => {
 
 describe("nonbreaking units", () => {
   const exact = { measure: (text: string, request: { fontSize: number }) => ({ width: Array.from(text).length * request.fontSize, ascent: request.fontSize * 0.8, descent: request.fontSize * 0.2, exact: true }) };
+  it("keeps an exact fit after fractional width rounding", () => {
+    const opts = { fontSize: 10, measurer: exact };
+    expect(wrapText("5 stages", 80 - 1e-14, opts).lines).toHaveLength(1);
+    expect(wrapText("5 stages", 79.999, opts).lines).toHaveLength(2);
+  });
+
   it.each(["\u00a0", "\u202f"])("preserves %j inside an unbreakable number and unit", (space) => {
     const unit = `5${space}fl${space}oz`;
     const lines = wrapText(`Take ${unit} now`, 45, { fontSize: 10, measurer: exact }).lines;

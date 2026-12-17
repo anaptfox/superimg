@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { rolldown } from "rolldown";
-import { chromium, type Browser, type Page } from "playwright";
+import { launchWebKit, type Browser, type Page } from "../../../scripts/webkit-runner.mjs";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 const repoRoot = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..");
@@ -15,7 +15,7 @@ let origin = "";
 let root = "";
 let font: Buffer;
 
-describe("interactive foundation through built public entries", { timeout: 60_000 }, () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("interactive foundation through built public entries", { timeout: 60_000 }, () => {
   beforeAll(async () => {
     root = await mkdtemp(join(tmpdir(), "superimg-interactive-foundation-"));
     const bundle = await rolldown({
@@ -72,7 +72,7 @@ describe("interactive foundation through built public entries", { timeout: 60_00
     const address = server.address();
     if (!address || typeof address === "string") throw new Error("Expected TCP fixture server");
     origin = `http://127.0.0.1:${address.port}`;
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
   });
 
   afterAll(async () => {

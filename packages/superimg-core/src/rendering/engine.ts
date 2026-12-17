@@ -69,15 +69,26 @@ function truncateForError(data: unknown, maxDepth = 2): unknown {
  * Safely render a template, wrapping errors with frame/time context plus
  * sourcemap-mapped source location and code frame when a bundle is available.
  */
+import { decideFrameLane } from "./render-frame.js";
+
 function safeRender(
   template: TemplateModule,
   ctx: RenderContext,
   templateName?: string,
   bundle?: TemplateBundle,
   measurer?: TextMeasurer,
+  nativePaint?: Parameters<typeof decideFrameLane>[3],
 ): string {
   try {
-    return lowerRenderOutput(template.render(ctx), template.medium, {
+    const output = template.render(ctx);
+    if (nativePaint) {
+      const decision = decideFrameLane({ ...template, animated: false }, output, {
+        width: ctx.width, height: ctx.height, ...(measurer ? { measurer } : {}),
+      }, nativePaint);
+      if (!decision.svg) throw new Error("Unsupported native paint: " + decision.browserReasons.map(r => r.reason).join(", "));
+      return decision.svg;
+    }
+    return lowerRenderOutput(output, template.medium, {
       width: ctx.width,
       height: ctx.height,
       ...(measurer !== undefined ? { measurer } : {}),
@@ -129,7 +140,7 @@ export interface CreateRenderPlanOptions extends RenderExecutionOptions {
   >;
   /**
    * Fetch Google font specs to bytes. Always on for SVG.
-   * Set for Blitz HTML so Parley can register faces. Chromium still receives
+   * Enable for native rasterization and Blitz. Document hosts receive
    * Google specs as `<link>` tags plus data-URL @font-face for local and bundled faces.
    */
   resolveFontBytes?: boolean;
@@ -246,7 +257,7 @@ export async function createRenderPlan(
   const resolveResult = applied.resolved;
   let planData = applied.data;
 
-  // Google specs stay on the plan for Chromium <link> tags. Local faces and
+  // Google specs stay on the plan for HTML <link> tags. Local faces and
   // bundled Inter are embedded as data-URL @font-face so html output does not
   // depend on fonts installed on the machine.
   const declared = [...(globalFonts ?? []), ...(template.config?.fonts ?? [])];
@@ -639,13 +650,14 @@ export async function executeRenderPlan<TFrame>(
 
       // template.render() — throws TemplateRuntimeError (mapped via sourcemap)
       const t1 = profile ? performance.now() : 0;
-      const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer);
+      const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer,
+              renderer.input === "svg" ? { ...(background !== undefined ? { background } : {}), ...(watermark !== undefined ? { watermark } : {}) } : undefined);
       throwIfExecutionCancelled(callbacks);
 
       // SVG medium: rasterize the markup string directly (no HTML shell).
-      // HTML medium: wrap with background/watermark for Chromium capture.
+      // HTML medium: wrap with background/watermark for document hosts.
       let compositeHtml: string;
-      if (plan.medium === "svg") {
+      if (plan.medium === "svg" || renderer.input === "svg") {
         compositeHtml = html;
       } else {
         try {
@@ -664,7 +676,7 @@ export async function executeRenderPlan<TFrame>(
       const htmlHash = mode === 'frame' ? hashString(compositeHtml) : null;
       const isDuplicate = mode === 'frame' && htmlHash === prevHtmlHash && prevCapturedFrame !== null;
 
-      // renderer.captureFrame — Playwright/canvas/Blitz layer.
+      // renderer.captureFrame — host capture layer.
       let capturedFrame: TFrame;
       if (isDuplicate) {
         capturedFrame = prevCapturedFrame!;
@@ -892,10 +904,11 @@ export async function executeRenderPlanParallel<TFrame>(
             );
 
             const t1 = profile ? performance.now() : 0;
-            const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer);
+            const html = safeRender(template, ctx, plan.coordinates.sourceId, plan.bundle, planMeasurer,
+              renderer.input === "svg" ? { ...(background !== undefined ? { background } : {}), ...(watermark !== undefined ? { watermark } : {}) } : undefined);
             throwIfExecutionCancelled(callbacks);
             let compositeHtml: string;
-            if (plan.medium === "svg") {
+            if (plan.medium === "svg" || renderer.input === "svg") {
               compositeHtml = html;
             } else {
               try {

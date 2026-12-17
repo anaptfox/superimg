@@ -42,9 +42,9 @@
   "sideEffects": true,
   "dependencies": {
     "@clack/prompts": "^1.9.0",
-    "@foxworth/boundary": "^0.2.0",
+    "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
-    "@foxworth/sigil": "^0.1.0",
+    "@foxworth/sigil": "^0.5.0-rc.2",
     "@foxworth/superimg-interactions": "workspace:*",
     "@foxworth/superimg-node": "workspace:*",
     "@hono/node-server": "catalog:",
@@ -61,14 +61,13 @@
     "mediabunny": "catalog:",
     "oxc-parser": "catalog:",
     "picocolors": "^1.1.1",
-    "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
-    "three": "0.187.0",
     "ws": "^8.23.0"
   },
   "optionalDependencies": {
-    "@babel/code-frame": "^8.0.6"
+    "@babel/code-frame": "^8.0.6",
+    "@resvg/resvg-js": "^2.6.2"
   },
   "peerDependencies": {
     "@foxworth/superimg": "workspace:*"
@@ -82,7 +81,6 @@
     "@superimg/interactions": "workspace:*",
     "@superimg/interactive": "workspace:*",
     "@superimg/node": "workspace:*",
-    "@superimg/playwright": "workspace:*",
     "@superimg/skill": "workspace:*",
     "@superimg/types": "workspace:*",
     "@types/ws": "^8.18.2"

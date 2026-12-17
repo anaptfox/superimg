@@ -54,6 +54,7 @@ export async function runPluginCommand(
           realizedExports: p.realizedExports,
           sees: p.receipt.sees,
           does: p.receipt.does,
+          receipt: p.receipt,
         })),
       };
       if (options.json) writeJson(output);

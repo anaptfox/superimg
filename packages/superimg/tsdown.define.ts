@@ -21,6 +21,7 @@ export default defineConfig({
     transcript: "src/transcript.ts",
     charts: "src/index.charts.ts",
     testing: "src/testing.ts",
+    pixel: "src/pixel.ts",
     "display-list": "src/display-list.ts",
     review: "src/index.review.ts",
     protocol: "src/index.protocol.ts",

@@ -17,6 +17,7 @@ import {
   getTrackFactory,
   type StaticStdlib,
 } from "../shared/stdlib.js";
+import { getEdgeStdlib } from "../shared/stdlib-edge.js";
 import { bindStdTiming } from "../shared/bind-std-timing.js";
 import { createFrameTime, createTimeline } from "../shared/create-timeline.js";
 import type { DirectorContext, DirectorInstrument } from "@superimg/stdlib/director";
@@ -209,6 +210,103 @@ export function createRenderContext(
 
     ...(reducedMotion !== undefined ? { reducedMotion } : {}),
   };
+}
+
+export interface PreparedRenderContextOptions<TData = Record<string, unknown>> {
+  readonly width: number;
+  readonly height: number;
+  /** Frames per second (default `30`). */
+  readonly fps?: number;
+  /** Zero-based frame index. Derived from `timeSeconds * fps` when omitted. */
+  readonly frame?: number;
+  /** Exact scene-local time in seconds. Overrides `timeline.seconds` when provided. */
+  readonly timeSeconds?: number;
+  /** Total timeline frames (default derived from `durationSeconds * fps`, or `max(1, frame + 1)`). */
+  readonly totalFrames?: number;
+  /** Total timeline duration in seconds (default `8` when neither `totalFrames` nor `durationSeconds` is given). */
+  readonly durationSeconds?: number;
+  readonly data?: TData;
+  readonly assets?: Record<string, AssetMeta>;
+  readonly assetResolver?: (filename: string) => string;
+  readonly designWidth?: number;
+  readonly measureText?: RenderContext["measureText"];
+  readonly loop?: boolean;
+  readonly reducedMotion?: boolean;
+  readonly sceneId?: string;
+  readonly sceneIndex?: number;
+  readonly sceneStartFrame?: number;
+  readonly report?: ReportFact;
+  /** Optional custom prepared stdlib; defaults to `getEdgeStdlib()` (director + track ready). */
+  readonly preparedStdlib?: StaticStdlib;
+}
+
+/**
+ * Create a `RenderContext` with `ctx.director()`, `ctx.track()`, and all sync
+ * stdlib capabilities pre-wired out of the box (no manual stdlib preparation).
+ */
+export function createPreparedRenderContext<TData = Record<string, unknown>>(
+  options: PreparedRenderContextOptions<TData>,
+): RenderContext<TData> {
+  const fps = options.fps ?? 30;
+  if (!Number.isFinite(fps) || fps <= 0) {
+    throw new RangeError("createPreparedRenderContext: fps must be a positive finite number");
+  }
+  const timeSeconds =
+    options.timeSeconds !== undefined
+      ? Math.max(0, options.timeSeconds)
+      : Math.max(0, (options.frame ?? 0) / fps);
+  const frame =
+    options.frame !== undefined
+      ? Math.max(0, Math.round(options.frame))
+      : Math.max(0, Math.round(timeSeconds * fps));
+  const durationSeconds =
+    options.durationSeconds !== undefined
+      ? options.durationSeconds
+      : options.totalFrames !== undefined
+        ? options.totalFrames / fps
+        : Math.max(8, timeSeconds + 1 / fps);
+  const totalFrames =
+    options.totalFrames !== undefined
+      ? Math.max(1, Math.round(options.totalFrames))
+      : Math.max(1, Math.round(durationSeconds * fps));
+
+  const timelineOverride: Timeline | undefined =
+    options.timeSeconds !== undefined
+      ? {
+          frame,
+          fps,
+          seconds: timeSeconds,
+          durationSeconds,
+          totalFrames,
+          progress: durationSeconds > 0 ? Math.max(0, Math.min(1, timeSeconds / durationSeconds)) : 0,
+        }
+      : undefined;
+
+  return createRenderContext(
+    frame,
+    fps,
+    totalFrames,
+    options.width,
+    options.height,
+    (options.data ?? {}) as Record<string, unknown>,
+    options.assets ?? {},
+    options.assetResolver,
+    options.designWidth,
+    undefined,
+    options.sceneId !== undefined || options.sceneIndex !== undefined || options.sceneStartFrame !== undefined
+      ? {
+          ...(options.sceneId !== undefined ? { sceneId: options.sceneId } : {}),
+          ...(options.sceneIndex !== undefined ? { sceneIndex: options.sceneIndex } : {}),
+          ...(options.sceneStartFrame !== undefined ? { sceneStartFrame: options.sceneStartFrame } : {}),
+        }
+      : undefined,
+    options.preparedStdlib ?? getEdgeStdlib(),
+    options.measureText,
+    timelineOverride,
+    options.loop ?? false,
+    options.report ?? ignoreFact,
+    options.reducedMotion,
+  ) as RenderContext<TData>;
 }
 
 const ignoreFact: ReportFact = () => {};

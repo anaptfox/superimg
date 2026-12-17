@@ -36,6 +36,7 @@ export {
   MAX_RELEASE_BYTES,
   nearestKey,
   readRelease,
+  readReviewedContribution,
   releaseDigest,
   resolvePackOrder,
 } from "./packs.js";
@@ -59,11 +60,18 @@ export type {
 } from "./media-lib.js";
 
 export {
+  attributeProposals,
   createSuperImgPluginHost,
   resolveContainedProjectFile,
 } from "./host.js";
 export type {
   SuperImgPluginAskContext,
+  SuperImgPluginAskSelection,
+  SuperImgPluginSourceImports,
+  SuperImgPluginHelpers,
+  SuperImgPluginAdapter,
+  SuperImgPluginStepOptions,
+  SuperImgPluginStepResult,
   RegisterSuperImgPluginOptions,
   SuperImgPluginInfo,
   SuperImgTransformResult,

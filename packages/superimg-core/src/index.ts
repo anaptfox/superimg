@@ -66,6 +66,7 @@ export { createNativeRuntime, installNativeRuntime, decodeBase64 } from "./nativ
 export * from "./rendering/runtime-info.js";
 export * from "./shared/stdlib-capabilities.js";
 export * from "./shared/stdlib-edge.js";
+export type { StaticStdlib } from "./shared/stdlib.js";
 export * from "./inspection/html-semantics.js";
 export * from "./inspection/loop-seam.js";
 export * from "./html/contact-sheet.js";
@@ -85,6 +86,7 @@ export {
   SUPERIMG_INSPECTION_VERSION,
 } from "./runtime/outline.js";
 export {
+  inspectPixels,
   inspectMotion,
   renderContactSheet,
   checkCraft,
@@ -92,6 +94,7 @@ export {
   diffTrajectories,
   verify,
 } from "./critique/craft-review.js";
+export type { PixelCheck, PixelCheckReport, PixelInspection, PixelChange, PixelInvariant } from "./critique/pixel-review.js";
 export type {
   TemporalCraftCode,
   AudioCraftCode,

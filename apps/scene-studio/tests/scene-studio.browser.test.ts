@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { chromium, type Browser, type BrowserContext, type Page } from "playwright";
+import { launchWebKit, type Browser, type BrowserContext, type Page } from "../../../scripts/webkit-runner.mjs";
 import { createServer, type ViteDevServer } from "vite";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -22,7 +22,7 @@ beforeAll(async () => {
     throw new Error("Scene Studio Vite server did not expose a TCP address");
   }
   baseUrl = `http://127.0.0.1:${address.port}`;
-  browser = await chromium.launch({ headless: true });
+  browser = await launchWebKit({ headless: true });
 });
 
 afterAll(async () => {
@@ -100,7 +100,7 @@ async function viewTransitionCount(page: Page): Promise<number> {
   );
 }
 
-describe("Scene Studio in Chromium", () => {
+describe("Scene Studio in WebKit", () => {
   it("opens as a finished artwork backed by the semantic wallet graph", async () => {
     const { context, page, errors } = await openStudio();
     try {

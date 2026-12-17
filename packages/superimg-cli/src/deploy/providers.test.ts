@@ -7,7 +7,6 @@ describe("deploy OCI plan (cli integration surface)", () => {
       imageName: "superimg-render",
       profile: "node",
       nodeVersion: "26.13.1",
-      playwrightVersion: "1.65.0",
     });
     const files = materializeDeployPlan(plan);
     expect(files["Dockerfile"]).toBeTruthy();
@@ -25,7 +24,6 @@ describe("deploy OCI plan (cli integration surface)", () => {
       imageName: "superimg-render",
       profile: "node-media",
       nodeVersion: "26.13.1",
-      playwrightVersion: "1.65.0",
       withFfmpeg: true,
     });
     const files = materializeDeployPlan(plan);

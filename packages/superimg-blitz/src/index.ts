@@ -206,3 +206,24 @@ export class BlitzRasterizer implements Rasterizer<Uint8Array> {
     this.engine = null;
   }
 }
+
+/** An explicit, isolated HTML leaf for a native parent. Never fetch author URLs
+ * or read local files through the standalone rasterizer's URL inliner. */
+export function blitz(): import("@superimg/types").HtmlSurfaceProvider {
+  return {
+    async rasterize({ html, width, height, seconds, signal }) {
+      signal?.throwIfAborted();
+      if (/<(?:script|iframe|canvas|video|object|embed)\b|@import\b/i.test(html)) {
+        throw new TypeError("Blitz surfaces require static, self-contained HTML");
+      }
+      const Engine = await loadEngineCtor();
+      const engine = new Engine(width, height);
+      try {
+        signal?.throwIfAborted();
+        return engine.rasterizePng(wrapHtmlForViewport(html, width, height), seconds);
+      } finally {
+        engine.free();
+      }
+    },
+  };
+}

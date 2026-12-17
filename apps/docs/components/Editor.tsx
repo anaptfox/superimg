@@ -8,6 +8,7 @@ import {
   VideoControls,
   usePlayerShortcuts,
   type ExportOptions,
+  type PlayerProps,
 } from "@foxworth/superimg/react";
 import { Player } from "@foxworth/superimg/react";
 import { useCompiledMedia } from "@foxworth/superimg/react/compile";
@@ -202,6 +203,20 @@ export default define({
 
 const DURATION_OPTIONS = [1, 3, 5, 10, 15, 30];
 
+type PlayerData = NonNullable<PlayerProps["data"]>;
+
+// DataForm exposes arbitrary records. The player and export session share JSON inputs.
+function isPlayerData(value: Record<string, unknown>): value is PlayerData {
+  function valid(item: unknown): boolean {
+    if (item === null || typeof item === "string" || typeof item === "boolean") return true;
+    if (typeof item === "number") return Number.isFinite(item);
+    if (Array.isArray(item)) return item.every(valid);
+    return typeof item === "object" && Object.getPrototypeOf(item) === Object.prototype &&
+      Object.values(item).every(valid);
+  }
+  return valid(value);
+}
+
 interface EditorProps {
   exampleId?: string;
 }
@@ -221,7 +236,7 @@ export default function Editor({ exampleId }: EditorProps) {
   const [code, setCode] = useState(() => initialEditorCode(exampleId));
   const [activeExampleId, setActiveExampleId] = useState<string | undefined>(exampleId);
   const [dataPanelOpen, setDataPanelOpen] = useState(true);
-  const [formData, setFormData] = useState<Record<string, unknown>>({});
+  const [formData, setFormData] = useState<PlayerData>({});
   const [duration, setDuration] = useState(5);
   const [looping, setLooping] = useState(true);
   const [examplesOpen, setExamplesOpen] = useState(false);
@@ -338,7 +353,7 @@ export default function Editor({ exampleId }: EditorProps) {
   }, [exportRequested, session.store]);
 
   const handleDataChange = (newData: Record<string, unknown>) => {
-    setFormData(newData);
+    if (isPlayerData(newData)) setFormData(newData);
   };
 
   const handleExport = useCallback(

@@ -141,8 +141,7 @@ pnpm exec superimg check hello-world
 pnpm exec superimg inspect still hello-world --at 1s
 ```
 
-Install Chromium only on `CHROMIUM_MISSING`. `CHROMIUM_LAUNCH_DENIED` indicates an
-installed binary blocked from launching. Video export needs a supported encoder;
+Video export needs a supported encoder;
 install `node-av` and its matching platform binary when doctor reports it missing.
 JPEG/WebP require the optional Sharp encoder to be available to the runtime.
 

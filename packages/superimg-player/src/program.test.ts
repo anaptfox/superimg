@@ -574,9 +574,12 @@ describe("Program operation state", () => {
   it("supports headless ProgramPlayer implementations without hostElement or container", async () => {
     const headless: import("./program.js").ProgramPlayer = {
       load: async () => success,
-      update: () => {},
-      seek: () => {},
-      getState: () => ({ currentFrame: 0, totalFrames: 10, fps: 10, playing: false, duration: 1, progress: 0 }),
+      update: async () => {},
+      seek: async () => {},
+      getState: () => ({
+        ...size, medium: "html", animated: true, isReady: true, isPlaying: false, isScrubbing: false,
+        currentFrame: 0, totalFrames: 10, fps: 10, duration: 1, progress: 0,
+      }),
     };
     const session = present(headless, story(), { mode: "manual", size, fps: 10 });
     await session.ready;

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { performance } from "node:perf_hooks";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import { rolldown } from "rolldown";
 import sharp from "sharp";
 
@@ -72,15 +72,15 @@ function comparePixels(a, b, threshold) {
   };
 }
 
-const run = await createBenchmarkRun({ kind: "browser", packageRoot, repoRoot, harness: new URL(import.meta.url), harnessFiles: [new URL("./hmr-acceptance.mjs", import.meta.url), new URL("../fixtures/browser-entry.ts", import.meta.url), new URL("../fixtures/browser-capture.ts", import.meta.url)], workload: { viewport: { width: 640, height: 480, dpr: 1 }, captureSamples: 20, hmrSamples: 5, browser: "installed Chromium; normal CPU", inspectionSurface: "dev-preview", hmrEvidence: "one guarded viewport PNG per accepted marker; same-byte media crop; stale syntax-failure diagnostics" }, buildPaths: (await readdir(join(repoRoot, "packages"))).map(name => `packages/${name}/dist`) });
+const run = await createBenchmarkRun({ kind: "browser", packageRoot, repoRoot, harness: new URL(import.meta.url), harnessFiles: [new URL("./hmr-acceptance.mjs", import.meta.url), new URL("../fixtures/browser-entry.ts", import.meta.url), new URL("../fixtures/browser-capture.ts", import.meta.url)], workload: { viewport: { width: 640, height: 480, dpr: 1 }, captureSamples: 20, hmrSamples: 5, browser: "installed WebKit; normal CPU", inspectionSurface: "dev-preview", hmrEvidence: "one guarded viewport PNG per accepted marker; same-byte media crop; stale syntax-failure diagnostics" }, buildPaths: (await readdir(join(repoRoot, "packages"))).map(name => `packages/${name}/dist`) });
 let browser;
 let page;
 try {
 const launchStarted = performance.now();
-browser = await chromium.launch();
+browser = await launchWebKit();
 if (run.baseline) assertCompatibleBaseline({ identity: run.identity, browserVersion: browser.version() }, run.baseline);
-console.error("browser: chromium launched");
-const chromiumLaunchMs = performance.now() - launchStarted;
+console.error("browser: webkit launched");
+const webkitLaunchMs = performance.now() - launchStarted;
 page = await browser.newPage({ viewport: { width: 640, height: 480 }, deviceScaleFactor: 1 });
 const browserCode = await browserBundle();
 const setupBenchPage = async () => {
@@ -116,11 +116,11 @@ for (const kind of ["opaque", "alpha", "svg", "transform", "image", "media"]) {
   await page.evaluate((fixture) => window.__superimgBench.setFixture(fixture), kind);
   const snap = await page.evaluate((fixture) => window.__superimgBench.captureSnap(fixture), kind);
   const png = await page.locator("#fixture > :first-child").screenshot({ type: "png", omitBackground: true });
-  const playwrightRaw = await sharp(png).ensureAlpha().raw().toBuffer();
+  const viewportRaw = await sharp(png).ensureAlpha().raw().toBuffer();
   parity[kind] = {
     width: snap.width,
     height: snap.height,
-    ...comparePixels(Uint8Array.from(snap.data), playwrightRaw, budgets.parity.channelThreshold),
+    ...comparePixels(Uint8Array.from(snap.data), viewportRaw, budgets.parity.channelThreshold),
   };
 }
 console.error("browser: runtime parity measured");
@@ -129,15 +129,15 @@ const svgMarkup = await page.locator("#fixture svg").evaluate((element) => eleme
 if (svgMarkup) {
   const { rasterize } = await import(join(repoRoot, "packages/superimg-core/dist/rendering/resvg-rasterizer.node.js"));
   const resvgPng = await rasterize(svgMarkup, { width: 320, height: 180, background: "white" });
-  const playwrightPng = await page.locator("#fixture svg").screenshot({ type: "png", omitBackground: true });
-  const [resvgRaw, playwrightRaw] = await Promise.all([
+  const viewportPng = await page.locator("#fixture svg").screenshot({ type: "png", omitBackground: true });
+  const [resvgRaw, viewportRaw] = await Promise.all([
     sharp(resvgPng).ensureAlpha().raw().toBuffer(),
-    sharp(playwrightPng).ensureAlpha().raw().toBuffer(),
+    sharp(viewportPng).ensureAlpha().raw().toBuffer(),
   ]);
-  parity.resvgSvg = { width: 320, height: 180, ...comparePixels(resvgRaw, playwrightRaw, budgets.parity.channelThreshold) };
+  parity.resvgSvg = { width: 320, height: 180, ...comparePixels(resvgRaw, viewportRaw, budgets.parity.channelThreshold) };
 }
 console.error("browser: Resvg parity measured");
-await run.checkpoint({ chromiumLaunchMs, headlessCaptureRaw: captureMs, parity });
+await run.checkpoint({ webkitLaunchMs, headlessCaptureRaw: captureMs, parity });
 
 // End-to-end HMR ends only when the real preview accepts matching compiled
 // source and presents the marker inside its committed media iframe.
@@ -225,8 +225,8 @@ browser = undefined;
 const result = {
   schemaVersion: 0,
   recordedAt: new Date().toISOString(),
-  environment: { node: process.version, platform: `${process.platform}-${process.arch}`, browser: "chromium" },
-  chromiumLaunchMs: +chromiumLaunchMs.toFixed(2),
+  environment: { node: process.version, platform: `${process.platform}-${process.arch}`, browser: "webkit" },
+  webkitLaunchMs: +webkitLaunchMs.toFixed(2),
   player: { firstFrameMs: +player.firstFrameMs.toFixed(2), scrub: summarize(player.scrubMs) },
   snapdom: { coldMs: +snapdom.coldMs.toFixed(2), warm: summarize(snapdom.warmMs) },
   headlessCapture: summarize(captureMs),
@@ -244,7 +244,7 @@ if (check) {
   const upper = stats => stats.p95 ?? stats.max;
   const tailLabel = stats => stats.p95 === undefined ? "quick maximum (legacy p95 ceiling)" : "p95";
   const timing = [
-    ["Chromium launch", result.chromiumLaunchMs, budgets.browser.chromiumLaunchMs],
+    ["WebKit launch", result.webkitLaunchMs, budgets.browser.webkitLaunchMs],
     ["player first frame", result.player.firstFrameMs, budgets.browser.playerFirstFrameP95Ms],
     [`player scrub ${tailLabel(result.player.scrub)}`, upper(result.player.scrub), budgets.browser.playerScrubP95Ms],
     [`SnapDOM warm ${tailLabel(result.snapdom.warm)}`, upper(result.snapdom.warm), budgets.browser.snapdomWarmP95Ms],

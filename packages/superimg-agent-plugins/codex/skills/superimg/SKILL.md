@@ -3,7 +3,7 @@ name: superimg
 description: >
   Create deterministic video, image, SVG, Open Graph, collection, responsive,
   interactive, and export workflows with SuperImg *.media.ts programs.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg
@@ -46,13 +46,28 @@ export default video({
 
 In timed renders, use `ctx.globalFrame` for the zero-based frame across the entire video and `ctx.timeline.frame` for the scene-local frame.
 
-Never build manual `BEAT` / `T` timestamp tables. Use `ctx.director()` for both simple phase layouts (`enter` / `hold` / `exit`) and multi-act or overlapping cue windows in seconds:
+Never build manual `BEAT` / `T` timestamp tables. Use `ctx.director()` for scene-local phases (`enter` / `hold` / `exit`) and overlapping cue windows, or share a semantic `timeline(fps, layout)` + `storyboard({ question, beats })` from `@foxworth/superimg/stdlib` across multi-beat films, audio cues, and verification ranges:
 
 ```ts
-// Simple phase layout
-const t = ctx.director({ enter: "0.6s", hold: "2s", exit: "0.4s" });
+import { timeline, storyboard } from "@foxworth/superimg/stdlib";
 
-// Multi-act & overlapping cue windows in seconds
+// Shared semantic timeline (frame-exact cumulative quantization, zero drift)
+const cut = timeline(24, { intro: "2s", hold: "1.5s", reveal: "3s" });
+const world = cut.clock(ctx.globalFrame, { pause: ["hold"] });
+const beatRange = cut.range("reveal", { includeResume: false }); // half-open [from, until)
+
+// Declarative intent companion -> concrete inspection frames
+const board = storyboard({
+  question: "Does the camera lock on the subject before the reveal?",
+  beats: {
+    intro: { purpose: "Establish setting", focus: "horizon" },
+    hold: { purpose: "Hold motion", invariant: "subject centered" },
+    reveal: { purpose: "Highlight detail", focus: "badge", sampleAt: 0.75 },
+  },
+});
+const reviewFrames = board.reviewFrames(cut);
+
+// Scene-local director phases & cues
 const d = ctx.director({
   acts: { title: [0, 3.0], happy: [0.8, 12.6], away: [11.8, 20.6] },
   cues: { hop: [1.0, 1.45], lean: [1.5, 2.0] },
@@ -61,12 +76,15 @@ const hopP = d.span("hop", "outCubic");
 const blinkP = d.span([2.2, 2.5], "inOutCubic");
 ```
 
-Last act holds by default; pass `exit: true` (or an `exit` phase on that motion's `during`) to leave. Screen tours use `t.beats({ during, of, cross })`. Static image/SVG contexts do not expose temporal APIs. See [references/motion-and-review.md](references/motion-and-review.md) for timing, easing, stagger, and safe-area craft rules.
+Use `cut.edit(...)`, `cut.span(...)`, `cut.at(frame)`, `cut.cue(phase, offset)`, and `cut.mapTo(source, frame)` when re-timing cuts, and `parameters(inputs)` for acyclic derived parameter graphs. Last act holds by default; pass `exit: true` (or an `exit` phase on that motion's `during`) to leave. Screen tours use `t.beats({ during, of, cross })`. Static image/SVG contexts do not expose temporal APIs. See [references/motion-and-review.md](references/motion-and-review.md) for timing, easing, stagger, and safe-area craft rules.
 
 ## Stdlib Essentials (`@foxworth/superimg/stdlib`)
 
 **Never re-implement math, easing, color mixing, safe areas, or responsive helpers in template files.** Import them from `@foxworth/superimg/stdlib` (or access via `ctx.std`):
 
+- **Semantic timelines, storyboards & parameters:** `timeline(fps, layout)` (`.edit()`, `.range(phase, { includeResume })`, `.span()`, `.at()`, `.clock({ pause })`, `.cue()`, `.mapTo()`), `storyboard({ question, beats })` (`.reviewFrames(schedule)`), and `parameters(inputs)` for frame-exact multi-beat films and derived parameter graphs.
+- **Semantic camera:** `createCamera(viewport)` (`.frame()`, `.focus()`, `.interpolate()`, `.toTransform()`, `.track()`) for logarithmic-zoom framing and multi-segment camera choreography — never write manual 2D affine camera matrices.
+- **Procedural worlds, rigs & audio:** `simulation(spec)` (`.at()`, `.record()`, `.recordAll()`, `.tape()`, `.stats()`, `.reset()`) for checkpointed frame-seekable simulations; `field(fn)` (`.plus`, `.times`, `.scale`, `.offset`, `.clamp`, `.warp`, `.quantize`, `.sampleInto`, plus `field.combine`/`noise`/`fbm`/`wave`/`gradient`/`radial`/`hash`/`constant`) for 2D+time scalar fields; `figure(spec)` (`.pose()`, `.instance()`) + `joint()` + `transformPoint()` for 2D articulated rigs; and `synthesizeAudio(spec)` + `encodeWav(audio)` for deterministic synchronized procedural scores.
 - **Math & interpolation:** `clamp`, `lerp`, `mapClamp`, `remap`
 - **Color:** `mix` (perceptual OKLCH color mixing)
 - **Easing:** `easeOutCubic`, `easeInCubic`, `easeInOutCubic` (plus `easeOutExpo`, `easeOutBack`, etc.)
@@ -177,7 +195,7 @@ Provider code stays server-only. Never place secrets, Node imports, or large sta
 
 ## Trust
 
-CLI `check` / `export` / `dev` compile first-party `*.media.ts` in-process. Browser-framework hosts compile those files with their own Rolldown/OXC. Trusted Node hosts use `compileNodeMediaSource` from `@foxworth/superimg-node/source`. Collection providers run in a child Node with an allowlisted env. Export Chromium runs `Html()` scripts (Three / Lottie). Production Player (`render-only`) strips scripts. Untrusted templates are out of scope — see `SECURITY.md`.
+CLI `check` / `export` / `dev` compile first-party `*.media.ts` in-process. Browser-framework hosts compile those files with their own Rolldown/OXC. Trusted Node hosts use `compileNodeMediaSource` from `@foxworth/superimg-node/source`. Collection providers run in a child Node with an allowlisted env. Native export rejects executable HTML and custom browser surfaces. Production Player (`render-only`) strips scripts. Untrusted templates are out of scope — see `SECURITY.md`.
 
 Helpers (`video`, `image`, `svg`, `ogImage`, `define`, `collection`) are `@superimg/types` re-exports on `@foxworth/superimg`. Tree nodes (`Frame`, `Stack`, `Text`, `Html`, `Plate`) come from the root `@foxworth/superimg` entry. `defineInteractive` and `createInteractivePlayer` live on `@foxworth/superimg/interactive`. Pure helpers (`clamp`, `lerp`, `span`, `env`, `seededRandom`, `easeOutCubic`, `mix`, `onN`, `getSafeBox`) live on `@foxworth/superimg/stdlib`. `createDirector` is `@foxworth/superimg/stdlib` / `ctx.director()`, not a root export. `@superimg/core` is rasterize / IR, not the authoring helpers.
 
@@ -227,7 +245,7 @@ superimg export foo.media.ts --for 1080x1920 --review -o foo-9x16.mp4
 
 In this repo use `just cli` (builds the render stack first). Elsewhere: `npm i @foxworth/superimg` and `npm i -D @foxworth/superimg-cli`, then `npx superimg <cmd>`. One-off: `npx @foxworth/superimg-cli <cmd>`.
 
-`just cli doctor --json` before setup or export. Run `npx superimg setup` only on `CHROMIUM_MISSING`. `CHROMIUM_LAUNCH_DENIED` means leave the OS sandbox — do not re-install.
+Run `just cli doctor --json` before export to check native rendering and codecs.
 
 `check` goes red on layout and authoring issues (`ZERO_BOX`, `EMPTY_CONTAINER`, `TEXT_OUTSIDE_PARENT`, `FLOW_TEXT_LINE_OVERLAP`, `IDENTITY_FLICKER`, `UNPAINTED_STAGE`, `LOW_CONTRAST_TEXT`, `SPARSE_FOCAL`) as well as empty/NaN HTML. Uncolored Text on an unpainted stage fails `UNPAINTED_STAGE` / `LOW_CONTRAST_TEXT` — paint a `Fill` and set Text color (default ink `#111827`). Square chat stills (`1080x1080`, `instagram-square`) fail `MISSING_EDITION` unless the root is already square or `editions.square` exists — do not letterbox landscape art. Tiny ink on a square stage fails `SPARSE_FOCAL`.
 
@@ -252,6 +270,43 @@ count and can exceed 100%. Use `--bg` when the modal color is an unsuitable
 background. Use `inspect report` for semantic diffs and authored review packets.
 
 For particles, camera travel, or procedural material, use `inspect report <media> --review --review-clips --json` and a co-located `*.review.ts` plan. Read [references/motion-and-review.md](references/motion-and-review.md) for the complete timing, easing, stagger, safe-area, and critique reference, and [references/api.md](references/api.md) for the full public contract.
+
+## Explore candidates & check a revision
+
+Before committing to a cut, screen bounded parameter choices with `explore(spec)` and `describeExploreAxes(axes)` from `@foxworth/superimg/runtime`: poster writes (`savePoster`) deduplicate by SHA-256 fingerprint while every candidate's `evaluate` decision stays independent.
+
+Give editable drawings a stable `id`. Add `entity` for tracking or explicit source attribution when useful. Use `planOutputs` from `@foxworth/superimg/runtime` with the same edition and variant selection on both cuts, then verify with `revise()` (or `checkEdit()`), replay failures with `explainMismatch()`, and verify indexed-pixel edits with `checkPixelLocality()`:
+
+```ts
+import {
+  checkPixelLocality,
+  explainMismatch,
+  planOutputs,
+  revise,
+} from "@foxworth/superimg/runtime";
+import { checkDeliveredVisibility, openMovie } from "@foxworth/superimg-node/review";
+
+const report = revise(planOutputs(before, selection), planOutputs(after, selection), {
+  frames: cut.range("reveal"), // or "all"
+  target: { id: "badge" },
+  expect: op => ({ ...op, bounds: { ...op.bounds, x: op.bounds.x + 8 } }),
+});
+if (report.mismatch) {
+  const replay = explainMismatch(
+    planOutputs(before, selection),
+    planOutputs(after, selection),
+    report.mismatch,
+    { before: 1, after: 1 },
+  );
+  console.log(replay.focusBounds, replay.frames);
+}
+```
+
+Require `status === "pass"` for drawing preservation. Read `mismatch` (`kind: "target" | "collateral" | "scope"`) and `gap` on failure or incomplete coverage. For indexed-pixel edits on an `inspectPixels()` snapshot, call `checkPixelLocality(snapshot, { targetId, rgba, scope })` (`scope: "cell" | "shared"`). `diffTrajectories` reports `unchanged-at-samples` for matching sampled measurements and can miss a paint edit.
+
+For delivery evidence, verify both decoded pixels and audio:
+- Call `await checkDeliveredVisibility(beforeReceipt, afterReceipt, { frames: cut.range("reveal"), probes })` from `@foxworth/superimg-node/review` with `"target"` and `"control"` probes to prove an edit visibly survived H.264/MP4 encoding without disturbing control regions.
+- Open the single-movie `export --review --json` receipt with `openMovie` from `@foxworth/superimg-node/review`. Inspect `await movie.window({ from: 24, until: 43 })` for frames 24 through 42 and audio coverage. With matching trusted source, `await movie.locate({ frame: 37, x: 25, y: 20 }, source)` suggests bounds and source sites. Check shared calls before editing. Always `await movie.dispose()` in a finally block. Keep visual sign-off separate.
 
 ## Library runtime
 

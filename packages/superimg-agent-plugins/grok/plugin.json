@@ -1,6 +1,6 @@
 {
   "name": "superimg",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Programmatic video generation (HTML/CSS → MP4). Full lifecycle: brief, design, build, review, variants, ship.",
   "skills": "./skills",
   "agents": "./agents",

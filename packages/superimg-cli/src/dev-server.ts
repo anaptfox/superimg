@@ -24,7 +24,7 @@ import { formatError } from "@superimg/core/errors";
 import { createRuntime, inspect as runtimeInspect } from "@superimg/core/runtime";
 import { createNodeRuntimeAdapter } from "@superimg/node";
 import type { AudioClip, AudioValue, TemplateBundle, DeterministicMediaDefinition, InspectReport, JsonObject, JsonValue, Runtime, RuntimeMediaCoordinates } from "@superimg/types";
-import { AssetRegistry, openRegisteredAsset } from "@superimg/playwright";
+import { AssetRegistry, openRegisteredAsset } from "@superimg/node/internal";
 import { hashBytes, normalizeSourceId } from "@superimg/core";
 import { resolveInteractiveClock, resolveInteractiveSize } from "@foxworth/superimg/interactive";
 import { createDevMediaApi } from "./dev-server-media.js";

@@ -2,7 +2,7 @@ import { createServer } from "node:net";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium, type Browser, type Page } from "playwright";
+import { launchWebKit, type Browser, type Page } from "../../../scripts/webkit-runner.mjs";
 import { describe, expect, it } from "vitest";
 import sharp from "sharp";
 import { startDevServer, type DevServer } from "@foxworth/superimg-cli/dev-server";
@@ -76,7 +76,7 @@ async function saveEvidence(page: Page, directory: string, name: string) {
   return JSON.parse(await readFile(path, "utf8"));
 }
 
-describe("assembled ordinary dev preview inspector", () => {
+describe.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("assembled ordinary dev preview inspector", () => {
   it("compiles mixed exports and square media, pairs captures/findings, compares actual pixels and recovers from syntax errors", async () => {
     const fixture = await setup(validSource("Before", "#dc2626"));
     let browser: Browser | undefined;
@@ -84,7 +84,7 @@ describe("assembled ordinary dev preview inspector", () => {
     let passed = false;
     const errors: string[] = [];
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       page = await browser.newPage({ viewport: { width: 1280, height: 900 }, deviceScaleFactor: 1, acceptDownloads: true });
       page.on("pageerror", error => errors.push(String(error)));
       await page.goto(fixture.server.url);
@@ -192,7 +192,7 @@ describe("assembled ordinary dev preview inspector", () => {
     let browser: Browser | undefined;
     let passed = false;
     try {
-      browser = await chromium.launch({ headless: true });
+      browser = await launchWebKit({ headless: true });
       const page = await browser.newPage();
       await page.goto(fixture.server.url);
       const response = await page.request.get(new URL("/api/config", fixture.server.url).href);

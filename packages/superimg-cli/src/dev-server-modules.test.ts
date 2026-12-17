@@ -1,7 +1,7 @@
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import sharp from "sharp";
 import { afterEach, expect, it, vi } from "vitest";
 import { startDevServer, type DevServer } from "./dev-server.js";
@@ -11,7 +11,7 @@ vi.mock("@superimg/core/bundler", async () => import(new URL("../../superimg-cor
 let server: DevServer | undefined;
 afterEach(async () => { await server?.close(); server = undefined; if (fixture.root) await rm(fixture.root, { recursive: true, force: true }); });
 
-it("serves library preview companion modules to a browser", async () => {
+async function libraryModule() {
   fixture.root = await mkdtemp(join(tmpdir(), "superimg-library-modules-"));
   await writeFile(join(fixture.root, "package.json"), '{"type":"module"}');
   await writeFile(join(fixture.root, "helper.ts"), 'export const value = "library companion";');
@@ -22,7 +22,19 @@ it("serves library preview companion modules to a browser", async () => {
   expect(response.status).toBe(200);
   const bundle = await response.json() as { moduleUrl: string };
   expect(bundle.moduleUrl).toMatch(/^\/api\/template-output\//);
-  const browser = await chromium.launch({ headless: true });
+  return { origin, bundle };
+}
+
+it("serves library preview companion modules", async () => {
+  const { origin, bundle } = await libraryModule();
+  const response = await fetch(new URL(bundle.moduleUrl, origin));
+  expect(response.status).toBe(200);
+  expect(await response.text()).toContain("load");
+});
+
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("loads library preview companions in WebKit", async () => {
+  const { origin, bundle } = await libraryModule();
+  const browser = await launchWebKit({ headless: true });
   try {
     const page = await browser.newPage();
     await page.goto(`${origin}/api/videos`);
@@ -30,7 +42,7 @@ it("serves library preview companion modules to a browser", async () => {
   } finally { await browser.close(); }
 }, 20000);
 
-it("serves prepared native surface files and their dynamic companion in preview", async () => {
+async function surfaceModule() {
   fixture.root = await mkdtemp(join(tmpdir(), "superimg-library-native-"));
   await writeFile(join(fixture.root, "package.json"), '{"type":"module"}');
   await writeFile(join(fixture.root, "color.ts"), 'export const color = "red";');
@@ -42,7 +54,17 @@ it("serves prepared native surface files and their dynamic companion in preview"
   expect(response.status).toBe(200);
   const bundle = await response.json() as { code: string; nativeModuleSets?: unknown };
   expect(bundle.nativeModuleSets).toBeUndefined();
-  const browser = await chromium.launch({ headless: true });
+  return { origin, bundle };
+}
+
+it("serves a prepared native surface without a parallel module set", async () => {
+  const { bundle } = await surfaceModule();
+  expect(bundle.code).toContain("superimg-native.invalid");
+});
+
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("loads a prepared native surface with a dynamic companion in WebKit", async () => {
+  const { origin, bundle } = await surfaceModule();
+  const browser = await launchWebKit({ headless: true });
   try {
     const page = await browser.newPage();
     await page.goto(`${origin}/api/videos`);
@@ -61,7 +83,7 @@ it("serves prepared native surface files and their dynamic companion in preview"
   } finally { await browser.close(); }
 }, 20000);
 
-it("renders and recovers a source-authored native surface in the development Player", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("renders and recovers a source-authored native surface in the development Player", async () => {
   fixture.root = await mkdtemp(join(tmpdir(), "superimg-native-player-"));
   await writeFile(join(fixture.root, "package.json"), '{"type":"module"}');
   const world = join(fixture.root, "world.ts");
@@ -73,7 +95,7 @@ it("renders and recovers a source-authored native surface in the development Pla
   const entry = join(fixture.root, "reel.media.ts");
   await writeFile(entry, `import { image, NativeSurface } from '@foxworth/superimg'; import world from './world.ts?superimg-surface'; export default image({ size: { width: 64, height: 64 }, nativeModuleSets: [world], render: () => NativeSurface({ id: 'world', module: world, width: 64, height: 64, seconds: 0, data: {} }) });`);
   server = await startDevServer(entry, { port: 0, projectRoot: fixture.root });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await launchWebKit({ headless: true });
   try {
     const page = await browser.newPage();
     await page.goto(server.url);
@@ -91,13 +113,13 @@ it("renders and recovers a source-authored native surface in the development Pla
     await writeFile(world, "export default { broken: ;");
     await expect.poll(async () => (await fetch(new URL("/api/template-bundle", server!.url))).status, { timeout: 10000 }).toBe(500);
     expect(await canvas.count()).toBe(1);
-    expect(await canvas.evaluate((node: HTMLCanvasElement) => [...node.getContext("2d")!.getImageData(32, 32, 1, 1).data])).toEqual([0, 0, 255, 255]);
+    expect(await canvas.evaluate((node) => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(32, 32, 1, 1).data])).toEqual([0, 0, 255, 255]);
     await writeFile(helper, color("lime"));
     await writeFile(world, source);
     await expect.poll(screenshotPixel, { timeout: 10000 }).toEqual([0, 255, 0]);
     await rm(helper);
     await expect.poll(async () => (await fetch(new URL("/api/template-bundle", server!.url))).status, { timeout: 10000 }).toBe(500);
-    expect(await canvas.evaluate((node: HTMLCanvasElement) => [...node.getContext("2d")!.getImageData(32, 32, 1, 1).data])).toEqual([0, 255, 0, 255]);
+    expect(await canvas.evaluate((node) => [...(node as HTMLCanvasElement).getContext("2d")!.getImageData(32, 32, 1, 1).data])).toEqual([0, 255, 0, 255]);
     await writeFile(helper, color("red"));
     await expect.poll(screenshotPixel, { timeout: 10000 }).toEqual([255, 0, 0]);
   } finally { await browser.close(); }

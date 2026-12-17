@@ -38,4 +38,12 @@ export type { Checkpoint, CheckpointSource, Marker, MarkerPosition } from "@supe
 
 export { formatTime } from "./format-time.js";
 
+export { PreparedWasmScene } from "./prepared-wasm.js";
+export type {
+  PreparedWasmEvent,
+  PreparedWasmRequest,
+  PreparedWasmState,
+  PreparedWasmViewport,
+} from "./prepared-wasm.js";
+
 export type { NormalizedCue } from "./player-types.js";

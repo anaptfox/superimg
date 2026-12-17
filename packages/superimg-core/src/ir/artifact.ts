@@ -606,6 +606,56 @@ export async function compileMediaArtifact(
   };
 }
 
+/**
+ * Attach or replace an additional content-hashed file (such as `prepared.json`)
+ * inside an existing `.superimg/` artifact directory and atomically recompute
+ * `artifact.json` (`files` + `artifactHash`).
+ */
+export function attachArtifactFile(
+  artifactDir: string,
+  relPath: string,
+  content: string | Uint8Array,
+): MediaArtifactManifest {
+  const root = resolve(artifactDir);
+  const normalized = relPath.replace(/\\/g, "/");
+  if (
+    !normalized ||
+    normalized === "artifact.json" ||
+    normalized.startsWith("/") ||
+    normalized.includes("..")
+  ) {
+    throw new MediaIRError("artifact_integrity", `Invalid artifact file path: ${relPath}`);
+  }
+  const manifestPath = safeJoin(root, "artifact.json");
+  const manifest = validateArtifactManifest(JSON.parse(readFileSync(manifestPath, "utf8")));
+  const dest = safeJoin(root, normalized);
+  mkdirSync(dirname(dest), { recursive: true });
+  const buf = typeof content === "string" ? Buffer.from(content, "utf8") : Buffer.from(content);
+  const tmpFile = `${dest}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpFile, buf);
+  renameSync(tmpFile, dest);
+
+  const nextFiles = manifest.files.filter((entry) => entry.path !== normalized);
+  nextFiles.push({
+    path: normalized,
+    sha256: hashBytes(buf),
+    bytes: buf.byteLength,
+  });
+  nextFiles.sort((a, b) => a.path.localeCompare(b.path));
+  const artifactHash = hashBytes(
+    nextFiles.map((f) => `${f.path}:${f.sha256}`).join("\n"),
+  );
+  const updated: MediaArtifactManifest = {
+    ...manifest,
+    artifactHash,
+    files: nextFiles,
+  };
+  const tmpManifest = `${manifestPath}.tmp-${process.pid}-${Date.now()}`;
+  writeFileSync(tmpManifest, JSON.stringify(updated), "utf8");
+  renameSync(tmpManifest, manifestPath);
+  return updated;
+}
+
 export async function compileMediaArtifactFromBundle(
   bundle: TemplateBundle,
   options: CompileMediaArtifactOptions,

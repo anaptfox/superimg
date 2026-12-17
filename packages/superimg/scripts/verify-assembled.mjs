@@ -6,6 +6,8 @@ import { fileURLToPath } from "node:url";
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const required = [
+  "dist/pixel.js",
+  "dist/pixel.d.ts",
   "dist/charts.js",
   "dist/charts.d.ts",
   "dist/index.js",

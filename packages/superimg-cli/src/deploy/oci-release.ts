@@ -11,10 +11,8 @@ const runtimePackages = [
   "hono",
   "mediabunny",
   "oxc-parser",
-  "playwright",
   "rolldown",
   "sharp",
-  "three",
 ] as const;
 
 export interface OciRelease {

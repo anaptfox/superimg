@@ -1,4 +1,9 @@
 import {
+  Frame,
+  Html,
+  isMediaElement,
+  PRIMITIVE_TYPES,
+  type MediaChild,
   resolveSceneTree,
   collectSceneSnapshots,
   placeSceneSnapshot,
@@ -22,7 +27,6 @@ import { createTrack } from "@superimg/stdlib/track";
 import { bindStdTiming } from "../shared/bind-std-timing.js";
 import { createFrameTime, createTimeline } from "../shared/create-timeline.js";
 import { attachIrSink, getIrSink } from "../ir/sink-symbol.js";
-import { Html } from "@superimg/stdlib/tree";
 import { lowerRenderOutput } from "../rendering/lower-output.js";
 import {
   compositionSchedule,
@@ -40,7 +44,8 @@ import {
 import { liftCompositionFonts } from "./fonts.js";
 import { parseDuration } from "../shared/utils.js";
 import { uniqueNativeModuleSets } from "./native-modules.js";
-import { renderSvgWithTransition, renderWithTransition } from "./transitions.js";
+import { applyEasing, renderSvgWithTransition, renderWithTransition } from "./transitions.js";
+import { placedFrameObserver } from "./leaf-observation.js";
 
 export type TimeOptions = CompositionProjectionOptions & {
   /** Opt in to qualified occurrence metadata for browser inspection. */
@@ -57,10 +62,6 @@ const interactiveRuntimesKey = Symbol.for(
   "superimg.interactive-composition-runtimes",
 );
 const inspectionKey = Symbol.for("superimg.composition-inspection");
-
-/** Internal, per-render hook. Collect leaf trees before HTML lowering loses their identity. */
-export const leafReviewKey = Symbol.for("superimg.composition-leaf-review");
-export type LeafReview = (path: string, output: RenderOutput, canvas: {width: number; height: number}, placement: SceneMatrix, inTransition: boolean) => void;
 
 // Live child renderers resolve their local scene before composition sees it.
 // Qualify only portable occurrence identities; DOM actions still route through
@@ -175,61 +176,15 @@ function orientation(width: number, height: number) {
   };
 }
 
-function fitMarkup(
-  markup: string,
-  leaf: {
-    width: number;
-    height: number;
-    fit?: CompositionFit;
-    placement?: {
-      rect: { x: number; y: number; width: number; height: number };
-      fit: CompositionFit;
-      groupSize?: { width: number; height: number };
-    };
-    placementChain?: readonly {
-      rect: { x: number; y: number; width: number; height: number };
-      fit: CompositionFit;
-      groupSize?: { width: number; height: number };
-    }[];
-  },
-  output: { width: number; height: number },
-): string {
-  let chain = leaf.placementChain ?? (leaf.placement ? [leaf.placement] : []);
-  if (chain.length === 0) {
-    if (!leaf.fit || leaf.fit === "reflow") return markup;
-    chain = [
-      {
-        rect: { x: 0, y: 0, width: output.width, height: output.height },
-        fit: leaf.fit,
-      },
-    ];
-  }
-  let childWidth = leaf.width;
-  let childHeight = leaf.height;
+function fitMarkup(markup: string, leaf: PlannedLeaf, output: Canvas): string {
   let result = markup;
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const { rect, fit } = chain[i]!;
-    if (fit === "reflow") {
-      result = `<div style="position:absolute;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;overflow:hidden">${result}</div>`;
-      childWidth = rect.width;
-      childHeight = rect.height;
-      continue;
+  for (const { rect, source, scale, fit } of placementSteps(leaf, output, true)) {
+    if (fit !== "reflow") {
+      const left = (rect.width - source.width * scale) / 2;
+      const top = (rect.height - source.height * scale) / 2;
+      result = `<div style="position:absolute;left:${left}px;top:${top}px;width:${source.width}px;height:${source.height}px;transform:scale(${scale});transform-origin:top left">${result}</div>`;
     }
-    const scale =
-      fit === "contain"
-        ? Math.min(rect.width / childWidth, rect.height / childHeight)
-        : Math.max(rect.width / childWidth, rect.height / childHeight);
-    const left = (rect.width - childWidth * scale) / 2;
-    const top = (rect.height - childHeight * scale) / 2;
-    result = `<div style="position:absolute;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;overflow:hidden"><div style="position:absolute;left:${left}px;top:${top}px;width:${childWidth}px;height:${childHeight}px;transform:scale(${scale});transform-origin:top left">${result}</div></div>`;
-    // Each placement lives on the canvas of its own group. An explicit group
-    // canvas remains stable when the group is reused in a different rect.
-    childWidth =
-      chain[i]!.groupSize?.width ??
-      (i > 0 ? chain[i - 1]!.rect.width : output.width);
-    childHeight =
-      chain[i]!.groupSize?.height ??
-      (i > 0 ? chain[i - 1]!.rect.height : output.height);
+    result = `<div style="position:absolute;left:${rect.x}px;top:${rect.y}px;width:${rect.width}px;height:${rect.height}px;overflow:hidden">${result}</div>`;
   }
   return result;
 }
@@ -328,8 +283,7 @@ export function time<
     ),
   );
   const onlyLeaf = plan.leaves.length === 1 ? plan.leaves[0] : undefined;
-  // A positioned or heterogeneous leaf is composed in an HTML container. Raw
-  // SVG remains a leaf inside that container, so mixed HTML/SVG stays retained.
+  // Only an unplaced, standalone SVG is itself a complete SVG document.
   const medium =
     onlyLeaf !== undefined &&
     onlyLeaf.content.medium === "svg" &&
@@ -501,22 +455,35 @@ export function time<
       const atAuthoredSize =
         destination.width === options.size.width &&
         destination.height === options.size.height;
-      const hasActiveTransition = rendered.some(({ leaf }) => {
-        const localOutputFrame = globalFrame - leaf.startFrame;
+      const transitions = rendered.map(({ leaf }) => {
+        const active = [];
         const enterFrames = leaf.enter?.durationFrames ?? 0;
         const exitFrames = leaf.exit?.durationFrames ?? 0;
-        if (enterFrames > 0 && localOutputFrame < enterFrames) return true;
-        if (exitFrames > 0 && globalFrame >= leaf.endFrame - exitFrames) return true;
-        return false;
+        const local = globalFrame - leaf.startFrame;
+        if (leaf.enter && local < enterFrames && enterFrames > 0) {
+          active.push({ transition: leaf.enter, progress: local / enterFrames, phase: "enter" as const });
+        }
+        if (leaf.exit && exitFrames > 0) {
+          const start = leaf.endFrame - exitFrames;
+          if (globalFrame >= start) {
+            active.push({ transition: leaf.exit, progress: (globalFrame - start) / exitFrames, phase: "exit" as const });
+          }
+        }
+        return active;
       });
-      const observe = (ctx as { [leafReviewKey]?: LeafReview })[leafReviewKey];
-      if (observe) {
+      const hasActiveTransition = transitions.some(active => active.length > 0);
+      const observer = placedFrameObserver(ctx);
+      if (observer) {
         const group = (program.op === "together" && program.size) || options.size;
         for (const { leaf, output } of rendered) {
-          observe(leaf.path, output, childCanvas(leaf, options.size),
+          observer.leaf(leaf.path, output, childCanvas(leaf, options.size),
             packetPlacement(leaf, options.size, group, destination), hasActiveTransition);
         }
       }
+      const complete = (output: RenderOutput) => {
+        observer?.complete?.(output);
+        return output;
+      };
       if (
         atAuthoredSize &&
         !hasActiveTransition &&
@@ -525,8 +492,8 @@ export function time<
           (rendered[0]!.leaf.fit === "reflow" && !rendered[0]!.leaf.placement))
       ) {
         const { leaf, output } = rendered[0]!;
-        if (!options.inspection) return output;
-        return {
+        if (!options.inspection) return complete(output);
+        return complete({
           ...Html({
             width: "fill",
             height: "fill",
@@ -543,44 +510,60 @@ export function time<
           sceneSnapshots: collectSceneSnapshots(output).map((packet) =>
             occurrencePacket(packet, leaf),
           ),
-        };
+        });
       }
-      const applyLeafTransition = (
-        content: string,
-        leaf: PlannedLeaf,
-        canvas: { width: number; height: number },
-      ): string => {
-        const localOutputFrame = globalFrame - leaf.startFrame;
-        let result = content;
-        const enterFrames = leaf.enter?.durationFrames ?? 0;
-        if (leaf.enter && enterFrames > 0 && localOutputFrame < enterFrames) {
-          const progress = localOutputFrame / enterFrames;
-          result = leaf.content.medium === "svg"
-            ? renderSvgWithTransition(result, leaf.enter, progress, "enter", canvas.width, canvas.height)
-            : renderWithTransition(result, leaf.enter, progress, "enter");
-        }
-        const exitFrames = leaf.exit?.durationFrames ?? 0;
-        const exitStart = leaf.endFrame - exitFrames;
-        if (leaf.exit && exitFrames > 0 && globalFrame >= exitStart) {
-          const progress = (globalFrame - exitStart) / exitFrames;
-          result = leaf.content.medium === "svg"
-            ? renderSvgWithTransition(result, leaf.exit, progress, "exit", canvas.width, canvas.height)
-            : renderWithTransition(result, leaf.exit, progress, "exit");
-        }
-        return result;
-      };
+      const groupSize = program.op === "together" ? program.size : undefined;
+      const contentSize = groupSize ?? options.size;
+      const sceneSnapshots = rendered.flatMap(({ leaf, output }) =>
+        collectSceneSnapshots(output).map((packet) =>
+          placeSceneSnapshot(
+            occurrencePacket(packet, leaf),
+            packetPlacement(leaf, options.size, contentSize, destination),
+            { x: 0, y: 0, ...destination },
+          ),
+        ),
+      );
+
+      // Keep ordinary fitted scenes as trees. Inspection, live DOM bindings,
+      // raw documents and CSS transitions retain their markup wrappers.
+      if (
+        medium === "html" && !options.inspection &&
+        transitions.every(active => active.every(({ transition }) => transition.type === "fade" || transition.type === "none")) &&
+        rendered.every(({ leaf, output }) =>
+          !leaf.interactiveRuntime && PRIMITIVE_TYPES.has(output.type) &&
+          output.type !== "Html" && output.type !== "Plate")
+      ) {
+        const layers = rendered.map(({ leaf, output }, index) => {
+          // Only the root exposes the placed packets. Keeping the original
+          // child packets as well would report each scene twice.
+          let layer = sceneSnapshots.length ? withoutPackets(output) : output;
+          for (const { transition, progress, phase } of transitions[index]!) {
+            if (transition.type !== "fade") continue;
+            const t = Math.max(0, Math.min(progress, 1));
+            const opacity = applyEasing(phase === "exit" ? 1 - t : t, transition.easing);
+            layer = Frame({ ...childCanvas(leaf, options.size), opacity }, layer);
+          }
+          for (const step of placementSteps(leaf, options.size)) {
+            layer = placedFrame(layer, step);
+          }
+          return layer;
+        });
+        let tree: RenderOutput = Frame({ ...contentSize, overflow: "hidden" }, ...layers);
+        if (contentSize.width !== options.size.width || contentSize.height !== options.size.height)
+          tree = placedFrame(tree, containStep(contentSize, options.size));
+        if (!atAuthoredSize)
+          tree = placedFrame(tree, containStep(options.size, destination));
+        return complete(sceneSnapshots.length ? { ...tree, sceneSnapshots } : tree);
+      }
       const markup = rendered
-        .map(({ leaf, output }) => {
+        .map(({ leaf, output }, index) => {
           const canvas = childCanvas(leaf, options.size);
-          const lowered = applyLeafTransition(
-            lowerRenderOutput(
-              output,
-              leaf.content.medium,
-              canvas,
-            ),
-            leaf,
-            canvas,
-          );
+          let lowered = lowerRenderOutput(output, leaf.content.medium, canvas);
+          for (const { transition, progress, phase } of transitions[index]!) {
+            lowered = leaf.content.medium === "svg"
+              ? renderSvgWithTransition(lowered, transition, progress, phase, canvas.width, canvas.height)
+              : renderWithTransition(lowered, transition, progress, phase);
+          }
           return fitMarkup(
             options.inspection
               ? occurrenceMarkup(lowered, leaf.content.medium, leaf.path)
@@ -590,8 +573,6 @@ export function time<
           );
         })
         .join("");
-      const groupSize = program.op === "together" ? program.size : undefined;
-      const contentSize = groupSize ?? options.size;
       const groupMarkup = `<div style="position:relative;width:${contentSize.width}px;height:${contentSize.height}px;overflow:hidden">${markup}</div>`;
       const authoredMarkup =
         groupSize &&
@@ -611,18 +592,7 @@ export function time<
           ? authoredMarkup
           : fitDestination(authoredMarkup, options.size, destination),
       });
-      return {
-        ...result,
-        sceneSnapshots: rendered.flatMap(({ leaf, output }) =>
-          collectSceneSnapshots(output).map((packet) =>
-            placeSceneSnapshot(
-              occurrencePacket(packet, leaf),
-              packetPlacement(leaf, options.size, contentSize, destination),
-              { x: 0, y: 0, ...destination },
-            ),
-          ),
-        ),
-      };
+      return complete({ ...result, sceneSnapshots });
     },
   });
   const runtimes = plan.leaves.flatMap((leaf) =>
@@ -662,67 +632,93 @@ function occurrenceMarkup(
   return `<div data-si-occurrence="${escaped}" style="display:contents">${markup}</div>`;
 }
 
-/** Same placement algebra as fitMarkup/fitDestination, applied to inspection geometry. */
+type Canvas = { width: number; height: number };
+type PlacementStep = {
+  fit: CompositionFit;
+  source: Canvas;
+  rect: Canvas & { x: number; y: number };
+  scale: number;
+};
+
+function withoutPackets(node: RenderOutput): RenderOutput {
+  const { sceneSnapshot: _single, sceneSnapshots: _multiple, ...rest } = node;
+  const strip = (child: MediaChild): MediaChild =>
+    Array.isArray(child) ? child.map(strip) : isMediaElement(child) ? withoutPackets(child) : child;
+  return { ...rest, children: node.children.map(strip) };
+}
+
+function placementStep(
+  source: Canvas,
+  rect: PlacementStep["rect"],
+  fit: CompositionFit,
+): PlacementStep {
+  const scale = fit === "reflow" ? 1 :
+    (fit === "contain" ? Math.min : Math.max)(rect.width / source.width, rect.height / source.height);
+  return { source, rect, scale, fit };
+}
+
+function containStep(source: Canvas, target: Canvas): PlacementStep {
+  return placementStep(source, { x: 0, y: 0, ...target }, "contain");
+}
+
+/** Clip in the parent's coordinates, then scale about the centered child canvas. */
+function placedFrame(child: RenderOutput, { source, rect, scale }: PlacementStep): RenderOutput {
+  const content = Frame({
+    width: source.width, height: source.height,
+    x: (rect.width - source.width) / 2,
+    y: (rect.height - source.height) / 2,
+    ...(scale === 1 ? {} : {
+      motion: {
+        scale, opacity: 1, phase: "steady" as const,
+        style: `transform:scale(${scale})`,
+      },
+    }),
+  }, child);
+  return Frame({ ...rect, overflow: "hidden" }, content);
+}
+
+/** Inner to outer, shared by typed placement and spatial inspection. */
+function placementSteps(
+  leaf: PlannedLeaf,
+  authored: Canvas,
+  legacyMarkup = false,
+): PlacementStep[] {
+  const chain = leaf.placementChain ?? (leaf.placement ? [leaf.placement] : []);
+  let source = childCanvas(leaf, authored);
+  if (!chain.length) {
+    if (!leaf.fit || leaf.fit === "reflow") return [];
+    return [placementStep(source, { x: 0, y: 0, ...authored }, leaf.fit)];
+  }
+  const steps: PlacementStep[] = [];
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const { rect, fit, groupSize } = chain[i]!;
+    steps.push(placementStep(source, rect, fit));
+    // A legacy CSS reflow wrapper becomes the immediate parent canvas.
+    // Typed placement retains the whole group (including sibling layers).
+    source = legacyMarkup && fit === "reflow"
+      ? rect
+      : groupSize ?? (i > 0 ? chain[i - 1]!.rect : authored);
+  }
+  return steps;
+}
+
 function packetPlacement(
   leaf: PlannedLeaf,
-  authored: { width: number; height: number },
-  group: { width: number; height: number },
-  destination: { width: number; height: number },
+  authored: Canvas,
+  group: Canvas,
+  destination: Canvas,
 ): SceneMatrix {
-  const identity: SceneMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
-  const contain = (
-    from: { width: number; height: number },
-    into: { width: number; height: number },
-  ): SceneMatrix => {
-    const scale = Math.min(into.width / from.width, into.height / from.height);
-    return {
-      a: scale,
-      b: 0,
-      c: 0,
-      d: scale,
-      e: (into.width - from.width * scale) / 2,
-      f: (into.height - from.height * scale) / 2,
-    };
-  };
-  let chain = leaf.placementChain ?? (leaf.placement ? [leaf.placement] : []);
-  if (!chain.length && leaf.fit && leaf.fit !== "reflow")
-    chain = [
-      {
-        groupPath: "",
-        end: "hold",
-        rect: { x: 0, y: 0, ...authored },
-        fit: leaf.fit,
-      },
-    ];
-  let size = childCanvas(leaf, authored),
-    matrix = identity;
-  for (let i = chain.length - 1; i >= 0; i--) {
-    const step = chain[i]!,
-      { rect, fit } = step;
-    const scale =
-      fit === "reflow"
-        ? 1
-        : fit === "contain"
-          ? Math.min(rect.width / size.width, rect.height / size.height)
-          : Math.max(rect.width / size.width, rect.height / size.height);
-    matrix = multiplySceneMatrices(
-      {
-        a: scale,
-        b: 0,
-        c: 0,
-        d: scale,
-        e:
-          rect.x +
-          (fit === "reflow" ? 0 : (rect.width - size.width * scale) / 2),
-        f:
-          rect.y +
-          (fit === "reflow" ? 0 : (rect.height - size.height * scale) / 2),
-      },
-      matrix,
-    );
-    size = step.groupSize ?? (i > 0 ? chain[i - 1]!.rect : authored);
-  }
+  const steps = placementSteps(leaf, authored);
   if (group.width !== authored.width || group.height !== authored.height)
-    matrix = multiplySceneMatrices(contain(group, authored), matrix);
-  return multiplySceneMatrices(contain(authored, destination), matrix);
+    steps.push(containStep(group, authored));
+  steps.push(containStep(authored, destination));
+  let matrix: SceneMatrix = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  for (const { source, rect, scale } of steps) {
+    matrix = multiplySceneMatrices({
+      a: scale, b: 0, c: 0, d: scale,
+      e: rect.x + (rect.width - source.width * scale) / 2,
+      f: rect.y + (rect.height - source.height * scale) / 2,
+    }, matrix);
+  }
+  return matrix;
 }

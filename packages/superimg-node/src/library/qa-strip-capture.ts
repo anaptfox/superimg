@@ -67,6 +67,12 @@ export interface CaptureQaStripOptions {
   /** Optional warm Runtime to reuse across multiple captures (caller retains disposal ownership). */
   readonly runtime?: Runtime;
   readonly signal?: AbortSignal;
+  readonly onProgress?: (progress: {
+    readonly frame: number;
+    readonly totalFrames: number;
+    readonly phase: "prepare" | "render" | "compose" | "complete";
+    readonly editionId?: string;
+  }) => void | Promise<void>;
 }
 
 export interface CaptureQaStripResult {
@@ -199,6 +205,26 @@ export async function captureQaStrip(
       });
     }
 
+    const notifyProgress = async (
+      frame: number,
+      total: number,
+      phase: "prepare" | "render" | "compose" | "complete",
+    ): Promise<void> => {
+      if (!options.onProgress) return;
+      try {
+        await options.onProgress({
+          frame,
+          totalFrames: total,
+          phase,
+          ...(edition !== undefined ? { editionId: edition } : {}),
+        });
+      } catch {
+        // Observer errors never break capture.
+      }
+    };
+
+    await notifyProgress(0, beats.length, "prepare");
+
     const captureFrame = async (frame: number) => {
       options.signal?.throwIfAborted();
       const rendered = await render(
@@ -216,8 +242,10 @@ export async function captureQaStrip(
       return rendered.bytes();
     };
     const captured: { beat: QaStripBeat; png: Uint8Array }[] = [];
-    for (const beat of beats) {
+    for (let idx = 0; idx < beats.length; idx += 1) {
+      const beat = beats[idx]!;
       captured.push({ beat, png: await captureFrame(beat.frame) });
+      await notifyProgress(idx + 1, beats.length, "render");
     }
 
     const stripCfg = effectiveConfig.review?.strip;
@@ -234,6 +262,7 @@ export async function captureQaStrip(
         ? (cascading.safeArea ?? effectiveConfig.defaults?.safeArea)
         : undefined);
 
+    await notifyProgress(beats.length, beats.length, "compose");
     const renderedStrip = await renderQaStrip({
       canvas: { width, height },
       beats: captured,
@@ -257,6 +286,8 @@ export async function captureQaStrip(
         : join(outDir, `${stem}-qa-strip-${beats[0]?.frame ?? 0}-${beats.at(-1)?.frame ?? 0}.png`);
       await writeFileAtomic(pngPath, renderedStrip.png);
     }
+
+    await notifyProgress(beats.length, beats.length, "complete");
 
     return Object.freeze({
       ...(pngPath ? { pngPath } : {}),

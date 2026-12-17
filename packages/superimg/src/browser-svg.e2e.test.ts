@@ -2,16 +2,16 @@ import { mkdtemp, mkdir, readFile, realpath, rm, symlink, writeFile } from "node
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import sharp from "sharp";
 import { createServer } from "vite";
 import { expect, it } from "vitest";
 
-it("renders an edited SVG through the public browser runtime", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("renders an edited SVG through the public browser runtime", async () => {
   const root = await mkdtemp(join(tmpdir(), "superimg-browser-svg-"));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let browser: Awaited<ReturnType<typeof launchWebKit>> | undefined;
   try {
     await mkdir(join(root, "node_modules", "@foxworth"), { recursive: true });
     await symlink(packageRoot, join(root, "node_modules", "@foxworth", "superimg"), "dir");
@@ -27,7 +27,7 @@ it("renders an edited SVG through the public browser runtime", async () => {
     `);
     server = await createServer({ configFile: false, root, server: { host: "127.0.0.1", port: 0, fs: { allow: [root, packageRoot, resolve(packageRoot, "../..")] } } });
     await server.listen();
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const page = await browser.newPage({ viewport: { width: 40, height: 40 }, deviceScaleFactor: 1 });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));
@@ -43,11 +43,11 @@ it("renders an edited SVG through the public browser runtime", async () => {
   }
 }, 30000);
 
-it("renders declared collection faces through the public browser runtime", async () => {
+it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("renders declared collection faces through the public browser runtime", async () => {
   const root = await realpath(await mkdtemp(join(tmpdir(), "superimg-browser-font-")));
   const packageRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
   let server: Awaited<ReturnType<typeof createServer>> | undefined;
-  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let browser: Awaited<ReturnType<typeof launchWebKit>> | undefined;
   try {
     const regular = await readFile(resolve(packageRoot, "../superimg-core/assets/fonts/Inter-400.ttf"));
     const bold = await readFile(resolve(packageRoot, "../superimg-core/assets/fonts/Inter-700.ttf"));
@@ -99,7 +99,7 @@ it("renders declared collection faces through the public browser runtime", async
     ]);
     server = await createServer({ configFile: false, root, server: { host: "127.0.0.1", port: 0, fs: { allow: [root, packageRoot, resolve(packageRoot, "../..")] } } });
     await server.listen();
-    browser = await chromium.launch({ headless: true });
+    browser = await launchWebKit({ headless: true });
     const page = await browser.newPage({ viewport: { width: 300, height: 320 }, deviceScaleFactor: 1 });
     const errors: string[] = [];
     page.on("pageerror", error => errors.push(error.message));

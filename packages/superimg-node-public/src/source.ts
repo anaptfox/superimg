@@ -2,6 +2,7 @@ export {
   assertPreparedMediaSource,
   assertSnapshotCurrent,
   compileNodeMediaSource,
+  compilePreparedScene,
   defineSuperimgConfig,
   hashJson,
   listNodeMediaLocalAssets,
@@ -28,6 +29,8 @@ export type {
   PreparedSource,
   PreparedPreview,
   PrepareSourceOptions,
+  PreparedSceneOptions,
+  PreparedSceneProgram,
   SuperimgProjectConfig,
   SuperimgProjectDefaults
 } from "../../superimg-node/src/library/source-entry.js";

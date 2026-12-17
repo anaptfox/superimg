@@ -6,7 +6,7 @@ description: >
   through design, build, polish, review, format variants, and render. Routes
   across superimg-brief, video-designer, superimg, animator, superimg-review,
   superimg-variants, and superimg-ship.
-version: 0.3.0
+version: 0.4.0
 ---
 
 # SuperImg Pipeline
@@ -53,7 +53,7 @@ Heavy scenes (diagrams, broadcast layout) should not skip stage 2.
 2. Prefer percent director phases; unitful motion times (`"0.3s"`, `"20%"`).
 3. One focal motion per beat.
 4. No custom render `-o` unless the user asks.
-5. For intentional edits in an agent session: `baseline save` → edit → `diff --baseline --expect-only`.
+5. Screen creative choices with `explore()`, synthesize deterministic scores with `synthesizeAudio()`/`encodeWav()` (no external Python/Mediabunny glue), and verify intentional edits with `revise()` + `explainMismatch()` + `checkDeliveredVisibility()` (or CLI `baseline save` → edit → `diff --baseline --expect-only`).
 
 ## Success
 

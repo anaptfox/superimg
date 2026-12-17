@@ -16,7 +16,6 @@
     "@foxworth/superimg-cli": "workspace:*",
     "@foxworth/superimg-interactions": "workspace:*",
     "@zumer/snapdom": "catalog:",
-    "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:"
   }

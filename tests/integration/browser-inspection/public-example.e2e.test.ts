@@ -6,7 +6,7 @@ import { AgentBrowser, until } from "./support/agent-browser.js";
 import { Evidence, pixel } from "./support/evidence.js";
 import { repoRoot, startBuiltExample } from "./support/fixture-server.js";
 
-it("uses the public example controls, scoped native tools, admission toggle, withdrawal, and JavaScript inspection", async () => {
+it.skipIf(!process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE)("uses the public example controls, scoped native tools, admission toggle, withdrawal, and JavaScript inspection", async () => {
   const fixture = await startBuiltExample();
   const browser = new AgentBrowser();
   const evidence = new Evidence(browser, "public-example");

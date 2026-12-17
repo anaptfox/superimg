@@ -64,7 +64,8 @@ export async function prepareNativeSurface(options: Readonly<{
 export async function init(options: InitOptions = {}): Promise<Runtime> {
   if (options.signal?.aborted) throw new RuntimeCancelledError({ operation: "init" });
   const adapter = createNodeRuntimeAdapter({
-    ...(options.poolStillPages === true ? { poolStillPages: true } : {}),
+    ...(options.renderer ? { renderer: options.renderer } : {}),
+    ...(options.htmlSurface ? { htmlSurface: options.htmlSurface } : {}),
     ...(options.defaultFonts !== undefined ? { defaultFonts: options.defaultFonts } : {}),
     ...(options.codecWorker !== undefined ? { codecWorker: options.codecWorker } : {}),
   });

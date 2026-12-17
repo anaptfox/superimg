@@ -275,7 +275,7 @@ export function mountMediaScrubber(
   const onRangeInput = (): void => {
     const target = Number.parseInt(range.value, 10);
     if (!Number.isFinite(target)) return;
-    void player.store.seekFrame(target).catch(() => undefined);
+    void player.store.seekFrame(target)?.catch(() => undefined);
   };
   const onRangeEnd = (): void => {
     if (!isScrubbing) return;

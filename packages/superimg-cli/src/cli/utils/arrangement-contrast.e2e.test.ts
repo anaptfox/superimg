@@ -1,27 +1,45 @@
 import { expect, it } from "vitest";
-import { PlaywrightEngine } from "@superimg/playwright/engine";
+import { Frame, Text, image, svg } from "@foxworth/superimg";
+import { init, render } from "@foxworth/superimg/runtime";
+import { lowerDisplayList } from "@superimg/core";
 import { inspectArrangementContrast } from "./arrangement-contrast.js";
 
-it("measures actual low and high contrast chip pixels with a matched hidden-text capture", async () => {
-  const engine = new PlaywrightEngine();
-  await engine.init();
+it("measures native text contrast against the same frame with the label hidden", async () => {
+  const runtime = await init({ renderer: "native" });
+  const size = { width: 320, height: 180 };
   try {
-    for (const [colour, expected] of [["#eeeeee", "LOW_CONTRAST_TEXT"], ["#111111", "TEXT_CONTRAST_MEASURED"]] as const) {
-      const observation = await engine.inspectFrame(`<div style="background:#fff;width:320px;height:180px"><span id="chip-label-origin" style="font:28px Arial;color:${colour} !important;-webkit-text-fill-color:${colour} !important">origin 0</span></div>`, { width: 320, height: 180, format: "png", dpr: 1 }, undefined, { captureTextPair: true });
-      expect(observation.paintPair).toBeDefined();
-      const pair = observation.paintPair!;
-      const result = await inspectArrangementContrast({ published: pair.visible, ...pair, metadata: { renderedLayout: [observation] }, width: 320, height: 180, frame: 0 });
-      expect(result.findings).toContainEqual(expect.objectContaining({ code: expected, details: expect.objectContaining({ nodeId: "chip-label-origin", evidence: "matched-rendered-pixels" }) }));
+    for (const [id, level, fontSize, expected] of [
+      ["chip-label-origin", 238, 28, "LOW_CONTRAST_TEXT"],
+      ["chip-label-origin", 17, 28, "TEXT_CONTRAST_MEASURED"],
+      ["contrast-size", 135, 16, "LOW_CONTRAST_TEXT"],
+      ["contrast-size", 135, 28, "LOW_CONTRAST_TEXT"],
+      ["svg-label", 17, 28, "TEXT_CONTRAST_MEASURED"],
+    ] as const) {
+      const color = `rgb(${level}, ${level}, ${level})`;
+      const vector = id === "svg-label";
+      const tree = (visible: boolean) => Frame({ ...size, fill: "#ffffff" },
+        Frame({ x: 12, y: 14, width: 280, height: 90 },
+          Text({ id, size: fontSize, color, opacity: visible ? 1 : 0 }, "Contrast")));
+      const label = lowerDisplayList(tree(true), { ...size, strict: true }).ops.find(op => op.id === id);
+      if (label?.kind !== "text") throw new Error("Missing native contrast label");
+      const capture = async (visible: boolean) => {
+        const config = { size, render: () => tree(visible) };
+        const result = await render(vector ? svg(config) : image(config), { runtime, as: "png" });
+        return result.bytes();
+      };
+      const visible = await capture(true);
+      const background = await capture(false);
+      const node = {
+        id, bounds: label.bounds, text: label.lines.map(line => line.text).join(" "), textLineCount: label.lines.length,
+        tag: vector ? "text" : "span",
+        typography: vector ? { fill: color, "fill-opacity": "1", stroke: "none" } : { color },
+      };
+      const result = await inspectArrangementContrast({
+        ...size, frame: 0, published: visible, visible, background, metadata: { renderedLayout: [{ nodes: [node] }] },
+      });
+      expect(result.findings).toContainEqual(expect.objectContaining({
+        code: expected, details: expect.objectContaining({ nodeId: id, evidence: "matched-rendered-pixels", minimum: 4.5 }),
+      }));
     }
-    for (const [size, expected, minimum] of [[16, "LOW_CONTRAST_TEXT", 4.5], [28, "LOW_CONTRAST_TEXT", 4.5]] as const) {
-      const observation = await engine.inspectFrame(`<div style="background:#fff;width:320px;height:180px"><span id="contrast-size" style="font:${size}px Arial;color:#878787 !important;-webkit-text-fill-color:#878787 !important">Contrast</span></div>`, { width: 320, height: 180, format: "png", dpr: 1 }, undefined, { captureTextPair: true });
-      const pair = observation.paintPair!;
-      const result = await inspectArrangementContrast({ published: pair.visible, ...pair, metadata: { renderedLayout: [observation] }, width: 320, height: 180, frame: 0 });
-      expect(result.findings).toContainEqual(expect.objectContaining({ code: expected, details: expect.objectContaining({ nodeId: "contrast-size", minimum }) }));
-    }
-    const svg = await engine.inspectFrame('<svg width="320" height="180"><rect width="320" height="180" fill="#fff"/><text id="svg-label" x="20" y="60" font-size="28" fill="#111">Readable</text></svg>', { width: 320, height: 180, format: "png", dpr: 1 }, undefined, { captureTextPair: true });
-    expect(svg.paintPair).toBeDefined();
-    const svgResult = await inspectArrangementContrast({ published: svg.paintPair!.visible, ...svg.paintPair!, metadata: { renderedLayout: [svg] }, width: 320, height: 180, frame: 0 });
-    expect(svgResult.findings).toContainEqual(expect.objectContaining({ code: "TEXT_CONTRAST_MEASURED", details: expect.objectContaining({ nodeId: "svg-label" }) }));
-  } finally { await engine.dispose(); }
+  } finally { await runtime.dispose(); }
 }, 30000);

@@ -89,7 +89,7 @@ const EASING_MAP = {
  * Apply an easing function to a linear progress value.
  * Falls back to linear if easing name is not recognized.
  */
-function applyEasing(t: number, easingName?: string): number {
+export function applyEasing(t: number, easingName?: string): number {
   if (!easingName) return t;
   if (!(easingName in EASING_MAP)) return t;
   return EASING_MAP[easingName as EasingName](t);

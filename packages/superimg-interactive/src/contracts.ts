@@ -4,6 +4,7 @@
 //! These contracts intentionally contain no DOM types so a snapshot can move
 //! unchanged between the compiler, browser player, exporters, and edge runtimes.
 
+import type { StateMachineDefinition } from "@superimg/stdlib/state-machine";
 import type {
   CanvasSize,
   JsonObject,
@@ -94,6 +95,10 @@ export type InteractiveRenderContext<TData = JsonObject> = RenderContext<TData> 
   scene: SceneAuthoring;
 };
 
+export interface InteractiveInputsSchema<TData = JsonObject> {
+  defaults(): Partial<TData>;
+}
+
 /** One singular live interactive experience. */
 export interface InteractiveDefinition<TData = JsonObject> {
   readonly kind: "interactive";
@@ -109,16 +114,31 @@ export interface InteractiveDefinition<TData = JsonObject> {
    */
   size?: CanvasSize;
   sample?: TData;
+  /** Optional typed inputs schema (`defineInputs(...)`) used for default values in live & replay hosts. */
+  readonly inputs?: InteractiveInputsSchema<TData>;
+  /** Optional deterministic state machine (`defineStateMachine(...)`) shared by live hosts and `recordPath()`. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  readonly stateMachine?: StateMachineDefinition<any, any>;
+  /** Property key under `ctx.data` where `StateMachineEvaluation` is attached (default `"stateMachine"`). */
+  readonly stateKey?: string;
   render: (ctx: InteractiveRenderContext<TData>) => RenderOutput;
 }
 
 export interface DefineInteractiveInput<TData = JsonObject> {
-  guide: SceneGuide<TData>;
+  /** Optional guided walkthrough. When omitted, a single `"live"` step is synthesized for offline fallback. */
+  guide?: SceneGuide<TData>;
   /**
    * Authored canvas for offline export and discovery inventory.
    * Defaults to 1920×1080 when omitted — do not assume the old video size.
    */
   size?: CanvasSize;
   sample?: TData;
+  /** Optional typed inputs schema (`defineInputs(...)`); supplies `sample` defaults when `sample` is omitted. */
+  inputs?: InteractiveInputsSchema<TData>;
+  /** Optional deterministic state machine (`defineStateMachine(...)`) shared by live hosts and `recordPath()`. */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  stateMachine?: StateMachineDefinition<any, any>;
+  /** Property key under `ctx.data` where `StateMachineEvaluation` is attached (default `"stateMachine"`). */
+  stateKey?: string;
   render: (ctx: InteractiveRenderContext<TData>) => RenderOutput;
 }

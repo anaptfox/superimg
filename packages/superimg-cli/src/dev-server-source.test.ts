@@ -2,7 +2,7 @@ import { mkdtemp, mkdir, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createServer } from "node:net";
-import { chromium } from "playwright";
+import { launchWebKit } from "../../../scripts/webkit-runner.mjs";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { hashBytes } from "@superimg/core";
 import type { TemplateBundle } from "@superimg/types";
@@ -62,7 +62,7 @@ async function eventually<T>(read: () => Promise<T>, accept: (value: T) => boole
 }
 
 describe("imported dev source freshness", { timeout: 20000 }, () => {
-  it("returns companion module metadata without changing entry source identity", async () => {
+  async function cameraModule() {
     const { entry, origin } = await setup();
     await writeFile(join(entry, "..", "dynamic.ts"), 'export const value = "dynamic";');
     await writeFile(entry, source('export async function loadCamera() { return (await import("./dynamic")).value; }'));
@@ -77,7 +77,16 @@ describe("imported dev source freshness", { timeout: 20000 }, () => {
     const companionResponse = await fetch(new URL(companion.fileName, new URL(moduleUrl, origin)));
     expect(companionResponse.status).toBe(200);
     expect(await companionResponse.text()).toBe(companion.type === "chunk" ? companion.code : "");
-    const browser = await chromium.launch({ headless: true });
+    return { origin, moduleUrl };
+  }
+
+  it("returns companion module metadata without changing entry source identity", async () => {
+    await cameraModule();
+  });
+
+  it.skipIf(!process.env.SUPERIMG_WEBKIT_DRIVER)("loads the dynamic camera in WebKit", async () => {
+    const { origin, moduleUrl } = await cameraModule();
+    const browser = await launchWebKit({ headless: true });
     try {
       const page = await browser.newPage();
       await page.goto(`${origin}/api/config`);

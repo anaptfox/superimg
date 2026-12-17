@@ -20,6 +20,7 @@ const BUNDLED_STDLIB_VIRTUAL: Record<BundledStdlibSubpath, string> = {
   "code-studio": "\0stdlib-code-studio",
   cue: "\0stdlib-cue",
   text: "\0stdlib-text",
+  pixel: "\0stdlib-pixel",
   charts: "\0stdlib-charts",
 };
 

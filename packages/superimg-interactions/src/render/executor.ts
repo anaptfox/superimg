@@ -11,7 +11,7 @@ import {
   resolveRuntimeFonts,
 } from "@superimg/core";
 import { createRenderPlan, executeRenderPlan } from "@superimg/core/engine";
-import type { PlaywrightEngine } from "@superimg/node/internal";
+import type { NativeEngine } from "@superimg/node/internal";
 import type {
   EncodingOptions,
   JsonObject,
@@ -40,7 +40,7 @@ export type PackageRenderExecutorOptions = Readonly<{
   signal?: AbortSignal;
   deadlineMs?: number;
   limits?: RenderLimits;
-  engine?: PlaywrightEngine;
+  engine?: NativeEngine;
 }>;
 
 export type PackageRenderExecutor = (
@@ -223,7 +223,7 @@ async function renderHtmlPackage(input: Readonly<{
   signal?: AbortSignal;
   deadlineMs?: number;
   limits?: RenderLimits;
-  engine?: PlaywrightEngine;
+  engine?: NativeEngine;
 }>): Promise<Uint8Array> {
   const bundle: TemplateBundle = {
     code: input.programCode,
@@ -263,10 +263,11 @@ async function renderHtmlPackage(input: Readonly<{
     }));
 
   const ownsEngine = input.engine === undefined;
-  const engine = input.engine ?? new (await import("@superimg/node/internal")).PlaywrightEngine();
+  const engine = input.engine ?? new (await import("@superimg/node/internal")).NativeEngine();
   try {
     if (ownsEngine) await raceWithExecution(engine.init(), input);
     const plan = await createRenderPlan(job, {
+      resolveFontBytes: true,
       assetResolver(name) {
         const absolute = assetById.get(name);
         if (!absolute) throw new Error(`Unknown packaged asset: ${name}`);

@@ -126,7 +126,7 @@ function decodeUtf8(bytes: Uint8Array): string {
 class ByteWriter {
   private buf: Uint8Array;
   private view: DataView;
-  private pos = 0;
+  pos = 0;
 
   constructor(initialCapacity = 1024) {
     this.buf = new Uint8Array(initialCapacity);
@@ -249,10 +249,12 @@ class ByteReader {
 }
 
 class StringTable {
+  constructor(private readonly onReference?: (value: string) => void) {}
   private readonly map = new Map<string, number>();
   readonly list: string[] = [];
 
   intern(value: string): number {
+    this.onReference?.(value);
     const existing = this.map.get(value);
     if (existing !== undefined) return existing;
     const idx = this.list.length;
@@ -378,9 +380,33 @@ function readStr(r: ByteReader, strings: readonly string[]): string {
  * Encode a canonical `DisplayListFrame` into a compact `SIDL` v1 binary buffer.
  */
 export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
-  const strings = new StringTable();
+  return encodeFrame(frame);
+}
+
+/** Byte positions for rewriting variable-length text without losing string interning.
+ * Positions within the body exclude the header and UTF-8 table. */
+export function indexDisplayListBinary(frame: DisplayListFrame) {
+  const index: BinaryIndex = { body: 0, refs: [], text: [], boxes: [] };
+  const bytes = encodeFrame(frame, index);
+  return { bytes, ...index };
+}
+
+interface BinaryIndex {
+  body: number;
+  boxes: {
+    id: string;
+    offset: number;
+    flags: number;
+    clips: { offset: number; radius: boolean }[];
+  }[];
+  refs: { at: number; value: string }[];
+  text: { id: string; bounds: number; lines: number; end: number }[];
+}
+
+function encodeFrame(frame: DisplayListFrame, index?: BinaryIndex): Uint8Array {
   const body = new ByteWriter(Math.max(256, frame.ops.length * 48));
 
+  const strings = new StringTable(index ? value => index.refs.push({ at: body.pos, value }) : undefined);
   body.varint(frame.ops.length);
   for (const op of frame.ops) {
     const kindCode =
@@ -408,9 +434,13 @@ export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
     if (op.feather !== undefined) baseFlags |= BASE_FEATHER;
     if (op.mask !== undefined) baseFlags |= BASE_MASK;
     if (op.shadow !== undefined) baseFlags |= BASE_SHADOW;
+    const flags = body.pos;
     body.u16(baseFlags);
 
     body.varint(strings.intern(op.id));
+    const bounds = body.pos;
+    const clips: BinaryIndex["boxes"][number]["clips"] | undefined = index ? [] : undefined;
+    if (index && clips) index.boxes.push({ id: op.id, offset: bounds, flags, clips });
     body.f64(op.bounds.x);
     body.f64(op.bounds.y);
     body.f64(op.bounds.width);
@@ -433,6 +463,7 @@ export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
     if (op.clips && op.clips.length > 0) {
       body.varint(op.clips.length);
       for (const clip of op.clips) {
+        clips?.push({ offset: body.pos, radius: clip.radius !== undefined });
         body.f64(clip.x);
         body.f64(clip.y);
         body.f64(clip.width);
@@ -548,6 +579,7 @@ export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
         if (op.letterSpacing !== undefined) body.f64(op.letterSpacing);
         body.f64(op.lineHeight);
         body.varint(strings.intern(op.color));
+        const lines = body.pos;
         body.varint(op.lines.length);
         for (const line of op.lines) {
           body.varint(strings.intern(line.text));
@@ -577,6 +609,7 @@ export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
             }
           }
         }
+        index?.text.push({ id: op.id, bounds, lines, end: body.pos });
         break;
       }
       case "video": {
@@ -627,6 +660,7 @@ export function encodeDisplayListBinary(frame: DisplayListFrame): Uint8Array {
     out.varint(encoded.length);
     out.bytes(encoded);
   }
+  if (index) index.body = out.pos;
   out.bytes(bodyBytes);
   return out.finish();
 }

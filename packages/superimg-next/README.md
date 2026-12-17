@@ -89,4 +89,4 @@ Your Next app
 
 ## Forbidden on the client
 
-See `NEXT_CLIENT_FORBIDDEN` for the CLI, Playwright, and other server-only packages.
+See `NEXT_CLIENT_FORBIDDEN` for the CLI and other server-only packages.

@@ -7,6 +7,38 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {
+    "./pixel": {
+      "types": "./dist/pixel.d.ts",
+      "import": "./dist/pixel.js"
+    },
+    "./story-timeline": {
+      "types": "./dist/story-timeline.d.ts",
+      "import": "./dist/story-timeline.js"
+    },
+    "./simulation": {
+      "types": "./dist/simulation.d.ts",
+      "import": "./dist/simulation.js"
+    },
+    "./field": {
+      "types": "./dist/field.d.ts",
+      "import": "./dist/field.js"
+    },
+    "./figure": {
+      "types": "./dist/figure.d.ts",
+      "import": "./dist/figure.js"
+    },
+    "./camera": {
+      "types": "./dist/camera.d.ts",
+      "import": "./dist/camera.js"
+    },
+    "./procedural-audio": {
+      "types": "./dist/procedural-audio.d.ts",
+      "import": "./dist/procedural-audio.js"
+    },
+    "./storyboard": {
+      "types": "./dist/storyboard.d.ts",
+      "import": "./dist/storyboard.js"
+    },
     "./charts": {
       "types": "./dist/charts/index.d.ts",
       "import": "./dist/charts/index.js"

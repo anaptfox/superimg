@@ -97,7 +97,6 @@ const targetRoots = {
     "packages/superimg-media",
     "packages/superimg-player",
     "packages/superimg-interactive",
-    "packages/superimg-playwright",
     "packages/superimg-node",
     "packages/superimg-interactions",
     "packages/superimg",

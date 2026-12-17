@@ -1,6 +1,6 @@
 //! Shared PNG & atomic-write helpers for still previews and review sheets.
 
-import { encodeCompactPng } from "@superimg/playwright/sharp-still-encoder";
+import { encodeCompactPng } from "@superimg/encode/sharp-still-encoder";
 
 export {
   encodeIndexedPngIfSmallPalette,
@@ -11,7 +11,7 @@ export {
   writeFileAtomicSync,
   copyFileAtomic,
   type IndexedPngOptions,
-} from "@superimg/playwright/sharp-still-encoder";
+} from "@superimg/encode/sharp-still-encoder";
 
 /** Width and height from a PNG's header. */
 export function pngSize(bytes: Uint8Array): { width: number; height: number } {

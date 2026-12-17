@@ -543,3 +543,4 @@ export * from "./find-project-root.js";
 export * from "./project-review-store.js";
 
 export { captureValueReview, captureSourceReview, captureLoadedSourceReview, captureDeliveryReview, type CaptureReviewOptions, type OwnedReviewEvidence } from "./review-operation.js";
+export { openMovie, type MovieReceipt, type OpenMovieOptions, type RawMovie, type MovieRange, type MovieFrame, type MovieWindow, type MovieWaveform, type MovieCandidate, type ConstructionSite, type MovieLocation, type OpenedMovie, type OpenedDeliveryMovie } from "./open-movie.js";

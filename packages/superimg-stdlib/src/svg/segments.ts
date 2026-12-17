@@ -143,7 +143,30 @@ export interface NormalizedPath {
   totalLength: number;
 }
 
+// Animated paths can be unique on every frame. Bound both the source text
+// and the normalized geometry (each cubic retains a 65-number length table).
+const MAX_PATHS = 1024;
+const MAX_SEGMENTS = 32768;
+const MAX_SOURCE_CHARS = 2 ** 20;
 const cache = new Map<string, NormalizedPath>();
+let cachedSegments = 0;
+let cachedChars = 0;
+
+function rememberPath(d: string, path: NormalizedPath): void {
+  const size = path.rawSegments.length;
+  if (size > MAX_SEGMENTS || d.length > MAX_SOURCE_CHARS) return;
+  while (cache.size >= MAX_PATHS || cachedSegments + size > MAX_SEGMENTS ||
+         cachedChars + d.length > MAX_SOURCE_CHARS) {
+    const oldest = cache.entries().next().value;
+    if (!oldest) break;
+    cache.delete(oldest[0]);
+    cachedChars -= oldest[0].length;
+    cachedSegments -= oldest[1].rawSegments.length;
+  }
+  cache.set(d, path);
+  cachedSegments += size;
+  cachedChars += d.length;
+}
 
 /** Parse and normalize an SVG path string. Results are cached. */
 export function normalizePath(d: string): NormalizedPath {
@@ -207,7 +230,7 @@ export function normalizePath(d: string): NormalizedPath {
   }
 
   const result: NormalizedPath = { rawSegments: raw, segments, cumulative, totalLength: total };
-  cache.set(d, result);
+  rememberPath(d, result);
   return result;
 }
 

@@ -210,8 +210,7 @@ pixel format remain unspecified when the encoder does not expose them.
 
 Capture caching is conservatively disabled by default. Enable `cache` only
 for stable scenes; canvas, video, iframe, image URLs, SVG images and masks, and
-pseudo-element image resources bypass the managed SnapDOM cache. The Node
-Chromium path uses Chromium's lossless fast-PNG capture when PNG is selected.
+pseudo-element image resources bypass the managed SnapDOM cache. Node lowers typed frames to SVG and rasterizes them to PNG with resvg.
 The browser renderer rejects executable authored HTML such as inline scripts,
 Three, and Lottie with an explicit Node-renderer direction instead of exporting
 an unpainted frame. Browser output is limited to formats and codecs that

@@ -1,5 +1,5 @@
 //! Asset metadata loading - orchestrates loading via a pluggable loader
-//! The actual extraction runs in the renderer's context (e.g. browser via Playwright)
+//! The actual extraction runs in the renderer's context
 
 import type { AssetMeta, FrozenAssetMetadata } from "@superimg/types";
 import type { ResolvedAssetDeclaration } from "./assets.js";
@@ -16,7 +16,7 @@ export function assetMetadataFromFrozen(metadata: FrozenAssetMetadata, url: stri
 
 /**
  * Loader function - extracts metadata for a single asset.
- * Implemented by the renderer (e.g. Playwright runs this in browser via page.evaluate).
+ * Implemented by the renderer.
  */
 export type AssetMetadataLoader = (
   decl: ResolvedAssetDeclaration
@@ -26,7 +26,7 @@ export type AssetMetadataLoader = (
  * Load all assets in parallel via the provided loader.
  * Returns metadata map for ctx.assets.
  *
- * The loader typically runs in a browser context (e.g. Playwright page.evaluate)
+ * The loader typically runs in a browser context
  * to extract dimensions, duration, size, and mimeType.
  */
 export async function loadAllAssets(

@@ -335,7 +335,7 @@ function needsBrowserError(
     code,
     { reasons: listed },
     code === "NEEDS_BROWSER"
-      ? "Render this still on a runtime with Chromium, or remove the browser-only nodes."
+      ? "Replace browser-only nodes with typed scene primitives."
       : "Request svg only when the still lowers to SVG, or render png/html.",
   );
 }

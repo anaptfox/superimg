@@ -49,7 +49,6 @@ export async function initCommand(
     yes?: boolean;
     pm?: string;
     skipInstall?: boolean;
-    skipBrowser?: boolean;
     skipSkill?: boolean;
     /** Example name or path under examples/ (e.g. hello-world, request-journey, basics/hello-world). */
     example?: string;
@@ -93,7 +92,6 @@ export async function initCommand(
 
   let pm: PackageManager;
   let skipInstall: boolean;
-  let skipBrowser: boolean;
   let projectName: string;
   const preservedScriptConflicts: string[] = [];
   let example = options.example ?? "hello-world";
@@ -107,7 +105,6 @@ export async function initCommand(
     }
     pm = resolvePackageManager(options.pm, targetDir);
     skipInstall = options.skipInstall ?? false;
-    skipBrowser = options.skipBrowser ?? true;
   } else {
     p.intro("SuperImg  —  copy a monorepo example");
     projectName = name === "." ? "my-superimg-project" : name;
@@ -172,15 +169,6 @@ export async function initCommand(
     }
     skipInstall = !installResult;
 
-    const browserResult = await p.confirm({
-      message: "Download Chromium for export now?",
-      initialValue: false,
-    });
-    if (p.isCancel(browserResult)) {
-      p.cancel("Cancelled.");
-      process.exit(1);
-    }
-    skipBrowser = !browserResult;
   }
 
   let result;
@@ -273,21 +261,6 @@ export async function initCommand(
       console.error("\nInstall deps yourself, then continue.\n");
       process.exit(1);
     }
-
-    if (!skipBrowser) {
-      const { exec } = getPackageManagerCommands(pm);
-      const [execCmd, ...execPrefix] = exec.split(/\s+/);
-      if (execCmd) {
-        const s2 = p.spinner();
-        s2.start("Installing Chromium for export");
-        try {
-          await runInDir(targetDir, execCmd, [...execPrefix, "superimg", "setup"]);
-          s2.stop("Chromium ready");
-        } catch {
-          s2.stop("Chromium install failed — run setup later");
-        }
-      }
-    }
   }
 
   await maybeInstallSkill(targetDir, options);
@@ -306,7 +279,7 @@ export async function initCommand(
   if (preservedScriptConflicts.length > 0) {
     console.log(`\n  Preserved existing script(s): ${preservedScriptConflicts.join(", ")}`);
   }
-  console.log(`  ${superimg} dev ${relativeTemplate}    live preview (no Chromium)`);
+  console.log(`  ${superimg} dev ${relativeTemplate}    live preview`);
   console.log(`  ${superimg} list    list authored media`);
   console.log(`  ${superimg} check ${relativeTemplate}    pass/fail gate`);
   console.log(`  ${superimg} export --help    choose an export destination\n`);

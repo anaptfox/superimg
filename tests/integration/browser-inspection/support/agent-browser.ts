@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { join } from "node:path";
 import { BrowserConnection, type ConnectionOptions } from "../../../../scripts/browser-inspection/transport.js";
 import { repoRoot } from "./fixture-server.js";
 
@@ -11,7 +10,7 @@ export class AgentBrowser extends BrowserConnection {
   constructor(options: Partial<ConnectionOptions> = {}) {
     super({
       session: `superimg-inspection-${randomUUID().slice(0, 12)}`,
-      executable: process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE ?? join(repoRoot, "tests/integration/node_modules/.bin/agent-browser"),
+      executable: process.env.SUPERIMG_AGENT_BROWSER_EXECUTABLE!,
       cwd: repoRoot, ...options,
     });
   }
@@ -21,7 +20,7 @@ export class AgentBrowser extends BrowserConnection {
     const response = await this.command(["webmcp", "invoke", tool, "--params", JSON.stringify(input), "--timeout", "10000", ...(targetFrame ? ["--frame", targetFrame] : [])]);
     if (response.data?.status !== "completed" || response.data.outputTruncated) throw new Error(`Native invocation did not complete: ${JSON.stringify(response)}`);
     let output = response.data.output;
-    // Chrome currently serializes execute() return values as a JSON string.
+    // The native transport may serialize execute() return values as a JSON string.
     // Preserve the recorded native envelope, and decode only that JSON seam.
     if (typeof output === "string") output = JSON.parse(output);
     if (!output || typeof output !== "object" || !("certainty" in output) || !("result" in output)) throw new Error(`Missing checked Boundary outcome: ${JSON.stringify(response)}`);
@@ -42,7 +41,7 @@ export async function until<T>(read: () => Promise<T>, accepted: (value: T) => b
   throw new Error(`${description} did not settle within ${timeoutMs}ms: ${JSON.stringify(last)}`);
 }
 
-/** Native CDP touch cancellation through the owned agent-browser input stream. */
+/** Native touch cancellation through the owned agent-browser input stream. */
 export async function touchSession(browser: AgentBrowser): Promise<{ send(eventType: string, touchPoints: readonly { x: number; y: number }[]): void; close(): void }> {
   const response = await browser.command(["stream", "status"]);
   const port = response.data?.port;

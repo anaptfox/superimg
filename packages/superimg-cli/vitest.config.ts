@@ -35,7 +35,6 @@ export default defineConfig({
       thresholds: {
         // No package-wide gate. New check/preflight files stay at 90% statements.
         "src/cli/utils/tree-check.ts": { statements: 90 },
-        "src/cli/utils/chromium-preflight.ts": { statements: 90 },
       },
     },
   },

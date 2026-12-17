@@ -47,7 +47,7 @@ export interface CaptureOptions {
   region?: Readonly<{ x: number; y: number; width: number; height: number }>;
   /** Reconcile cloned browser layout. Supported by the SnapDOM backend only. */
   reconcile?: boolean;
-  /** Opt-in unchanged capture reuse within this session. Playwright rechecks prepared static DOM, computed styles and geometry; dynamic content always captures. */
+  /** Opt-in unchanged capture reuse within this session. Support depends on the host. */
   cache?: boolean;
   /**
    * Intermediate screenshot codec.
@@ -57,7 +57,7 @@ export interface CaptureOptions {
   /** JPEG quality 0–100 when intermediate is jpeg. Default 95. */
   jpegQuality?: number;
   /**
-   * Playwright `deviceScaleFactor` / Snapdom dpr.
+   * Rasterizer device pixel ratio.
    * Default: `2` for still masters, `1` for video/gif coded size.
    */
   dpr?: number;
@@ -67,7 +67,7 @@ export interface CaptureOptions {
    * Default: `"device"` when dpr &gt; 1 for stills; `"css"` for video.
    */
   scale?: "css" | "device";
-  /** Chromium color profile lock. Default `"srgb"`. */
+  /** Capture color profile. Default `"srgb"`. */
   colorProfile?: "srgb" | "display-p3";
 }
 

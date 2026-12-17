@@ -145,6 +145,8 @@ export type CreateNodeMediaInteractionMountOptions<Context> = Omit<
   /** Focused test seams; production callers use the value runtime kernel. */
   check?: NodeMediaRuntimeCheck;
   inspect?: NodeMediaRuntimeInspect;
+  /** Focused test seam; production callers use publishPortableBundle. */
+  publishBundle?: typeof publishPortableBundle;
   /** Host-owned decoded pixels. The thumbnail guest never decodes formats. */
   rasters?: MediaRasterStore;
   narration?: NodeNarrationOptions;
@@ -157,6 +159,7 @@ export function createNodeMediaInteractionMount<Context>(
   const exportMedia = options.exportMedia ?? runtimeExportMedia;
   const check = options.check ?? runtimeCheck;
   const inspect = options.inspect ?? runtimeInspect;
+  const publishBundle = options.publishBundle ?? publishPortableBundle;
   const targets = options.targets ?? createProjectMediaTargetRegistry<Context>(projectRoot);
   const sourceAnalysis = resolveNodeMediaSourceAnalysis(options);
   const narration = createNodeNarrationService(options.narration);
@@ -450,7 +453,7 @@ export function createNodeMediaInteractionMount<Context>(
                 }
               : undefined;
 
-          // Environment failures (no Chromium, crashed layout) describe this machine, not the source.
+          // Environment failures (unavailable layout host) describe this machine, not the source.
           const cacheable = graphHash !== undefined
             && !allFindings.some((finding) => ENVIRONMENT_FINDING_CODES.has(finding.code));
           const itemResult: MediaProjectCheckBatchItemResult = Object.freeze({
@@ -716,17 +719,35 @@ export function createNodeMediaInteractionMount<Context>(
               target,
               input.publication.publicationId,
             );
-            return publishPortableBundle({
-              bundle,
-              finalPath,
-              targetId: input.publication.targetId,
-              publicationId: input.publication.publicationId,
-              sourceId: source.sourceId,
-              request: input,
-              ...(snapshot === undefined ? {} : { snapshot }),
-              producerVersion: options.producerVersion ?? "0.1.0",
-              ...(signal === undefined ? {} : { signal }),
-            });
+            let commitStarted = false;
+            try {
+              return await publishBundle({
+                bundle,
+                finalPath,
+                targetId: input.publication.targetId,
+                publicationId: input.publication.publicationId,
+                sourceId: source.sourceId,
+                request: input,
+                ...(snapshot === undefined ? {} : { snapshot }),
+                producerVersion: options.producerVersion ?? "0.1.0",
+                onCommitStart: () => {
+                  commitStarted = true;
+                },
+                ...(signal === undefined ? {} : { signal }),
+              });
+            } catch (error) {
+              if (commitStarted) {
+                if (error instanceof MediaInteractionUncertainError) throw error;
+                const detail = errorMessage(error);
+                throw new MediaInteractionUncertainError(
+                  detail.length > 0
+                    ? `Publication commit outcome uncertain: ${detail}`
+                    : "Publication commit outcome uncertain",
+                  { cause: error },
+                );
+              }
+              throw error;
+            }
           },
         });
       } finally {
@@ -1094,7 +1115,13 @@ function normalizeCancellationError(
   cause: unknown,
   signal: AbortSignal | undefined,
 ): unknown {
-  if (!signal?.aborted || isCancellationError(cause)) return cause;
+  if (
+    !signal?.aborted ||
+    cause instanceof MediaInteractionUncertainError ||
+    isCancellationError(cause)
+  ) {
+    return cause;
+  }
   const signalReason = signal.reason;
   const message = errorMessage(signalReason) ||
     errorMessage(cause) ||

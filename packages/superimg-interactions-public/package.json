@@ -25,8 +25,8 @@
     "access": "public"
   },
   "dependencies": {
-    "@foxworth/boundary": "^0.2.0",
-    "@foxworth/sigil": "^0.1.0",
+    "@foxworth/boundary": "^0.3.0",
+    "@foxworth/sigil": "^0.5.0-rc.2",
     "@hono/node-server": "catalog:",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
@@ -35,10 +35,12 @@
     "hono": "catalog:",
     "mediabunny": "catalog:",
     "oxc-parser": "catalog:",
-    "playwright": "catalog:",
     "rolldown": "catalog:",
     "sharp": "catalog:",
     "three": "0.187.0"
+  },
+  "optionalDependencies": {
+    "@resvg/resvg-js": "^2.6.2"
   },
   "peerDependencies": {
     "@foxworth/superimg": "workspace:*"
@@ -48,7 +50,6 @@
     "@superimg/core": "workspace:*",
     "@superimg/interactions": "workspace:*",
     "@superimg/node": "workspace:*",
-    "@superimg/playwright": "workspace:*",
     "@superimg/stdlib": "workspace:*",
     "@superimg/types": "workspace:*"
   }

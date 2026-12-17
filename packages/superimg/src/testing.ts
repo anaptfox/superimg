@@ -1,6 +1,19 @@
 //! Browser-independent semantic assertions, plus an opt-in DOM review control.
 //! No test runner, renderer, or DOM access at import time.
-import type { TrajectoryDiffChange, TrajectoryDiffReport } from "@superimg/core/runtime";
+import type { CheckEditReport, TrajectoryDiffChange, TrajectoryDiffReport } from "@superimg/core/runtime";
+
+/** Fail a test on the first known edit mismatch or a gap in the requested evidence. */
+export function assertEdit(report: CheckEditReport): void {
+  if (report.status === "pass") return;
+  const { firstMismatch, firstGap } = report;
+  const problem = firstMismatch ?? firstGap;
+  const where = [problem?.editionId, problem?.renditionId, problem?.frame === undefined ? undefined : "frame " + problem.frame]
+    .filter(Boolean).join(" / ");
+  const why = firstMismatch
+    ? [firstMismatch.occurrence, firstMismatch.id, firstMismatch.field, firstMismatch.sourceRef].filter(Boolean).join(" ")
+    : firstGap?.reason;
+  throw new Error(["Edit " + report.status, where, why].filter(Boolean).join(" · "), { cause: report });
+}
 
 export interface MediaExpectation {
   toHaveMoved(entity: string): MediaExpectation;
@@ -11,7 +24,7 @@ export interface MediaExpectation {
 
 /** Fails closed for incomplete comparisons. Position means visible bounds at the selected sample times. */
 export function expectMedia(report: TrajectoryDiffReport): MediaExpectation {
-  if (report.status !== "changed" && report.status !== "equal") {
+  if (report.status !== "changed" && report.status !== "unchanged-at-samples") {
     throw new Error("Incomplete media comparison: " + JSON.stringify(report.missing?.[0] ?? "missing schedule"));
   }
   function reject(change: TrajectoryDiffChange): never {

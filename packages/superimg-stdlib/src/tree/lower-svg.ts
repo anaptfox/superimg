@@ -1,7 +1,7 @@
 //! Layout-aware media tree → real SVG. Browser-only nodes are omitted; `needsBrowser` reports them.
 
 import type { TextMeasurer } from "../svg/measure.js";
-import { isMediaElement } from "./h.js";
+import { assertMediaElement, isMediaElement } from "./h.js";
 import { layoutTree } from "./layout.js";
 import { clampReveal, lowerLaidOutVector, sliceStringLinesByReveal } from "./lower.js";
 import type { MediaChild, MediaElement, MediaLayout, MediaNode } from "./node-types.js";
@@ -21,6 +21,7 @@ import {
   type SvgMotion,
 } from "./svg-paint.js";
 import { typographyForPaint } from "./typography.js";
+import { clampBoxRadius, joinRawTextRuns, sliceTextRunsByLines, type NormalizedTextRun, type RawTextRun } from "./text-runs.js";
 
 const GROUP_TYPES = new Set(["Frame", "Stack", "Safe", "Spacer"]);
 
@@ -112,8 +113,9 @@ function opacityValue(paint: ResolvedPaint): number | undefined {
 
 function pushClip(state: SvgState, box: MediaLayout, radius: number | undefined): string {
   const id = nextId(state, "si-clip");
-  const rounded = radius !== undefined && radius > 0
-    ? ` rx="${fmt(radius)}" ry="${fmt(radius)}"`
+  const clamped = clampBoxRadius(radius, box.width, box.height);
+  const rounded = clamped !== undefined
+    ? ` rx="${fmt(clamped)}" ry="${fmt(clamped)}"`
     : "";
   state.defs.push(
     `<clipPath id="${id}"><rect x="${fmt(box.x)}" y="${fmt(box.y)}" width="${fmt(box.width)}" height="${fmt(box.height)}"${rounded}/></clipPath>`,
@@ -141,13 +143,16 @@ function pushGradient(state: SvgState, paint: ResolvedPaint): string | undefined
 }
 
 function rectAttrs(box: MediaLayout, radius: number | undefined): string {
+  const width = Math.max(0, box.width);
+  const height = Math.max(0, box.height);
   const parts = [
     `x="${fmt(box.x)}"`,
     `y="${fmt(box.y)}"`,
-    `width="${fmt(Math.max(0, box.width))}"`,
-    `height="${fmt(Math.max(0, box.height))}"`,
+    `width="${fmt(width)}"`,
+    `height="${fmt(height)}"`,
   ];
-  if (radius !== undefined && radius > 0) parts.push(`rx="${fmt(radius)}"`, `ry="${fmt(radius)}"`);
+  const clamped = clampBoxRadius(radius, width, height);
+  if (clamped !== undefined) parts.push(`rx="${fmt(clamped)}"`, `ry="${fmt(clamped)}"`);
   return parts.join(" ");
 }
 
@@ -163,7 +168,8 @@ function strokeRect(box: MediaLayout, border: { width: number; color: string }, 
     width: Math.max(0, box.width - border.width),
     height: Math.max(0, box.height - border.width),
   };
-  const rx = radius !== undefined ? Math.max(0, radius - inset) : undefined;
+  const outer = clampBoxRadius(radius, box.width, box.height);
+  const rx = outer !== undefined ? Math.max(0, outer - inset) : undefined;
   return `<rect ${rectAttrs(stroked, rx)} fill="none" stroke="${escapeAttr(border.color)}" stroke-width="${fmt(border.width)}"/>`;
 }
 
@@ -253,11 +259,46 @@ function plainLines(lines: readonly string[], x: number, firstDy: number, advanc
   }).join("");
 }
 
+function serializeRunTspan(run: NormalizedTextRun, defaultFontSize: number): string {
+  const attrs: string[] = [];
+  if (run.color !== undefined && isPlainColor(run.color)) attrs.push(`fill="${escapeAttr(run.color)}"`);
+  if (run.fontWeight !== undefined) attrs.push(`font-weight="${Math.round(run.fontWeight)}"`);
+  if (run.fontStyle !== undefined) attrs.push(`font-style="${run.fontStyle}"`);
+  if (run.fontSize !== undefined) {
+    attrs.push(`font-size="${fmt(run.fontSize)}"`);
+  } else if (run.baseline === "sub" || run.baseline === "super") {
+    attrs.push(`font-size="${fmt(defaultFontSize * 0.75)}"`);
+  }
+  if (run.fontFamily !== undefined) attrs.push(`font-family="${escapeAttr(run.fontFamily)}"`);
+  if (run.opacity !== undefined && Math.abs(run.opacity - 1) > 1e-4) attrs.push(`opacity="${fmt(run.opacity)}"`);
+  if (run.baseline === "sub" || run.baseline === "super") attrs.push(`baseline-shift="${run.baseline}"`);
+  if (attrs.length === 0) return escapeText(run.text);
+  return `<tspan ${attrs.join(" ")}>${escapeText(run.text)}</tspan>`;
+}
+
+function runLines(
+  lineRuns: readonly (readonly NormalizedTextRun[])[],
+  x: number,
+  firstDy: number,
+  advance: number,
+  defaultFontSize: number,
+): string {
+  return lineRuns.map((runs, index) => {
+    const dy = index === 0 ? firstDy : advance;
+    const inner = runs.map((run) => serializeRunTspan(run, defaultFontSize)).join("");
+    return `<tspan x="${fmt(x)}" dy="${fmt(dy)}">${inner}</tspan>`;
+  }).join("");
+}
+
 function serializeText(el: MediaElement, state: SvgState): string {
   const paint = resolvePaint(el);
   const box = boxOf(el);
   const type = typographyForPaint(el, state.canvasWidth);
-  const rawLines = type.lines && type.lines.length > 0 ? type.lines : [childText(el)];
+  const rawRuns = Array.isArray(el.props.runs) && el.props.runs.length > 0
+    ? (el.props.runs as readonly RawTextRun[])
+    : undefined;
+  const fallbackText = rawRuns ? joinRawTextRuns(rawRuns) : childText(el);
+  const rawLines = type.lines && type.lines.length > 0 ? type.lines : fallbackText.split("\n");
   const reveal = clampReveal(el.props.reveal);
   const lines = reveal !== undefined && reveal < 1
     ? sliceStringLinesByReveal(rawLines, reveal)
@@ -283,7 +324,9 @@ function serializeText(el: MediaElement, state: SvgState): string {
     `xml:space="preserve"`,
   ];
   if (type.letterSpacing !== undefined) attrs.push(`letter-spacing="${fmt(type.letterSpacing)}"`);
-  const inner = plainLines(lines, x, baseline, lineBox);
+  const inner = rawRuns
+    ? runLines(sliceTextRunsByLines(rawRuns, lines), x, baseline, lineBox, size)
+    : plainLines(lines, x, baseline, lineBox);
   return `<text ${attrs.join(" ")}>${inner}</text>`;
 }
 
@@ -317,8 +360,9 @@ function serializeCodeOverlayRect(rect: CodeRectOverlay, originX: number, origin
     `width="${fmt(rw)}"`,
     `height="${fmt(rh)}"`,
   ];
-  if (rect.radius !== undefined && rect.radius > 0) {
-    attrs.push(`rx="${fmt(rect.radius)}"`, `ry="${fmt(rect.radius)}"`);
+  const clampedRadius = clampBoxRadius(rect.radius, rw, rh);
+  if (clampedRadius !== undefined) {
+    attrs.push(`rx="${fmt(clampedRadius)}"`, `ry="${fmt(clampedRadius)}"`);
   }
   attrs.push(`fill="${escapeAttr(rect.fill ?? "none")}"`);
   if (rect.stroke) {
@@ -509,7 +553,7 @@ function serializeCode(el: MediaElement, state: SvgState): string {
 
 function serializeVector(el: MediaElement, state: SvgState): string {
   const paint = resolvePaint(el);
-  const { x: _x, y: _y, motion: _motion, overflow: _overflow, ...rest } = el.props;
+  const { x: _x, y: _y, motion: _motion, opacity: _opacity, overflow: _overflow, ...rest } = el.props;
   const style = paint.rawStyle || paint.unsupportedStyle.length > 0 ? rest.style : undefined;
   const markup = lowerLaidOutVector(
     { ...el, props: { ...rest, style } },
@@ -517,14 +561,18 @@ function serializeVector(el: MediaElement, state: SvgState): string {
   );
   const box = boxOf(el);
   const attrs = [`x="${fmt(box.x)}"`, `y="${fmt(box.y)}"`];
-  if (paint.motion) attrs.push(`transform="${motionTransform(paint.motion, box)}"`);
+  // Layout clips and motion are in parent coordinates. A nested SVG applies
+  // its own x/y and viewBox transform before interpreting a local clip path.
+  const group: string[] = [];
+  if (paint.motion) group.push(`transform="${motionTransform(paint.motion, box)}"`);
+  if (paint.clip) group.push(`clip-path="url(#${pushClip(state, box, paint.radius)})"`);
   const opacity = opacityValue(paint);
   if (opacity !== undefined && Math.abs(opacity - 1) > 1e-4) attrs.push(`opacity="${fmt(opacity)}"`);
   if (paint.blendMode !== undefined && paint.blendMode !== "normal") {
     attrs.push(`style="mix-blend-mode:${escapeAttr(paint.blendMode)}"`);
   }
-  if (paint.clip) attrs.push(`clip-path="url(#${pushClip(state, box, paint.radius)})"`);
-  return markup.replace(/^<svg\b/, `<svg ${attrs.join(" ")}`);
+  const svg = markup.replace(/^<svg\b/, `<svg ${attrs.join(" ")}`);
+  return group.length ? wrap("g", group, svg) : svg;
 }
 
 function serializeGroup(el: MediaElement, state: SvgState): string {
@@ -557,6 +605,7 @@ function serializeNode(el: MediaElement, state: SvgState): string {
  * Absolute boxes become `x`/`y` on painted elements. Motion is a transform about the box center.
  */
 export function lowerSvg(node: MediaNode, options: LowerSvgOptions = {}): string {
+  assertMediaElement(node, "lowerSvg()");
   const width = finite(node.props.width) ?? options.width ?? finite(node.layout?.width) ?? 1920;
   const height = finite(node.props.height) ?? options.height ?? finite(node.layout?.height) ?? 1080;
   const laidOut = layoutTree(node, {

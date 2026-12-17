@@ -3,7 +3,7 @@
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { structuredDeliverablePath } from "@foxworth/superimg-node/export";
 import { copyFileAtomic } from "@superimg/node/internal";
-import { acquireChromiumSlot, evaluateAudioLoudness, measureEncodedAudioLoudness } from "@superimg/node/runtime";
+import { evaluateAudioLoudness, measureEncodedAudioLoudness } from "@superimg/node/runtime";
 import { loadProjectConfig } from "@foxworth/superimg-node/config";
 import { computeMediaRoute, selectMediaSources, type MediaRouteMeta } from "@foxworth/superimg-node/project";
 import { loadCascadingConfig } from "@foxworth/superimg-node/project-tools";
@@ -50,7 +50,7 @@ export interface ExportOptions {
   json?: boolean;
   timeout?: string;
   providerTimeout?: string;
-  rasterizer?: "playwright" | "blitz";
+  rasterizer?: "native" | "blitz";
   preset?: string;
   quality?: string;
   alpha?: string;
@@ -184,25 +184,11 @@ async function runSelectedExport(
   const effectiveOptions: ExportOptions = { ...options, for: resolvedDestinations };
   validateDestinations(effectiveOptions);
 
-  const slotLease = effectiveOptions.dryRun
-    ? undefined
-    : await acquireChromiumSlot(projectRoot, {
-        ...(projectConfig.stateDir ? { stateDir: projectConfig.stateDir } : {}),
-        ...(effectiveOptions.signal === undefined ? {} : { signal: effectiveOptions.signal }),
-        onWait: ({ heldByPids, maxSlots }) => {
-          const pids = heldByPids.length ? ` (held by PID ${heldByPids.join(", ")})` : "";
-          console.error(`Waiting for Chromium render slot (limit ${maxSlots})${pids}...`);
-        },
-      });
+  const session = createCliMediaInteractionSession(projectRoot, undefined, effectiveOptions.rasterizer);
   try {
-    const session = createCliMediaInteractionSession(projectRoot);
-    try {
-      return await exportSingleInSession(session, projectRoot, templatePath, effectiveOptions, projectConfig);
-    } finally {
-      await session.dispose();
-    }
+    return await exportSingleInSession(session, projectRoot, templatePath, effectiveOptions, projectConfig);
   } finally {
-    slotLease?.release();
+    await session.dispose();
   }
 }
 
@@ -306,6 +292,9 @@ async function exportSingleInSession(
         path: result.packet.reportPath,
         selectionPath: result.packet.selectionPath,
         captureSelectionDigest: result.packet.captureSelectionDigest,
+        ...("mediaBundleHash" in result.packet.sourceIdentity
+          ? { mediaBundleHash: result.packet.sourceIdentity.mediaBundleHash }
+          : {}),
         technical: result.packet.technical.status,
         authored: result.packet.authored.status,
         visual: "unreviewed",
@@ -387,9 +376,6 @@ function exportRequest(
         : options.at === undefined
           ? {}
           : { stillFrame: { kind: "at" as const, at: options.at } }),
-      ...(options.rasterizer === undefined
-        ? {}
-        : { rasterizer: options.rasterizer }),
       ...interactionEncoding(options),
     },
   };
@@ -541,11 +527,11 @@ function validateExportStaticOptions(options: ExportOptions): void {
   }
   if (
     options.rasterizer !== undefined &&
-    options.rasterizer !== "playwright" &&
+    options.rasterizer !== "native" &&
     options.rasterizer !== "blitz"
   ) {
     throw new Error(
-      `Unknown --rasterizer ${String(options.rasterizer)} (expected playwright | blitz)`,
+      `Unknown --rasterizer ${String(options.rasterizer)} (expected native | blitz)`,
     );
   }
 }

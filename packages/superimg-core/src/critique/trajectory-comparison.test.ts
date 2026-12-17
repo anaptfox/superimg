@@ -15,6 +15,22 @@ const scene = (dx = 0, fps = 30) => video({
 });
 
 describe("evidence-aware trajectories", () => {
+  it("describes the actual scope even when paint changes between identical geometry samples", () => {
+    const card = (color: string) => video({ size, duration: 1, fps: 30,
+      render: () => Frame(size, Frame({ entity: "card", width: 20, height: 20 }, Fill({ color }))),
+    });
+    const diff = diffTrajectories(card("#f00"), card("#0f0"), {
+      times: [0], moveThresholdPx: 0, opacityThreshold: 0.2, overlapAreaThreshold: 4,
+    });
+    expect(diff).toMatchObject({
+      status: "unchanged-at-samples", matched: [{ before: 0, after: 0 }],
+      scope: { fields: ["bounds", "opacity", "text", "overlap", "clipping"],
+        moveThresholdPx: 0, opacityThreshold: 0.2, overlapAreaThreshold: 4, normalizeCanvas: false },
+    });
+    const missing = diffTrajectories(card("#000"), card("#000"), { times: [2] });
+    expect(missing.before.gaps).toEqual([{ seconds: 2, reason: "out-of-range" }]);
+    expect(missing.scope).toMatchObject({ moveThresholdPx: 2, opacityThreshold: .1, overlapAreaThreshold: 36 });
+  });
   it("assigns anonymous title text to its closest named frame even at fixed width", () => {
     const slide = (text: string) => video({
       size, duration: 2, fps: 30,
@@ -32,7 +48,7 @@ describe("evidence-aware trajectories", () => {
       status: "incomplete", changes: [],
       missing: [{ reason: "unobserved", side: "after", seconds: 1 }],
     });
-    expect(diffTrajectories(left, right, { times: [0] }).status).toBe("equal");
+    expect(diffTrajectories(left, right, { times: [0] }).status).toBe("unchanged-at-samples");
     expect(diffTrajectories(right, right, { times: [0, 1] }).status).toBe("incomplete");
   });
   it("retains observed edits through a failed sample and supports independent patches", () => {
@@ -51,6 +67,7 @@ describe("evidence-aware trajectories", () => {
     expect(result.after.revision).toBe("r2");
     expect(result.status).toBe("incomplete");
     expect(result.missing).toHaveLength(2);
+    expect(result.before.gaps).toEqual([{ seconds: .5, reason: "render", message: "unavailable" }]);
     expect(result.changes.map(c => [c.dx, c.atSeconds])).toEqual([[21, 0], [21, 1]]);
     if (false) {
       // @ts-expect-error data must match the selected definition
@@ -58,7 +75,7 @@ describe("evidence-aware trajectories", () => {
     }
   });
   it("does not compare different clocks accidentally and supports explicit retiming", () => {
-    expect(diffTrajectories(scene(), scene(0, 24), { times: [0, 1] }).status).toBe("equal");
+    expect(diffTrajectories(scene(), scene(0, 24), { times: [0, 1] }).status).toBe("unchanged-at-samples");
     expect(diffTrajectories(scene(), scene(0, 24), { times: [.1] }).missing[0]?.reason).toBe("clock");
     const shift = diffTrajectories(scene(40), scene(40), { timePairs: [{ before: 0, after: 1 }] });
     expect(shift.changes[0]).toMatchObject({ kind: "moved", beforeSeconds: 0, afterSeconds: 1, dx: 40 });

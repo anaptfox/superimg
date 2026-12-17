@@ -237,7 +237,7 @@ Give your coding agent a concrete first project and a second use:
 ### Verify your environment & run the README example
 
 ```bash
-# Check Chromium readiness (run `npx superimg setup` only if doctor reports CHROMIUM_MISSING)
+# Check native rendering and encoder availability
 npx superimg doctor --json
 
 # From this repository checkout, run the verified README example test:

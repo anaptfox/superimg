@@ -47,9 +47,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Chromium for the test suites
-        run: pnpm exec playwright install --with-deps chromium
-
       - name: Validate Turbo graph
         run: |
           pnpm turbo:prepare
@@ -96,9 +93,6 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Install Chromium for Web <-> Apple pixel parity
-        run: pnpm exec playwright install chromium
-
       - name: Build render stack
         run: pnpm run build:render
 
@@ -106,5 +100,5 @@ jobs:
         working-directory: packages/superimg-swift
         run: swift test
 
-      - name: Run Web (Chromium) <-> Apple (CG + Metal + Zero-JS + Swift codegen) parity E2E
+      - name: Run Node (resvg) <-> Apple (CG + Metal + Zero-JS + Swift codegen) parity E2E
         run: node scripts/run-apple-parity-e2e.mjs

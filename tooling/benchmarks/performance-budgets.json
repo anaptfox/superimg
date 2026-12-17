@@ -39,7 +39,7 @@
     "inspectSummaryP95Ms": 400
   },
   "browser": {
-    "chromiumLaunchMs": 750,
+    "webkitLaunchMs": 750,
     "playerFirstFrameP95Ms": 100,
     "playerScrubP95Ms": 32,
     "snapdomWarmP95Ms": 100,

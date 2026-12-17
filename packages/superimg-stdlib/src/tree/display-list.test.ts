@@ -24,6 +24,19 @@ import * as color from "../color.js";
 import helloWorld from "../../../../examples/basics/hello-world/hello-world.media.js";
 
 describe("lowerDisplayList", () => {
+  it("preserves fractional fit scales across the full source width", () => {
+    const tree = Frame({ width: 1280, height: 720 },
+      Frame({
+        x: 280, y: -180, width: 720, height: 1080, fill: "#fff",
+        motion: { style: "", x: 0, y: 0, scale: 2 / 3, rotate: 0, opacity: 1, phase: "steady" },
+      }),
+    );
+    const op = lowerDisplayList(tree, { strict: true }).ops[0]!;
+    const { a, e } = op.matrix!;
+    expect(op.bounds.x * a + e).toBeCloseTo(400, 3);
+    expect((op.bounds.x + op.bounds.width) * a + e).toBeCloseTo(880, 3);
+  });
+
   it("lowers layout primitives, gradients, rounded borders, clips, motion, opacity, and blendMode", () => {
     const tree = Frame(
       { id: "root", width: 800, height: 600, overflow: "hidden", radius: 16 },
@@ -106,6 +119,11 @@ describe("lowerDisplayList", () => {
       ),
     );
 
+    expect(checkNativePortability(tree).reasons).toEqual([]);
+    const missing = Vector({ width: 40, height: 40 },
+      vector.rect({ width: 40, height: 40, fill: "url(#grad1)" }));
+    expect(checkNativePortability(Frame({ width: 400, height: 400 }, tree, missing)).reasons)
+      .toEqual([{ reason: "gradient" }]);
     const frame = lowerDisplayList(tree, { width: 400, height: 400 });
     expect(frame.issues).toEqual([]);
     const rect = frame.ops.find((o) => o.id === "r");

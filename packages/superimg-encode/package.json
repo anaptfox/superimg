@@ -1,0 +1,44 @@
+{
+  "name": "@superimg/encode",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./sharp-still-encoder": {
+      "types": "./dist/sharp-still-encoder.d.ts",
+      "import": "./dist/sharp-still-encoder.js"
+    },
+    "./node-encoder": {
+      "types": "./dist/node-encoder.d.ts",
+      "import": "./dist/node-encoder.js"
+    },
+    "./ffmpeg-gif-encoder": {
+      "types": "./dist/ffmpeg-gif-encoder.d.ts",
+      "import": "./dist/ffmpeg-gif-encoder.js"
+    }
+  },
+  "scripts": {
+    "build": "tsdown",
+    "dev": "tsdown --watch",
+    "test": "vitest run",
+    "clean": "rm -rf dist"
+  },
+  "dependencies": {
+    "@mediabunny/dts": "catalog:",
+    "@mediabunny/server": "catalog:",
+    "@superimg/core": "workspace:*",
+    "@superimg/types": "workspace:*",
+    "execa": "^10.2.1",
+    "mediabunny": "catalog:",
+    "node-av": "6.2.0",
+    "sharp": "catalog:"
+  },
+  "devDependencies": {
+    "@superimg/build-config": "workspace:*"
+  }
+}

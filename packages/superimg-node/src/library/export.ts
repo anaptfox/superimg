@@ -1,4 +1,4 @@
-//! Programmatic Node export API with structured deliverables, Chromium slot coordination,
+//! Programmatic Node export API with structured deliverables, native slot coordination,
 //! native BS.1770-4 loudness verification, and content-addressed take recording.
 
 import { mkdirSync } from "node:fs";
@@ -24,10 +24,10 @@ import {
   type AudioLoudnessMetrics,
 } from "../runtime/audio-loudness.js";
 import {
-  acquireChromiumSlot,
-  type ChromiumSlotLease,
-  type ChromiumSlotOptions,
-} from "../runtime/chromium-lock.js";
+  acquireRenderSlot,
+  type RenderSlotLease,
+  type RenderSlotOptions,
+} from "../runtime/render-lock.js";
 import { captureTake, type RememberedTake } from "../takes/capture.js";
 import { loadCascadingConfig } from "./config-loader.js";
 import { writeFileAtomic } from "./png.js";
@@ -40,7 +40,25 @@ import {
 } from "./project.js";
 import { loadNodeMediaValue } from "./source.js";
 
-export { acquireChromiumSlot, type ChromiumSlotLease, type ChromiumSlotOptions };
+export { acquireRenderSlot, type RenderSlotLease, type RenderSlotOptions };
+export {
+  exportMedia,
+  renderStill,
+  renderStrip,
+  verifyFilm,
+  renderFrameRange,
+  type NodeProgressPhase,
+  type NodeProgressEvent,
+  type NodeProgressCallback,
+  type ExportMediaInput,
+  type RenderStillInput,
+  type RenderStillResult,
+  type RenderStripInput,
+  type VerifyFilmInput,
+  type RenderedChunkFrame,
+  type RenderFrameRangeInput,
+  type RenderFrameRangeResult,
+} from "./host-primitives.js";
 
 const MEDIA_FILE_EXT_RE = /\.(mp4|webm|mov|mkv|gif|png|jpe?g|webp|svg|html)$/i;
 
@@ -113,10 +131,10 @@ export interface ExportNodeMediaInput {
   readonly includeAudioLoudness?: boolean;
   /** Record a content-addressed source take under `<projectRoot>/<stateDir>/takes/` (default: true). */
   readonly recordTake?: boolean;
-  /** Acquire a cross-process Chromium render slot under `<projectRoot>/<stateDir>/locks/` (default: true). */
-  readonly useChromiumLock?: boolean;
-  readonly maxBrowserSlots?: number;
-  readonly onLockWait?: ChromiumSlotOptions["onWait"];
+  /** Acquire a cross-process native render slot under `<projectRoot>/<stateDir>/locks/` (opt-in). */
+  readonly useRenderLock?: boolean;
+  readonly maxRenderSlots?: number;
+  readonly onLockWait?: RenderSlotOptions["onWait"];
   /** Optional warm Runtime to reuse across multiple exports (caller remains responsible for disposing it). */
   readonly runtime?: Runtime;
   readonly signal?: AbortSignal;
@@ -197,11 +215,11 @@ export async function exportNodeMedia(
 
   const ownRuntime = input.runtime === undefined;
   const slotLease =
-    input.useChromiumLock === false
+    !input.useRenderLock
       ? undefined
-      : await acquireChromiumSlot(root, {
+      : await acquireRenderSlot(root, {
           stateDir,
-          ...(input.maxBrowserSlots !== undefined ? { maxSlots: input.maxBrowserSlots } : {}),
+          ...(input.maxRenderSlots !== undefined ? { maxSlots: input.maxRenderSlots } : {}),
           ...(input.signal ? { signal: input.signal } : {}),
           ...(input.onLockWait ? { onWait: input.onLockWait } : {}),
         });
@@ -388,12 +406,12 @@ export async function exportNodeMedia(
   }
 }
 
-export interface ExportNodeBatchInput extends Omit<ExportNodeMediaInput, "source" | "output" | "useChromiumLock"> {
+export interface ExportNodeBatchInput extends Omit<ExportNodeMediaInput, "source" | "output" | "useRenderLock"> {
   /** Collection name (`"shorts"`), route prefix, glob (`"shorts/*"`), or explicit list of sources. */
   readonly selector?: string | readonly string[];
-  /** Parallel exports within this batch (default: 1, sharing one warm PlaywrightEngine). */
+  /** Parallel exports within this batch (default: 1, sharing one warm runtime). */
   readonly concurrency?: number;
-  readonly useChromiumLock?: boolean;
+  readonly useRenderLock?: boolean;
 }
 
 export interface ExportNodeBatchResult {
@@ -403,7 +421,7 @@ export interface ExportNodeBatchResult {
 
 /**
  * Programmatically export a collection, glob, or list of sources reusing ONE warm
- * Runtime (`PlaywrightEngine`) and ONE cross-process Chromium slot lease.
+ * runtime and, when enabled, one cross-process native slot lease.
  */
 export async function exportNodeBatch(
   input: ExportNodeBatchInput,
@@ -443,11 +461,11 @@ export async function exportNodeBatch(
   if (!Number.isInteger(concurrency) || concurrency <= 0) throw new RangeError("concurrency must be a positive integer");
   const ownRuntime = input.runtime === undefined;
   const slotLease =
-    input.useChromiumLock === false
+    !input.useRenderLock
       ? undefined
-      : await acquireChromiumSlot(root, {
+      : await acquireRenderSlot(root, {
           stateDir,
-          ...(input.maxBrowserSlots !== undefined ? { maxSlots: input.maxBrowserSlots } : {}),
+          ...(input.maxRenderSlots !== undefined ? { maxSlots: input.maxRenderSlots } : {}),
           ...(input.signal ? { signal: input.signal } : {}),
           ...(input.onLockWait ? { onWait: input.onLockWait } : {}),
         });
@@ -468,7 +486,7 @@ export async function exportNodeBatch(
           stateDir,
           source: targets[index]!,
           runtime,
-          useChromiumLock: false,
+          useRenderLock: false,
         });
       }
     };

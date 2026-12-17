@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { createRequire } from "node:module";
-import { mkdtemp, rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
@@ -126,19 +125,12 @@ console.log(JSON.stringify({
 `;
 
 describe("svg lane stills", () => {
-  let emptyBrowsers: string | undefined;
-
   afterAll(async () => {
     await shutdown();
-    if (emptyBrowsers !== undefined) await rm(emptyBrowsers, { recursive: true, force: true });
   });
 
-  it("paints an og card without chromium and refuses an Html still", async () => {
-    emptyBrowsers = await mkdtemp(join(repoRoot, "tests/integration/.e2e-browsers-"));
-    const result = await runNode(script, {
-      ...process.env,
-      SUPERIMG_BROWSERS_PATH: emptyBrowsers,
-    });
+  it("paints an og card natively and refuses an Html still", async () => {
+    const result = await runNode(script, process.env);
     const parsed = JSON.parse(result.stdout) as {
       width: number;
       height: number;
@@ -160,7 +152,7 @@ describe("svg lane stills", () => {
     expect(parsed.svgStarts).toBe(true);
     expect(parsed.svgHasText).toBe(true);
     expect(parsed.svgHasTitle).toBe(true);
-    expect(parsed.htmlCode).toBe("CHROMIUM_MISSING");
+    expect(parsed.htmlCode).toBe("UNSUPPORTED_NATIVE_PAINT");
     expect(parsed.wrapWidth).toBe(600);
     expect(parsed.wrapHeight).toBe(300);
     expect(parsed.edge).toBe(0);

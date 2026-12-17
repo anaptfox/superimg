@@ -98,7 +98,7 @@ export interface InspectSample {
   eqKeys: string[];
   waitLabels: string[];
   cameraScale: number | null;
-  /** Raster lane for this sample. `"svg"` did not need Chromium. */
+  /** Raster lane for this sample. */
   lane?: "svg" | "html";
   /** Versioned semantic tree plus explicit inspectable/opaque coverage. */
   tree?: InspectTreeSnapshot;

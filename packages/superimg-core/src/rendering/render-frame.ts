@@ -17,6 +17,7 @@ import type { BrowserReason } from "@superimg/stdlib/tree";
 import type { TextMeasurer } from "@superimg/stdlib/svg";
 import { buildCompositeHtml } from "../html/composite.js";
 import { createRenderContext } from "./create-render-context.js";
+import { withPlacedLeafObserver, type LeafReview } from "../composition/leaf-observation.js";
 import { lowerRenderOutput } from "./lower-output.js";
 import type { MetricFontSource } from "./text-measurer.js";
 import { stillLaneKit } from "./still-lane-kit.js";
@@ -51,6 +52,10 @@ export interface RenderTemplateFrameOptions {
   composite?: boolean;
   /** Observe structured measurements from this frame. */
   onReport?: ReportFact;
+  /** Internal observation of composition leaves before the frame is placed. */
+  observePlacedLeaf?: LeafReview;
+  /** Internal record of the tree assembled by the observed composition. */
+  onPlacedFrame?: (output: MediaElement) => void;
   /** Internal prepared capability set for an isolated browser session. */
   preparedStdlib?: PreparedStdlib;
   /** Already resolved faces for this render. Parsed once per byte hash. */
@@ -140,9 +145,17 @@ export function decideFrameLane(
   };
 }
 
-export function renderTemplateFrame(
-  options: RenderTemplateFrameOptions,
-): RenderTemplateFrameResult {
+/** Evaluate the authored tree without committing the host to HTML serialization. */
+export function evaluateFrameTree(options: RenderTemplateFrameOptions): {
+  output: MediaElement;
+  authoredOutput: MediaElement;
+  width: number;
+  height: number;
+  ctx: RenderContext;
+  frame: number;
+  measurer: TextMeasurer | undefined;
+  timingStart: number;
+} {
   const { template } = options;
   const config = template.config;
   const fps = options.fps ?? config?.fps ?? 30;
@@ -228,11 +241,24 @@ export function renderTemplateFrame(
     options.onTiming("context", performance.now() - timingStart);
     timingStart = performance.now();
   }
-  const output = resolveSceneTree(template.render(ctx));
+  const authoredOutput = template.render(options.observePlacedLeaf
+    ? withPlacedLeafObserver(ctx, options.observePlacedLeaf, options.onPlacedFrame) : ctx);
+  const output = resolveSceneTree(authoredOutput);
   if (options.onTiming) {
     options.onTiming("render", performance.now() - timingStart);
     timingStart = performance.now();
   }
+  return { output, authoredOutput, width, height, ctx, frame, measurer, timingStart };
+}
+
+export function renderTemplateFrame(
+  options: RenderTemplateFrameOptions,
+): RenderTemplateFrameResult {
+  const { template } = options;
+  const config = template.config;
+  const evaluated = evaluateFrameTree(options);
+  const { output, width, height, ctx, frame, measurer } = evaluated;
+  let timingStart = evaluated.timingStart;
   const html = lowerRenderOutput(output, template.medium, {
     width,
     height,

@@ -246,6 +246,7 @@ describe("CLI interaction adapters", () => {
     });
 
     expect(result).toBe(exportReceipt);
+    expect(mocks.createCliMediaInteractionSession).toHaveBeenCalledWith(expect.any(String), undefined, "blitz");
     expect(mocks.dispatch).toHaveBeenCalledTimes(3);
     expect(mocks.dispatch.mock.calls[1]?.[0]).toEqual({
       interactionId: "media.collection.snapshot",
@@ -269,7 +270,6 @@ describe("CLI interaction adapters", () => {
         editionIds: ["square"],
         snapshot,
         stillFrame: { kind: "poster" },
-        rasterizer: "blitz",
         encoding: {
           video: { quality: "high" },
           capture: { dpr: 2 },

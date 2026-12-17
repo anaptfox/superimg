@@ -11,10 +11,10 @@ import {
   templateFromArtifact,
 } from "@superimg/core/ir-node";
 import type { MediaIR } from "@superimg/types";
-import { createPreparedStdlibForTemplate, googleFontSpecs } from "@superimg/core";
-import { buildCompositeHtml } from "@superimg/core/edge";
+import { createPreparedStdlibForTemplate, googleFontSpecs, resolveRuntimeFonts } from "@superimg/core";
+import { decideFrameLane } from "@superimg/core";
 import { renderTemplateFrame } from "@superimg/core/testing";
-import { PlaywrightEngine, encodeCompactPng, writeFileAtomic } from "@superimg/node/internal";
+import { NativeEngine, encodeCompactPng, writeFileAtomic } from "@superimg/node/internal";
 import type {
   BackgroundValue,
   Rasterizer,
@@ -35,7 +35,6 @@ export interface RenderDiffContactSheetOptions {
 interface RenderableSide {
   template: TemplateModule;
   data: Record<string, unknown>;
-  htmlByFrame?: Map<number, string>;
   aliases: Record<string, string>;
   width: number;
   height: number;
@@ -105,7 +104,7 @@ function rewriteWatermark(
 async function loadRenderableSide(
   targetPath: string,
   frames: number[],
-  engine: PlaywrightEngine,
+  engine: NativeEngine,
   data?: Record<string, unknown>,
 ): Promise<RenderableSide> {
   if (isArtifact(targetPath)) {
@@ -153,7 +152,6 @@ async function loadRenderableSide(
   const resolvedPath = resolveTemplatePath(targetPath);
   const evaluated = await evaluateTemplateIR(resolvedPath, {
     ...(data ? { data } : {}),
-    captureFrames: frames,
   });
   const inspected = inspectIRAssets(resolvedPath, evaluated.template);
   const aliases: Record<string, string> = {};
@@ -169,15 +167,10 @@ async function loadRenderableSide(
       aliases[asset.id.slice("asset:".length)] = asset.src;
     }
   }
-  const htmlByFrame = new Map<number, string>();
-  for (const [frame, capture] of evaluated.captures ?? []) {
-    htmlByFrame.set(frame, capture.html);
-  }
   const config = evaluated.template.config ?? {};
   return {
     template: evaluated.template,
     data: evaluated.resolvedData,
-    htmlByFrame,
     aliases,
     width: evaluated.config.width,
     height: evaluated.config.height,
@@ -201,7 +194,7 @@ async function loadRenderableSide(
 async function renderFrames(
   side: RenderableSide,
   frames: number[],
-  engine: PlaywrightEngine,
+  engine: NativeEngine,
 ): Promise<Buffer[]> {
   const { renderer } = engine.createAdapters({ encoding: { format: "png" } });
   const inlineCss = side.inlineCss.map((css) =>
@@ -210,7 +203,10 @@ async function renderFrames(
   const stylesheets = side.stylesheets.map((src) =>
     rewriteAliases(src, side.aliases),
   );
+  const { faces, errors } = await resolveRuntimeFonts(side.template.config?.fonts);
+  if (errors.length) throw new Error(errors.map((error) => error.message).join(", "));
   await renderer.init({
+    fontBuffers: faces.map((face) => face.data),
     width: side.width,
     height: side.height,
     fps: side.fps,
@@ -237,16 +233,12 @@ async function renderFrames(
   });
 
   const images: Buffer[] = [];
-  const needsRender = frames.some((frame) => side.htmlByFrame?.get(frame) === undefined);
-  const preparedStdlib = needsRender
-    ? await createPreparedStdlibForTemplate(side.template)
-    : undefined;
+  const preparedStdlib = await createPreparedStdlibForTemplate(side.template);
   try {
     for (const frame of frames) {
-      let html = side.htmlByFrame?.get(frame);
-      if (html === undefined) {
-        html = renderTemplateFrame({
+      const { tree } = renderTemplateFrame({
           template: side.template,
+          fonts: faces,
           frame,
           fps: side.fps,
           durationSeconds: side.durationSeconds,
@@ -256,17 +248,14 @@ async function renderFrames(
           composite: false,
           assetResolver: (src) => rewriteAliases(src, side.aliases),
           ...(preparedStdlib !== undefined ? { preparedStdlib } : {}),
-        }).html;
-      }
-      html = rewriteAliases(html, side.aliases);
-      const composite = buildCompositeHtml(
-        html,
-        rewriteBackground(side.background, side.aliases),
-        rewriteWatermark(side.watermark, side.aliases),
-        side.width,
-        side.height,
-      );
-      images.push(await renderer.rasterize(composite, { time: frame / side.fps }));
+      });
+      const background = rewriteBackground(side.background, side.aliases);
+      const watermark = rewriteWatermark(side.watermark, side.aliases);
+      const decision = decideFrameLane({ ...side.template, animated: false }, tree,
+        { width: side.width, height: side.height },
+        { ...(background !== undefined ? { background } : {}), ...(watermark !== undefined ? { watermark } : {}) });
+      if (!decision.svg) throw new Error("Unsupported native paint: " + decision.browserReasons.map(r => r.reason).join(", "));
+      images.push(await renderer.rasterize(rewriteAliases(decision.svg, side.aliases), { time: frame / side.fps }));
     }
   } finally {
     await renderer.dispose();
@@ -290,7 +279,7 @@ export async function renderDiffContactSheet(
     throw new Error("--render-changes found no affected verification frames");
   }
 
-  const engine = new PlaywrightEngine();
+  const engine = new NativeEngine();
   await engine.init();
   try {
     const side = await loadRenderableSide(

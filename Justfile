@@ -69,7 +69,7 @@ test-pkg name:
 
 # === Media stack (CLI / check / inspect / export) ===
 # Dependency order (turbo --filter=@foxworth/superimg-cli... walks deps):
-#   types → stdlib → core → playwright → node → cli
+#   types → stdlib → core → encode → node → cli
 #   (+ superimg umbrella when assembling public bin)
 #
 # Agents: after editing ANY of those packages, run `just build-render` before
@@ -96,23 +96,86 @@ rebuild-render:
 browser-inspect *args:
     node --import tsx scripts/browser-inspection/cli.ts {{args}}
 
-# Run the shared value-runtime contract in Node, Chromium, and workerd.
+# Run the shared value-runtime contract in Node and workerd.
 [group('media')]
 test-runtime: build-render
     pnpm --filter @superimg/core test -- runtime/runtime.test.ts
     pnpm --filter @superimg/runtime-conformance test
-    pnpm --filter @superimg/runtime-conformance test:browser
     pnpm --filter @superimg/runtime-conformance test:edge-resolution
     pnpm --filter @superimg/runtime-conformance test:edge
+
+# Run the opt-in WebKit conformance and indexed pixel replay suites.
+[group('media')]
+test-runtime-web: build-render
+    pnpm --filter @superimg/runtime-conformance test:browser
 
 # Run Boundary-native project interaction and publication proofs.
 [group('media')]
 test-interactions: build-render
     pnpm --filter @superimg/interactions test
 
-# Run Web (Chromium) <-> Apple (CoreGraphics + Metal + Zero-JS + Swift codegen) pixel-parity E2E
+# Replay identical indexed frames on Apple and through PNG/MP4 export.
+[group('media')]
+test-pixels: build-render
+    node --test packages/superimg-runtime-conformance/pixel-replay/studies.test.js
+    pnpm --filter @superimg/runtime-conformance test:native-pixels
+    node packages/superimg-runtime-conformance/pixel-replay/build.mjs
+
+# Assemble the procedural gallery, verify the original frames and decode all three MP4s on macOS.
+[group('media')]
+test-pixel-studies: build-render
+    node --test packages/superimg-runtime-conformance/pixel-replay/studies.test.js
+    node packages/superimg-runtime-conformance/pixel-replay/build.mjs
+    node packages/superimg-runtime-conformance/pixel-replay/prepare-studies.mjs
+    swift run -c release --package-path packages/superimg-runtime-conformance/native-pixels NativePixels --studies "${SUPERIMG_PIXEL_OUTPUT:-packages/superimg-runtime-conformance/dist/studies}"
+
+# Build the optional Rust prepared-scene runtime (libsuperimg_rust.dylib / .a)
+[group('media')]
+build-rust:
+    cargo build --locked --release --manifest-path packages/superimg-rust/Cargo.toml
+
+# Verify prepared scenes across TypeScript, Rust, CLI bundles, Swift FFI, and Metal GPU compositor
+[group('media')]
+test-prepared: build-render build-rust
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cargo test --locked --manifest-path "{{root}}/packages/superimg-rust/Cargo.toml"
+    TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/superimg-prepared-gate.XXXXXX")"
+    trap 'rm -rf "$TMP_DIR"' EXIT
+    node "{{root}}/packages/superimg-rust/tests/parity.mjs" "$TMP_DIR"
+    node "{{root}}/packages/superimg-cli/dist/cli.js" compile \
+      "{{root}}/examples/apple-swiftui-demo/scene/LaunchCard.media.ts" \
+      --target native \
+      --prepared-options "{{root}}/examples/apple-swiftui-demo/scene/LaunchCard.options.json" \
+      -o "$TMP_DIR/LaunchCard.superimg" \
+      --json >/dev/null
+    LIB="{{root}}/packages/superimg-rust/target/release/libsuperimg_rust.dylib"
+    if [ ! -f "$LIB" ] && [ -f "{{root}}/packages/superimg-rust/target/release/libsuperimg_rust.so" ]; then
+      LIB="{{root}}/packages/superimg-rust/target/release/libsuperimg_rust.so"
+    fi
+    if command -v swift >/dev/null 2>&1; then
+      SUPERIMG_RUST_PARITY="$TMP_DIR" \
+      SUPERIMG_RUST_CARD="$TMP_DIR/card.json" \
+      SUPERIMG_RUST_BUNDLE="$TMP_DIR/LaunchCard.superimg" \
+      SUPERIMG_RUST_LIBRARY="$LIB" \
+      swift test --package-path "{{root}}/packages/superimg-swift" \
+        --filter "PreparedSceneTests|GPURendererTests|BorrowedDisplayListTests"
+    fi
+    JAVA_HOME_RESOLVED="${JAVA_HOME:-$(/usr/libexec/java_home 2>/dev/null || true)}"
+    if [ -n "$JAVA_HOME_RESOLVED" ] && command -v gradle >/dev/null 2>&1; then
+      (
+        export JAVA_HOME="$JAVA_HOME_RESOLVED"
+        cd "{{root}}/packages/superimg-kotlin"
+        ./build-prepared.sh jvm
+        gradle jvmTest -PpreparedFixture="$TMP_DIR/card.json" -PpreparedBundle="$TMP_DIR/LaunchCard.superimg"
+      )
+    fi
+
+# Run Node (resvg) <-> Apple (CoreGraphics + Metal + Zero-JS + Swift codegen) pixel-parity E2E
 [group('media')]
 test-native-e2e:
+    pnpm --filter @superimg/runtime-conformance test:native-pixels
+    pnpm --filter @superimg/runtime-conformance test:native-pulse
     cd "{{root}}/packages/superimg-swift" && swift test
     node "{{root}}/scripts/run-apple-parity-e2e.mjs"
 
@@ -157,6 +220,11 @@ vendor-update *args:
 [group('media')]
 vendor-boundary ref="main" repo="anaptfox/boundary":
     node scripts/vendor-sync.mjs --package @foxworth/boundary --ref "{{ref}}" --repo "{{repo}}"
+
+# Pull, pack, and refresh `@foxworth/sigil` directly from GitHub (`anaptfox/sigil`); needs repo read access.
+[group('media')]
+vendor-sigil ref="main" repo="anaptfox/sigil":
+    node scripts/vendor-sync.mjs --package @foxworth/sigil --ref "{{ref}}" --repo "{{repo}}"
 
 # Ensure render stack is built, then print the monorepo CLI path
 [group('media')]
@@ -354,10 +422,10 @@ pack-release: versions
 check-canary: pack-release
     node scripts/check-canary.mjs
 
-# Run the automated Intelligence Elasticity A/B/C benchmark gate + surface/coupling guards
+# Verify library contracts and surface guards without assigning model scores.
 [group('quality')]
-check-elasticity: build-render
-    node scripts/run-elasticity-benchmark.mjs
+check-kernel-contracts: build-render
+    node scripts/check-kernel-contracts.mjs
 
 # Full release: optionally bump -> publish (publish runs the full check)
 [group('release')]
@@ -395,7 +463,7 @@ skill-dev:
 agent-plugins:
     pnpm --filter @superimg/agent-plugins run build
 
-# === Blitz wasm rasterizer (HTML, no Playwright) ===
+# === Blitz wasm rasterizer (HTML surfaces) ===
 
 # Build @superimg/blitz wasm (crates.io Blitz, no NAPI)
 [group('blitz')]
