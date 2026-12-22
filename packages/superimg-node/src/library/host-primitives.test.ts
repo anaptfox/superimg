@@ -206,4 +206,69 @@ describe("programmatic Node host primitives", () => {
     expect(landscapeProgress.some((e) => e.phase === "render" && e.frame > 0)).toBe(true);
     expect(storyProgress.some((e) => e.phase === "render" && e.editionId === "story")).toBe(true);
   }, 60_000);
+
+  it("supports standalone files without package.json, transition burst-strips, and early variable font detection", async () => {
+    const standaloneDir = mkdtempSync(join(tmpdir(), "superimg-standalone-"));
+    tempDirs.push(standaloneDir);
+
+    // Create a minimal synthetic SFNT header with an `fvar` table to verify early detection.
+    const fakeVarFont = Buffer.alloc(12 + 16);
+    fakeVarFont.writeUInt32BE(0x00010000, 0); // sfntVersion
+    fakeVarFont.writeUInt16BE(1, 4); // numTables = 1
+    fakeVarFont.write("fvar", 12, "ascii");
+    const fontPath = join(standaloneDir, "FakeVar.ttf");
+    writeFileSync(fontPath, fakeVarFont);
+
+    const standaloneSource = join(standaloneDir, "solo.media.ts");
+    writeFileSync(
+      standaloneSource,
+      `
+import { video, Frame, Text } from "@foxworth/superimg";
+export default video({
+  size: { width: 320, height: 180 },
+  fps: 10,
+  duration: 1.0,
+  background: "#0f172a",
+  fonts: [{ family: "FakeVar", src: "./FakeVar.ttf" }],
+  render(ctx) {
+    return Frame({ width: ctx.width, height: ctx.height, fill: "#0f172a" }, Text({ size: 20, color: "#fff" }, "Solo " + ctx.timeline.frame));
+  },
+});
+`,
+      "utf8",
+    );
+
+    const report = await verifyFilm({ source: standaloneSource });
+    expect(report.issues.some((i) => i.code === "NATIVE_VARIABLE_FONT")).toBe(true);
+
+    // Also verify transition burst-strip sampling on a clean standalone file (no package.json).
+    const cleanSource = join(standaloneDir, "clean.media.ts");
+    writeFileSync(
+      cleanSource,
+      `
+import { video, Frame, Text } from "@foxworth/superimg";
+export default video({
+  size: { width: 320, height: 180 },
+  fps: 10,
+  duration: 1.0,
+  background: "#0f172a",
+  render(ctx) {
+    return Frame({ width: ctx.width, height: ctx.height, fill: "#0f172a" }, Text({ size: 20, color: "#fff" }, "F" + ctx.timeline.frame));
+  },
+});
+`,
+      "utf8",
+    );
+
+    const burst = await renderStrip({
+      source: cleanSource,
+      sample: "transitions",
+      aroundSeconds: [0.5],
+      burstWindowSeconds: 0.4,
+      burstFps: 5,
+      writeFile: false,
+    });
+    // 0.5s ± 0.4s @ 5fps = [0.1s, 0.3s, 0.5s, 0.7s, 0.9s] => frames [1, 3, 5, 7, 9]
+    expect(burst.frames).toEqual([1, 3, 5, 7, 9]);
+  });
 });

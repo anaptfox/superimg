@@ -521,8 +521,55 @@ export function renderContactSheet(
   };
 }
 
+function isDecorativeRole(role: string | undefined): boolean {
+  return role === "decorative" || role === "surface" || role === "background";
+}
+
+function isDiegeticRole(role: string | undefined): boolean {
+  return role === "diegetic" || role === "decorative" || role === "surface";
+}
+
+function effectiveSemanticRole(
+  node: TreeNodeSemantics,
+  byPath: ReadonlyMap<string, TreeNodeSemantics>,
+): string | undefined {
+  let cur: TreeNodeSemantics | undefined = node;
+  while (cur) {
+    if (cur.semanticRole) return cur.semanticRole;
+    cur = cur.parentPath ? byPath.get(cur.parentPath) : undefined;
+  }
+  return undefined;
+}
+
+function isMicroDiegeticLabel(
+  node: TreeNodeSemantics,
+  width: number,
+  height: number,
+  semanticRole: string | undefined,
+): boolean {
+  if (isDiegeticRole(semanticRole)) return true;
+  if (node.tag !== "VectorText") return false;
+  const fontSize = node.typography?.fontSize;
+  const minDim = Math.min(width, height);
+  if (fontSize !== undefined && fontSize <= Math.max(14, minDim * 0.018)) {
+    const words = node.directText ? wordCount(node.directText) : 0;
+    if (words <= 3) return true;
+  }
+  return false;
+}
+
+function containsBox(outer: MediaLayout, inner: MediaLayout, tolerance = 2): boolean {
+  return (
+    outer.x <= inner.x + tolerance &&
+    outer.y <= inner.y + tolerance &&
+    outer.x + outer.width >= inner.x + inner.width - tolerance &&
+    outer.y + outer.height >= inner.y + inner.height - tolerance
+  );
+}
+
 function isBackgroundNode(node: TreeNodeSemantics, width: number, height: number): boolean {
   if (node.tag === "Fill") return true;
+  if (isDecorativeRole(node.semanticRole)) return true;
   const box = node.bounds ?? node.layout;
   if (!box) return false;
   const coversStage = box.width >= width * 0.92 && box.height >= height * 0.92;
@@ -661,12 +708,29 @@ function sampleFrame(
     return null;
   };
 
+  const resolveVectorArtworkGroup = (node: TreeNodeSemantics): string | null => {
+    if (node.namespace !== "svg" || node.tag === "VectorText") return null;
+    // Collapse inner geometry of any `vector.group(...)` into one focal unit even without
+    // an explicit `entity`, and collapse dense `VectorPath` strokes/facets under their parent `Vector`.
+    let cur: TreeNodeSemantics | undefined = node.parentPath ? nodesByPath.get(node.parentPath) : undefined;
+    while (cur) {
+      if (cur.tag === "VectorGroup") return `vgroup:${cur.path ?? cur.id ?? "g"}`;
+      if (cur.tag === "Vector") {
+        return node.tag === "VectorPath" ? `vector-paths:${cur.path ?? cur.id ?? "root"}` : null;
+      }
+      cur = cur.parentPath ? nodesByPath.get(cur.parentPath) : undefined;
+    }
+    return null;
+  };
+
   const textPieces: string[] = [];
   const seenEntityGroups = new Set<string>();
   let visibleLeafCount = 0;
   for (const node of nodes) {
     if (!isFocalContentNode(node, width, height)) continue;
-    const entityGroup = resolveLogicalEntityGroup(node);
+    const semanticRole = effectiveSemanticRole(node, nodesByPath);
+    if (isDecorativeRole(semanticRole)) continue;
+    const entityGroup = resolveLogicalEntityGroup(node) ?? resolveVectorArtworkGroup(node);
     if (entityGroup !== null) {
       if (!seenEntityGroups.has(entityGroup)) {
         seenEntityGroups.add(entityGroup);
@@ -675,7 +739,7 @@ function sampleFrame(
     } else {
       visibleLeafCount += 1;
     }
-    if (node.directText && node.directText.trim()) {
+    if (node.directText && node.directText.trim() && !isMicroDiegeticLabel(node, width, height, semanticRole)) {
       textPieces.push(node.directText.trim());
     }
   }
@@ -1241,9 +1305,17 @@ export function checkCraft(
   const reportedOverlaps = new Set<string>();
   for (const snap of snapshots) {
     const partId = partAt(snap.seconds);
+    const snapByPath = new Map<string, TreeNodeSemantics>();
+    const nodeOrder = new Map<TreeNodeSemantics, number>();
+    for (let idx = 0; idx < snap.nodes.length; idx++) {
+      const n = snap.nodes[idx]!;
+      nodeOrder.set(n, idx);
+      if (n.path) snapByPath.set(n.path, n);
+    }
     const checkNodes = snap.nodes.filter(
       (n) =>
         isFocalContentNode(n, width, height) &&
+        !isDecorativeRole(effectiveSemanticRole(n, snapByPath)) &&
         (n.tag === "Text" || n.tag === "VectorText" || Boolean(n.entity)) &&
         effectiveBounds(n) !== null,
     );
@@ -1259,6 +1331,17 @@ export function checkCraft(
         const bIsText = b.tag === "Text" || b.tag === "VectorText";
         if (!aIsText && !bIsText && !(a.entity && b.entity && a.entity !== b.entity)) continue;
         const boxB = effectiveBounds(b)!;
+        // Exempt intentional backdrops/props: a non-text shape earlier in paint order that
+        // fully encloses a text node (e.g. dark pill, card, phone screen, illustrated prop)
+        // or a subtle low-opacity texture overlay (opacity <= 0.15) behind text.
+        const orderA = nodeOrder.get(a) ?? i;
+        const orderB = nodeOrder.get(b) ?? j;
+        if (!aIsText && bIsText && orderA < orderB && (containsBox(boxA, boxB) || effectiveOpacity(a) <= 0.15)) {
+          continue;
+        }
+        if (aIsText && !bIsText && orderB < orderA && (containsBox(boxB, boxA) || effectiveOpacity(b) <= 0.15)) {
+          continue;
+        }
         const areaB = boxB.width * boxB.height;
         const inter = overlapArea(boxA, boxB);
         if (inter <= 0) continue;

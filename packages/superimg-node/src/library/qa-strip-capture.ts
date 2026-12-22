@@ -16,6 +16,7 @@ import {
   analyzeColdReadFrame,
   renderQaStrip,
   selectSemanticStripBeats,
+  selectTransitionBurstBeats,
   type ColdReadFinding,
   type ColdReadMetrics,
   type QaSafeArea,
@@ -37,8 +38,14 @@ export interface CaptureQaStripOptions {
   readonly variant?: string;
   readonly edition?: string;
   readonly data?: Record<string, unknown>;
-  /** Beat selection strategy: `"auto"` (Frame 0 + `resolve().cues` + phases), `"cues"`, `"phases"`, or `"uniform"`. */
-  readonly sample?: "auto" | "cues" | "phases" | "uniform";
+  /** Beat selection strategy: `"auto"` (Frame 0 + `resolve().cues` + phases), `"cues"`, `"phases"`, `"transitions"` (`±0.4s` @ 5fps burst), or `"uniform"`. */
+  readonly sample?: "auto" | "cues" | "phases" | "transitions" | "uniform";
+  /** Half-window in seconds for `sample: "transitions"` bursts (default: 0.4). */
+  readonly burstWindowSeconds?: number;
+  /** Frame rate inside each `sample: "transitions"` burst window (default: 5). */
+  readonly burstFps?: number;
+  /** Optional explicit transition timestamps in seconds for `sample: "transitions"`. */
+  readonly aroundSeconds?: readonly number[];
   /** Frame range for `"uniform"` sampling. */
   readonly fromFrame?: number;
   readonly toFrame?: number;
@@ -176,12 +183,12 @@ export async function captureQaStrip(
         beats.push({ frame, seconds: frame / fps, label: `f:${frame}`, kind: "uniform" });
       }
     } else {
-      const cues = sampleMode === "auto" || sampleMode === "cues"
+      const cues = sampleMode === "auto" || sampleMode === "cues" || sampleMode === "transitions"
         ? normalizeCues(resolved.preparedResolve?.resolved?.cues ?? [], fps, duration)
-            .map((cue) => ({ id: cue.id, still: cue.stillSeconds }))
+            .map((cue) => ({ id: cue.id, start: cue.startSeconds, end: cue.endSeconds, still: cue.stillSeconds }))
         : [];
       let phases: { name: string; startSec: number; endSec: number }[] = [];
-      if ((sampleMode === "auto" && cues.length === 0) || sampleMode === "phases") {
+      if ((sampleMode === "auto" && cues.length === 0) || sampleMode === "phases" || (sampleMode === "transitions" && cues.length === 0)) {
         try {
           const irEval = await evaluatePreparedSourceIR({
             loaded,
@@ -197,12 +204,22 @@ export async function captureQaStrip(
           // Fall back cleanly to uniform sampling.
         }
       }
-      beats = selectSemanticStripBeats({
-        clock: { fps, duration, totalFrames },
-        cues,
-        phases,
-        ...(options.maxBeats !== undefined ? { maxBeats: options.maxBeats } : {}),
-      });
+      beats = sampleMode === "transitions"
+        ? selectTransitionBurstBeats({
+            clock: { fps, duration, totalFrames },
+            cues,
+            phases,
+            ...(options.aroundSeconds !== undefined ? { aroundSeconds: options.aroundSeconds } : {}),
+            ...(options.burstWindowSeconds !== undefined ? { windowSeconds: options.burstWindowSeconds } : {}),
+            ...(options.burstFps !== undefined ? { burstFps: options.burstFps } : {}),
+            ...(options.maxBeats !== undefined ? { maxBeats: options.maxBeats } : {}),
+          })
+        : selectSemanticStripBeats({
+            clock: { fps, duration, totalFrames },
+            cues,
+            phases,
+            ...(options.maxBeats !== undefined ? { maxBeats: options.maxBeats } : {}),
+          });
     }
 
     const notifyProgress = async (

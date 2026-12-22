@@ -750,6 +750,13 @@ function serializeAttrs(
     }
     if (typeof el.props.anchor === "string") parts.push(`text-anchor="${escapeAttr(el.props.anchor)}"`);
     if (typeof el.props.styleName === "string") parts.push(`font-style="${escapeAttr(el.props.styleName)}"`);
+    if (
+      el.type === "VectorText" &&
+      el.props["xml:space"] === undefined &&
+      el.children.some((c) => isMediaElement(c) && c.type === "VectorRun")
+    ) {
+      parts.push('xml:space="preserve"');
+    }
   }
 
   const motion = isMotionResult(el.props.motion) ? el.props.motion : undefined;

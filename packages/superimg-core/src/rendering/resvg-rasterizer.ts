@@ -6,6 +6,7 @@
 import { Resvg } from "@resvg/resvg-wasm";
 import { SuperImgError } from "@superimg/types";
 import { assertNativeFont } from "./font-format.js";
+import { diagnoseResvgFailure, sanitizeSvgForResvg } from "./resvg-sanitize.js";
 import type {
   Medium,
   Rasterizer,
@@ -237,27 +238,33 @@ function createResvgInstance(svg: string, opts: RasterizeSvgOptions): InstanceTy
     : { mode: "width" as const, value: targetWidth };
   // resvg-wasm 2.6.2 recognizes SVG 1.1 optimizeSpeed for nearest-neighbor
   // image scaling. Preserve the CSS pixelated spelling in portable SVG/HTML.
-  const source = svg.includes('image-rendering="pixelated"')
+  const pixelated = svg.includes('image-rendering="pixelated"')
     ? svg.replace(/<image\s[^>]*>/g, tag => tag.replace(' image-rendering="pixelated"', ' image-rendering="optimizeSpeed"'))
     : svg;
+  const source = sanitizeSvgForResvg(pixelated, targetWidth, targetHeight);
   // Skip passing font buffers to WASM when the SVG contains no text elements.
   const effectiveFonts = textElements > 0 ? fontBuffers : [];
-  const resvg = new Resvg(source, {
-    dpi: opts.dpi ?? 96,
-    fitTo,
-    // geometricPrecision / optimizeQuality (resvg-wasm enum ints)
-    shapeRendering: 2,
-    textRendering: 1,
-    imageRendering: 0,
-    ...(opts.background !== undefined ? { background: opts.background } : {}),
-    font: {
-      loadSystemFonts: false,
-      fontBuffers: effectiveFonts,
-      ...(opts.defaultFontFamily !== undefined
-        ? { defaultFontFamily: opts.defaultFontFamily }
-        : {}),
-    },
-  });
+  let resvg: InstanceType<typeof Resvg>;
+  try {
+    resvg = new Resvg(source, {
+      dpi: opts.dpi ?? 96,
+      fitTo,
+      // geometricPrecision / optimizeQuality (resvg-wasm enum ints)
+      shapeRendering: 2,
+      textRendering: 1,
+      imageRendering: 0,
+      ...(opts.background !== undefined ? { background: opts.background } : {}),
+      font: {
+        loadSystemFonts: false,
+        fontBuffers: effectiveFonts,
+        ...(opts.defaultFontFamily !== undefined
+          ? { defaultFontFamily: opts.defaultFontFamily }
+          : {}),
+      },
+    });
+  } catch (error) {
+    throw diagnoseResvgFailure(source, { width: targetWidth, ...(targetHeight !== undefined ? { height: targetHeight } : {}) }, error);
+  }
   if (resvg.width > 0 && resvg.height > 0) {
     const projectedWidth = useZoom ? resvg.width * opts.zoom! : targetWidth;
     const projectedHeight = useZoom
@@ -291,7 +298,13 @@ function createResvgInstance(svg: string, opts: RasterizeSvgOptions): InstanceTy
  */
 export function rasterizeSvgSync(svg: string, opts: RasterizeSvgOptions): Uint8Array {
   const resvg = createResvgInstance(svg, opts);
-  const rendered = resvg.render();
+  let rendered: ReturnType<InstanceType<typeof Resvg>["render"]>;
+  try {
+    rendered = resvg.render();
+  } catch (error) {
+    resvg.free();
+    throw diagnoseResvgFailure(svg, opts, error);
+  }
   try {
     assertSurfaceDimensions(rendered.width, rendered.height);
     return rendered.asPng();
@@ -310,7 +323,13 @@ export function rasterizeSvgRgbaSync(svg: string, opts: RasterizeRgbaOptions): R
   const format: RgbaPixelFormat = opts.pixelFormat ?? "rgba8-straight";
   assertPixelFormat(format);
   const resvg = createResvgInstance(svg, opts);
-  const rendered = resvg.render();
+  let rendered: ReturnType<InstanceType<typeof Resvg>["render"]>;
+  try {
+    rendered = resvg.render();
+  } catch (error) {
+    resvg.free();
+    throw diagnoseResvgFailure(svg, opts, error);
+  }
   try {
     assertSurfaceDimensions(rendered.width, rendered.height);
     // Copy & convert out of WASM linear memory before freeing `rendered`.

@@ -193,14 +193,28 @@ function textFloor(nodes: readonly PaintScanNode[], node: PaintScanNode, loc: Pa
   let reason = loc.background && !color ? "complex-stage" : undefined;
   let provider: string | undefined;
   const index = indices.get(node) ?? -1;
+  const isNonPaintedContainer = (candidate: PaintScanNode): boolean => {
+    let parentPath = candidate.parentPath;
+    while (parentPath) {
+      const parent = byPath.get(parentPath);
+      if (!parent) break;
+      if (["VectorDefs", "VectorMask", "VectorClip", "defs", "mask", "clipPath"].includes(parent.tag) || parent.paint?.opacity === 0) {
+        return true;
+      }
+      parentPath = parent.parentPath;
+    }
+    return false;
+  };
   for (let i = 0; i < index; i++) {
     const candidate = nodes[i]!;
-    if (candidate.spatial?.hidden || candidate.paint?.opacity === 0) continue;
+    if (candidate.spatial?.hidden || candidate.paint?.opacity === 0 || isNonPaintedContainer(candidate)) continue;
     const candidateFill = nodeFillColor(candidate);
     if (!candidate.paint?.complex && (candidateFill === "none" || candidateFill === "transparent")) continue;
     const painting = candidateFill || candidate.paint?.complex || ["Image", "Video", "Plate", "Html", "Code"].includes(candidate.tag);
-    if (!painting || candidate.tag === "Text" || candidate.role === "Text") continue;
-    if (candidate.tag.startsWith("Vector") && candidate.tag !== "VectorPath") continue;
+    if (!painting || candidate.tag === "Text" || candidate.role === "Text" || candidate.tag === "VectorText") continue;
+    const isVectorRect = candidate.tag === "VectorRect" || candidate.tag === "rect";
+    const isVectorNonRect = candidate.tag.startsWith("Vector") && !isVectorRect && candidate.tag !== "VectorPath";
+    if (isVectorNonRect) continue;
     let bounds = candidate.spatial?.bounds ?? boxOf(candidate);
     if (!bounds) { reason = "unknown-background-bounds"; color = undefined; continue; }
     if (candidate.spatial?.clip) {
@@ -225,7 +239,7 @@ function textFloor(nodes: readonly PaintScanNode[], node: PaintScanNode, loc: Pa
   }
   for (let i = index + 1; i < nodes.length; i++) {
     const later = nodes[i]!;
-    if (later.spatial?.hidden || later.paint?.opacity === 0 || later.path?.startsWith(`${node.path}.`)) continue;
+    if (later.spatial?.hidden || later.paint?.opacity === 0 || later.path?.startsWith(`${node.path}.`) || isNonPaintedContainer(later)) continue;
     const laterFill = nodeFillColor(later);
     if (!later.paint?.complex && (laterFill === "none" || laterFill === "transparent")) continue;
     if (!(laterFill || later.paint?.complex || ["Image", "Video", "Plate", "Html", "Code"].includes(later.tag)) || later.tag === "Text" || later.role === "Text" || (later.namespace === "svg" && later.tag !== "VectorPath" && later.tag !== "path")) continue;

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Frame, Text } from "./primitives.js";
+import { Vector, vector } from "./vector.js";
 import { lower } from "./lower.js";
 import { lowerSvg } from "./lower-svg.js";
 import { lowerDisplayList } from "./display-list.js";
@@ -118,5 +119,42 @@ describe("Text({ runs }) per-run color and embedded newlines", () => {
       expect(textOp.lines[0]?.runs?.[0]?.color).toBe("#f87171");
       expect(textOp.lines[2]?.runs?.[0]?.color).toBe("#60a5fa");
     }
+  });
+});
+
+describe("Vector defs auto-scoping and vector.text whitespace preservation", () => {
+  it("renames <defs> IDs only when a later Vector subtree reuses them", () => {
+    const panel = (x: number) =>
+      Vector(
+        { x, y: 0, width: 100, height: 100, viewBox: "0 0 100 100" },
+        vector.defs(
+          vector.linearGradient(
+            { id: "glow", x1: "0%", y1: "0%", x2: "100%", y2: "0%" },
+            vector.stop({ offset: "0%", stopColor: "#38bdf8" }),
+            vector.stop({ offset: "100%", stopColor: "#818cf8" }),
+          ),
+        ),
+        vector.rect({ x: 0, y: 0, width: 100, height: 100, fill: "url(#glow)" }),
+      );
+
+    const svg = lowerSvg(Frame({ width: 220, height: 100 }, panel(0), panel(120)), { width: 220, height: 100 });
+    expect(svg.match(/id="glow"/g)).toHaveLength(1);
+    expect(svg).toContain('fill="url(#glow)"');
+    expect(svg).toContain('id="si-v-2-glow"');
+    expect(svg).toContain('fill="url(#si-v-2-glow)"');
+  });
+
+  it("emits xml:space=\"preserve\" on vector.text when vector.run children are present", () => {
+    const tree = Vector(
+      { width: 300, height: 80, viewBox: "0 0 300 80" },
+      vector.text(
+        { x: 10, y: 40, size: 24, fill: "#ffffff" },
+        "Hello ",
+        vector.run({ styleName: "italic", fill: "#38bdf8" }, "world"),
+      ),
+    );
+    const svg = lowerSvg(tree, { width: 300, height: 80 });
+    expect(svg).toContain('xml:space="preserve"');
+    expect(svg).toContain("Hello <tspan");
   });
 });

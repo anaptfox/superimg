@@ -170,6 +170,91 @@ export function selectSemanticStripBeats(input: {
 }
 
 /**
+ * Sample dense transition burst beats (`±windowSeconds` at `burstFps`, default `±0.4s` @ 5fps)
+ * around cue/phase boundaries or explicit timestamps for catching mid-motion overlaps.
+ */
+export function selectTransitionBurstBeats(input: {
+  readonly clock: SemanticBeatClock;
+  readonly cues?: readonly MediaCueLike[];
+  readonly phases?: readonly PhaseLike[];
+  /** Explicit transition timestamps in seconds (overrides cue/phase boundary detection). */
+  readonly aroundSeconds?: readonly number[];
+  /** Half-window around each transition in seconds (default: 0.4, i.e. ±0.4s). */
+  readonly windowSeconds?: number;
+  /** Sampling rate inside each burst window in fps (default: 5). */
+  readonly burstFps?: number;
+  /** Maximum total frames across all bursts (default: 32). */
+  readonly maxBeats?: number;
+}): QaStripBeat[] {
+  const { clock } = input;
+  const windowSec = Math.max(0.05, input.windowSeconds ?? 0.4);
+  const burstFps = Math.max(1, input.burstFps ?? 5);
+  const maxBeats = Math.max(1, Math.min(64, input.maxBeats ?? 32));
+  const stepSec = 1 / burstFps;
+
+  const anchors: Array<{ readonly sec: number; readonly name: string }> = [];
+  if (input.aroundSeconds && input.aroundSeconds.length > 0) {
+    for (const sec of input.aroundSeconds) {
+      if (Number.isFinite(sec)) anchors.push({ sec, name: `t=${sec.toFixed(2)}s` });
+    }
+  } else {
+    const cues = input.cues ?? [];
+    for (const cue of cues) {
+      if (typeof cue.start === "number" && Number.isFinite(cue.start) && cue.start > 0.01) {
+        anchors.push({ sec: cue.start, name: cue.id?.trim() || `cue@${cue.start.toFixed(2)}s` });
+      }
+    }
+    if (anchors.length === 0 && input.phases && input.phases.length > 0) {
+      for (const phase of input.phases) {
+        if (Number.isFinite(phase.startSec) && phase.startSec > 0.01) {
+          anchors.push({ sec: phase.startSec, name: phase.name });
+        }
+      }
+    }
+    if (anchors.length === 0 && clock.duration > 0) {
+      // Fall back to interior quarter points when no explicit cues or phases exist.
+      const splits = Math.min(3, Math.max(1, Math.floor(clock.duration / 2)));
+      for (let i = 1; i <= splits; i += 1) {
+        const sec = (clock.duration * i) / (splits + 1);
+        anchors.push({ sec, name: `cut-${i}` });
+      }
+    }
+  }
+
+  const byFrame = new Map<number, QaStripBeat>();
+  const halfSteps = Math.max(1, Math.round(windowSec * burstFps));
+  for (const anchor of anchors) {
+    for (let k = -halfSteps; k <= halfSteps; k += 1) {
+      const offset = k * stepSec;
+      const targetSec = Math.max(0, Math.min(clock.duration, anchor.sec + offset));
+      const frame = clampFrame(targetSec, clock);
+      if (byFrame.has(frame)) continue;
+      const sign = offset >= 0 ? "+" : "";
+      byFrame.set(frame, {
+        frame,
+        seconds: frame / clock.fps,
+        label: `${anchor.name} ${sign}${offset.toFixed(2)}s`,
+        kind: "boundary",
+      });
+    }
+  }
+
+  if (byFrame.size === 0) {
+    byFrame.set(0, { frame: 0, seconds: 0, label: "t=0.00s", kind: "boundary" });
+  }
+
+  const ordered = [...byFrame.values()].sort((a, b) => a.frame - b.frame);
+  if (ordered.length <= maxBeats) return ordered;
+  const selected: QaStripBeat[] = [];
+  for (let i = 0; i < maxBeats; i += 1) {
+    const idx = Math.round((i / (maxBeats - 1)) * (ordered.length - 1));
+    const beat = ordered[idx]!;
+    if (!selected.some((b) => b.frame === beat.frame)) selected.push(beat);
+  }
+  return selected;
+}
+
+/**
  * Analyze Frame 0 (cold-read thumbnail) at 180px greyscale to detect blank openers
  * and collapsed value/silhouette contrast.
  */

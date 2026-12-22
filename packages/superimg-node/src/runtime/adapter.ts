@@ -211,11 +211,11 @@ export function createNodeRuntimeAdapter(options: NodeRuntimeAdapterOptions = {}
               const paint = options.inspectionPaintCapture;
               let observation: {
                 coordinateSpace: string;
-                nodes: unknown[];
+                nodes: readonly unknown[];
                 coverage: { truncated: boolean; maxNodes: number; maxTextLength: number; [key: string]: unknown };
-                diagnostics: JsonObject;
-                trace?: { kind: string; path: string; error: string | null };
-                paintPair?: { visible: Uint8Array; background: Uint8Array };
+                diagnostics: Record<string, unknown>;
+                trace?: { kind: string; path: string; error: string | null } | undefined;
+                paintPair?: { visible: Uint8Array; background: Uint8Array } | undefined;
               };
               if (!options.createEngine && host.renderer !== "document") {
                 const preparedStdlib = await createPreparedStdlibForTemplate(definition as never);

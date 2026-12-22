@@ -1,3 +1,4 @@
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { critiqueTemplate, renderTemplateFrame } from "@superimg/core/testing";
 import { scanSourceFootguns, stageBackground, analyzeTechnicalSequence, mergeTechnicalFindings, mergeTechnicalScopes, technicalRuntimeFindings, type TechnicalFrame } from "@superimg/core/validation";
@@ -25,6 +26,93 @@ import { findProjectRoot } from "./find-project-root.js";
 import { applyDestinationTarget } from "./for-target.js";
 import { analyzeColdReadFrame, type ColdReadMetrics } from "./qa-strip.js";
 import { loadNodeMediaValue, type LoadedNodeMediaValue } from "./source.js";
+function hasSfntFvarTable(bytes: Uint8Array): boolean {
+  if (bytes.byteLength < 12) return false;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  const sig = view.getUint32(0, false);
+  const checkOffset = (tableStart: number): boolean => {
+    if (tableStart + 12 > bytes.byteLength) return false;
+    const faceSig = view.getUint32(tableStart, false);
+    if (faceSig !== 0x00010000 && faceSig !== 0x4f54544f && faceSig !== 0x74727565) return false;
+    const numTables = view.getUint16(tableStart + 4, false);
+    if (numTables === 0 || tableStart + 12 + numTables * 16 > bytes.byteLength) return false;
+    for (let i = 0; i < numTables; i += 1) {
+      const pos = tableStart + 12 + i * 16;
+      if (
+        bytes[pos] === 0x66 && // 'f'
+        bytes[pos + 1] === 0x76 && // 'v'
+        bytes[pos + 2] === 0x61 && // 'a'
+        bytes[pos + 3] === 0x72 // 'r'
+      ) {
+        return true;
+      }
+    }
+    return false;
+  };
+  if (sig === 0x74746366) {
+    // TrueType Collection (ttcf)
+    const numFonts = view.getUint32(8, false);
+    if (12 + numFonts * 4 > bytes.byteLength) return false;
+    for (let i = 0; i < numFonts; i += 1) {
+      if (checkOffset(view.getUint32(12 + i * 4, false))) return true;
+    }
+    return false;
+  }
+  return checkOffset(0);
+}
+
+function readDeclaredFontBytes(src: string, templateDir: string): Uint8Array | undefined {
+  if (/^data:[^,]*;base64,/i.test(src)) {
+    try {
+      return Buffer.from(src.slice(src.indexOf(",") + 1), "base64");
+    } catch {
+      return undefined;
+    }
+  }
+  if (/^https?:\/\//i.test(src)) return undefined;
+  const candidate = src.startsWith("file://") ? new URL(src).pathname : resolve(templateDir, src);
+  if (!existsSync(candidate)) return undefined;
+  try {
+    return readFileSync(candidate);
+  } catch {
+    return undefined;
+  }
+}
+
+function checkDeclaredVariableFonts(
+  fonts: readonly unknown[] | undefined,
+  templatePath: string,
+): CheckIssue[] {
+  if (!Array.isArray(fonts) || fonts.length === 0) return [];
+  const templateDir = dirname(resolve(templatePath));
+  const found: CheckIssue[] = [];
+  for (const font of fonts) {
+    if (!font || typeof font !== "object") continue;
+    const record = font as { family?: unknown; src?: unknown };
+    let bytes: Uint8Array | undefined;
+    let srcLabel = "";
+    if (record.src instanceof Uint8Array) {
+      bytes = record.src;
+      srcLabel = "<embedded bytes>";
+    } else if (record.src instanceof ArrayBuffer) {
+      bytes = new Uint8Array(record.src);
+      srcLabel = "<embedded bytes>";
+    } else if (typeof record.src === "string" && record.src.trim().length > 0) {
+      bytes = readDeclaredFontBytes(record.src, templateDir);
+      srcLabel = record.src;
+    }
+    if (!bytes || !hasSfntFvarTable(bytes)) continue;
+    const label = typeof record.family === "string" && record.family ? `${record.family} (${srcLabel})` : srcLabel;
+    found.push({
+      severity: "error",
+      code: "NATIVE_VARIABLE_FONT",
+      message: `Declared font ${label} is a variable font (contains an fvar table), which native SVG rasterization does not support.`,
+      suggestion: "Use static per-weight TTF/OTF files (e.g. Regular and Bold) for native SVG rendering.",
+    });
+  }
+  return found;
+}
+
 const profileStage = async <T>(_stage: string, work: () => Promise<T>): Promise<T> => work();
 export const CHECK_SCHEMA_VERSION = 0 as const;
 
@@ -290,6 +378,7 @@ export async function checkPreparedSource(
   }
 
   const { config, template, resolvedData: data } = evalResult;
+  issues.push(...checkDeclaredVariableFonts(template.config?.fonts, resolvedPath));
   const measurer = await textMeasurerForDeclarations(template.config?.fonts);
   const { fps, duration, width, height, totalFrames } = config;
   const isLoop = template.config?.temporal === "loop";
@@ -768,10 +857,17 @@ export async function checkNodeSource(input: CheckNodeSourceInput): Promise<Chec
   const runtime = input.runtime ?? createRuntime(createNodeRuntimeAdapter());
   try {
     let loaded = input.loaded;
-    const projectRoot = input.projectRoot ?? (loaded ? findProjectRoot(dirname(loaded.source.templatePath)) : undefined);
+    const inferRoot = (filePath: string): string => {
+      try {
+        return findProjectRoot(dirname(resolve(filePath)));
+      } catch {
+        return dirname(resolve(filePath));
+      }
+    };
+    const projectRoot = input.projectRoot ?? (loaded ? inferRoot(loaded.source.templatePath) : undefined);
     if (!loaded) {
       if (!input.source) throw new TypeError("checkNodeSource() requires either `loaded` or `source`");
-      const root = projectRoot ?? findProjectRoot(dirname(resolve(input.source)));
+      const root = projectRoot ?? inferRoot(input.source);
       loaded = await loadNodeMediaValue(root, input.source, {
         ...(input.projectConfig !== undefined ? { projectConfig: input.projectConfig } : {}),
         ...(input.signal ? { signal: input.signal } : {}),

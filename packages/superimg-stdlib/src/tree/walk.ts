@@ -60,6 +60,8 @@ export interface TreeNodeSemantics {
   origin?: MediaOriginRef;
   tag: string;
   role?: string;
+  /** Author-declared semantic role (`el.props.semantic?.role`, e.g. `"decorative"`, `"diegetic"`, `"surface"`). */
+  semanticRole?: string;
   text?: string;
   layout?: MediaLayout;
   color?: string;
@@ -512,6 +514,7 @@ function collect(
     ...(typeof el.props.entity === "string" && el.props.entity ? { entity: el.props.entity } : {}),
     ...(typeof el.props.sourceRef === "string" && el.props.sourceRef ? { sourceRef: el.props.sourceRef } : {}),
     ...(el.props.semantic?.origin && typeof el.props.semantic.origin.file === "string" ? { origin: el.props.semantic.origin } : {}),
+    ...(typeof el.props.semantic?.role === "string" && el.props.semantic.role.trim() ? { semanticRole: el.props.semantic.role.trim() } : {}),
     ...(PRIMITIVE_TYPES.has(el.type) ? { role: el.type } : {}),
     ...(text ? { text } : {}),
     ...(direct ? { directText: direct } : {}),

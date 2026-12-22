@@ -36,6 +36,9 @@ export interface LowerSvgOptions {
 interface SvgState {
   defs: string[];
   seq: number;
+  vectorSeq: number;
+  /** Definition IDs already emitted by earlier `Vector()` subtrees in this document. */
+  vectorIds: Set<string>;
   canvasWidth: number;
   measurer?: TextMeasurer;
 }
@@ -551,14 +554,59 @@ function serializeCode(el: MediaElement, state: SvgState): string {
   return wrap("g", presentation(el, paint, state, true), `${bg}${content}${border}`);
 }
 
+const DEF_TAG_ID_RE =
+  /<(linearGradient|radialGradient|filter|clipPath|mask|pattern|marker|symbol)\b[^>]*\bid="([^"]+)"/g;
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+/**
+ * Rename `<defs>` IDs that an earlier `Vector()` subtree already used, so reused
+ * components never collide on gradient/filter/clip IDs. Authored IDs stay as written
+ * until they actually collide.
+ */
+function scopeVectorSvgDefs(svg: string, state: SvgState): string {
+  const ids = new Set<string>();
+  for (const match of svg.matchAll(DEF_TAG_ID_RE)) {
+    const id = match[2];
+    if (id) ids.add(id);
+  }
+  // Also catch any other element with an id inside `<defs>...</defs>`.
+  for (const defsMatch of svg.matchAll(/<defs\b[^>]*>([\s\S]*?)<\/defs>/g)) {
+    const body = defsMatch[1] ?? "";
+    for (const idMatch of body.matchAll(/\bid="([^"]+)"/g)) {
+      const id = idMatch[1];
+      if (id) ids.add(id);
+    }
+  }
+  state.vectorSeq += 1;
+  const collisions = [...ids].filter((id) => state.vectorIds.has(id));
+  for (const id of ids) state.vectorIds.add(id);
+  if (collisions.length === 0) return svg;
+
+  const prefix = `si-v-${state.vectorSeq}`;
+  let scoped = svg;
+  for (const id of collisions) {
+    const escaped = escapeRegExp(id);
+    const next = `${prefix}-${id}`;
+    scoped = scoped
+      .replace(new RegExp(`\\bid="${escaped}"`, "g"), `id="${next}"`)
+      .replace(new RegExp(`url\\(\\s*(['"]?)#${escaped}\\1\\s*\\)`, "g"), `url(#${next})`)
+      .replace(new RegExp(`\\b(xlink:)?href=(["'])#${escaped}\\2`, "g"), `$1href=$2#${next}$2`);
+  }
+  return scoped;
+}
+
 function serializeVector(el: MediaElement, state: SvgState): string {
   const paint = resolvePaint(el);
   const { x: _x, y: _y, motion: _motion, opacity: _opacity, overflow: _overflow, ...rest } = el.props;
   const style = paint.rawStyle || paint.unsupportedStyle.length > 0 ? rest.style : undefined;
-  const markup = lowerLaidOutVector(
+  const rawMarkup = lowerLaidOutVector(
     { ...el, props: { ...rest, style } },
     state.canvasWidth,
   );
+  const markup = scopeVectorSvgDefs(rawMarkup, state);
   const box = boxOf(el);
   const attrs = [`x="${fmt(box.x)}"`, `y="${fmt(box.y)}"`];
   // Layout clips and motion are in parent coordinates. A nested SVG applies
@@ -616,6 +664,8 @@ export function lowerSvg(node: MediaNode, options: LowerSvgOptions = {}): string
   const state: SvgState = {
     defs: [],
     seq: 0,
+    vectorSeq: 0,
+    vectorIds: new Set(),
     canvasWidth: width,
     ...(options.measurer !== undefined ? { measurer: options.measurer } : {}),
   };
