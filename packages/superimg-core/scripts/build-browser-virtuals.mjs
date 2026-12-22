@@ -29,6 +29,10 @@ const outPath = join(pkgRoot, ".generated", "browser-virtuals.ts");
 const hashPath = join(pkgRoot, "dist", "browser-virtuals.source-hash");
 
 const stdlibDist = join(pkgRoot, "..", "superimg-stdlib", "dist");
+const packRoot = join(pkgRoot, "..", "superimg", "src");
+const packEntries = readdirSync(packRoot)
+  .filter(name => /^index\.stdlib\.[a-z]+\.ts$/.test(name))
+  .map(name => join(packRoot, name));
 const typesEntry = join(pkgRoot, "..", "superimg-types", "dist", "index.js");
 const interactiveSrc = join(pkgRoot, "..", "superimg-interactive", "src");
 const interactiveEntry = join(interactiveSrc, "define.ts");
@@ -69,6 +73,7 @@ export function computeSourceHash() {
     runtimeEntry,
     composeEntry,
     typesEntry,
+    ...packEntries,
     ...gatherFiles(interactiveSrc),
     ...gatherFiles(stdlibDist, [".js"]),
     join(__dirname, "build-browser-virtuals.mjs"),
@@ -177,7 +182,12 @@ async function main() {
     bundleEntry(join(stdlibDist, "code", "index.js"), "code studio"),
   ]);
 
+  const packs = await Promise.all(packEntries.map(async entry => {
+    const name = entry.split(".").at(-2);
+    return ["\0stdlib-pack/" + name, await bundleEntry(entry, "stdlib/" + name)];
+  }));
   const modules = {
+    ...Object.fromEntries(packs),
     "\0superimg-virtual": runtimeCode,
     "\0superimg-define": defineCode,
     "\0superimg-interactive": interactiveCode,

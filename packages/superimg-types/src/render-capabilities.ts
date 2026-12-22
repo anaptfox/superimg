@@ -5,7 +5,7 @@ import type { OutputFormat } from "./encoding-types.js";
 import type { Medium } from "./engine.js";
 
 /** Compiler-owned hints used to prepare optional browser runtime packs. */
-export type MediaCapabilityName =
+export type StdlibCapabilityName =
   | "math"
   | "color"
   | "date"
@@ -37,7 +37,10 @@ export type MediaCapabilityName =
   | "katex"
   | "lottie"
   | "mermaid"
-  | "three"
+  | "three";
+
+export type MediaCapabilityName =
+  | StdlibCapabilityName
   | "scripts"
   | "canvas"
   | "webgl"

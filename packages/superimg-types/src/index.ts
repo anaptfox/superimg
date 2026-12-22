@@ -515,6 +515,7 @@ export type {
 export type {
   MediaCapabilities,
   MediaCapabilityName,
+  StdlibCapabilityName,
   RenderOutputFormat,
   RenderRequirements,
   RasterizerKind,

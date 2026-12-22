@@ -48,3 +48,15 @@ if (false) {
   // @ts-expect-error the shared patch is also checked
   diffTrajectories(cover, cover, { data: { tone: "purple" } });
 }
+
+it("distinguishes opt-in ambient source warnings from measured verification", () => {
+  const ambient = video({
+    duration: 1,
+    render: () => Text({}, String(Date.now() + Math.random())),
+  });
+  expect(verify(ambient, { times: [0] }).determinism).toBeUndefined();
+  expect(verify(ambient, { times: [0], determinism: true }).determinism).toEqual({
+    evidence: "heuristic-source-scan",
+    findings: [expect.stringMatching(/random/), expect.stringMatching(/wall clock/)],
+  });
+});

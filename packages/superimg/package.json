@@ -348,6 +348,90 @@
       "node": "./dist/display-list.js",
       "import": "./dist/display-list.js",
       "default": "./dist/display-list.js"
+    },
+    "./stdlib/rough": {
+      "types": "./dist/stdlib-rough.d.ts",
+      "react-server": "./dist/stdlib-rough.js",
+      "edge-light": "./dist/stdlib-rough.js",
+      "workerd": "./dist/stdlib-rough.js",
+      "deno": "./dist/stdlib-rough.js",
+      "worker": "./dist/stdlib-rough.js",
+      "browser": "./dist/stdlib-rough.js",
+      "node": "./dist/stdlib-rough.js",
+      "import": "./dist/stdlib-rough.js",
+      "default": "./dist/stdlib-rough.js"
+    },
+    "./stdlib/date": {
+      "types": "./dist/stdlib-date.d.ts",
+      "react-server": "./dist/stdlib-date.js",
+      "edge-light": "./dist/stdlib-date.js",
+      "workerd": "./dist/stdlib-date.js",
+      "deno": "./dist/stdlib-date.js",
+      "worker": "./dist/stdlib-date.js",
+      "browser": "./dist/stdlib-date.js",
+      "node": "./dist/stdlib-date.js",
+      "import": "./dist/stdlib-date.js",
+      "default": "./dist/stdlib-date.js"
+    },
+    "./stdlib/code": {
+      "types": "./dist/stdlib-code.d.ts",
+      "react-server": "./dist/stdlib-code.js",
+      "edge-light": "./dist/stdlib-code.js",
+      "workerd": "./dist/stdlib-code.js",
+      "deno": "./dist/stdlib-code.js",
+      "worker": "./dist/stdlib-code.js",
+      "browser": "./dist/stdlib-code.js",
+      "node": "./dist/stdlib-code.js",
+      "import": "./dist/stdlib-code.js",
+      "default": "./dist/stdlib-code.js"
+    },
+    "./stdlib/viz": {
+      "types": "./dist/stdlib-viz.d.ts",
+      "react-server": "./dist/stdlib-viz.js",
+      "edge-light": "./dist/stdlib-viz.js",
+      "workerd": "./dist/stdlib-viz.js",
+      "deno": "./dist/stdlib-viz.js",
+      "worker": "./dist/stdlib-viz.js",
+      "browser": "./dist/stdlib-viz.js",
+      "node": "./dist/stdlib-viz.js",
+      "import": "./dist/stdlib-viz.js",
+      "default": "./dist/stdlib-viz.js"
+    },
+    "./stdlib/katex": {
+      "types": "./dist/stdlib-katex.d.ts",
+      "react-server": "./dist/stdlib-katex.js",
+      "edge-light": "./dist/stdlib-katex.js",
+      "workerd": "./dist/stdlib-katex.js",
+      "deno": "./dist/stdlib-katex.js",
+      "worker": "./dist/stdlib-katex.js",
+      "browser": "./dist/stdlib-katex.js",
+      "node": "./dist/stdlib-katex.js",
+      "import": "./dist/stdlib-katex.js",
+      "default": "./dist/stdlib-katex.js"
+    },
+    "./stdlib/mermaid": {
+      "types": "./dist/stdlib-mermaid.d.ts",
+      "react-server": "./dist/stdlib-mermaid.js",
+      "edge-light": "./dist/stdlib-mermaid.js",
+      "workerd": "./dist/stdlib-mermaid.js",
+      "deno": "./dist/stdlib-mermaid.js",
+      "worker": "./dist/stdlib-mermaid.js",
+      "browser": "./dist/stdlib-mermaid.js",
+      "node": "./dist/stdlib-mermaid.js",
+      "import": "./dist/stdlib-mermaid.js",
+      "default": "./dist/stdlib-mermaid.js"
+    },
+    "./stdlib/lottie": {
+      "types": "./dist/stdlib-lottie.d.ts",
+      "react-server": "./dist/stdlib-lottie.js",
+      "edge-light": "./dist/stdlib-lottie.js",
+      "workerd": "./dist/stdlib-lottie.js",
+      "deno": "./dist/stdlib-lottie.js",
+      "worker": "./dist/stdlib-lottie.js",
+      "browser": "./dist/stdlib-lottie.js",
+      "node": "./dist/stdlib-lottie.js",
+      "import": "./dist/stdlib-lottie.js",
+      "default": "./dist/stdlib-lottie.js"
     }
   },
   "scripts": {

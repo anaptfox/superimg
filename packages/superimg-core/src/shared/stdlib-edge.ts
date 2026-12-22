@@ -1,9 +1,7 @@
 //! Pure, synchronous, edge-safe stdlib builder for request-time HTML rendering.
 //!
-//! Wires all synchronous pure-JS stdlib capabilities with zero Node, DOM, fetch,
-//! WASM, Shiki, D3, or date-fns dependencies. Heavy/async capabilities (`code`,
-//! `viz`, `date`, `svg.rough`, `three`, `lottie`, `mermaid`, `katex`) remain
-//! unprepared proxies so edge bundles stay small and deterministic.
+//! The default graph has no Node, DOM, fetch, WASM, D3 or date-fns dependencies.
+//! Hosts supply individual optional packs explicitly before the namespaces freeze.
 
 import * as math from "@superimg/stdlib/math";
 import * as color from "@superimg/stdlib/color";
@@ -32,28 +30,19 @@ import { createTrack } from "@superimg/stdlib/track";
 import { createStaticStdlib, setDirectorFactory, setMediaPack, setTrackFactory, setVideoSync, type StaticStdlib } from "./stdlib.js";
 import type { PreparedStdlib } from "./stdlib-capabilities.js";
 
-export type EdgeStdlibCapability =
-  | "math"
-  | "color"
-  | "text"
-  | "layout"
-  | "svg"
-  | "subtitle"
-  | "path"
-  | "responsive"
-  | "spring"
-  | "stagger"
-  | "timing"
-  | "phases"
-  | "motion"
-  | "safe-area"
-  | "oscillate"
-  | "exposure"
-  | "noise"
-  | "ready"
-  | "layout-timeline";
+export type EdgeStdlibCapability = typeof EDGE_STDLIB_CAPABILITIES[number];
 
-export const EDGE_STDLIB_CAPABILITIES: readonly EdgeStdlibCapability[] = Object.freeze([
+import { installPack, type EdgeStdlibPack } from "./stdlib-packs.js";
+export type { EdgeStdlibPack };
+
+export interface EdgeStdlibOptions {
+  readonly capabilities?: readonly EdgeStdlibCapability[];
+  readonly packs?: readonly EdgeStdlibPack[];
+}
+
+const installed = new WeakMap<PreparedStdlib, readonly string[]>();
+
+export const EDGE_STDLIB_CAPABILITIES = Object.freeze([
   "math",
   "color",
   "text",
@@ -73,7 +62,7 @@ export const EDGE_STDLIB_CAPABILITIES: readonly EdgeStdlibCapability[] = Object.
   "noise",
   "ready",
   "layout-timeline",
-]);
+] as const);
 
 const mathWithoutLerp = Object.freeze(
   Object.fromEntries(Object.entries(math).filter(([key]) => key !== "lerp")),
@@ -159,12 +148,22 @@ function installEdgeCapability(target: StaticStdlib, capability: EdgeStdlibCapab
  * pure synchronous edge-safe helpers.
  */
 export function prepareEdgeStdlib(
-  capabilities: readonly EdgeStdlibCapability[] = EDGE_STDLIB_CAPABILITIES,
+  options: readonly EdgeStdlibCapability[] | EdgeStdlibOptions = EDGE_STDLIB_CAPABILITIES,
 ): PreparedStdlib {
+  const config: EdgeStdlibOptions = Array.isArray(options) ? { capabilities: options } : options as EdgeStdlibOptions;
+  const { capabilities = EDGE_STDLIB_CAPABILITIES, packs = [] } = config;
   const prepared = createStaticStdlib();
   for (const capability of capabilities) {
+    if (!EDGE_STDLIB_CAPABILITIES.includes(capability)) {
+      throw new TypeError(`Unknown edge capability "${capability}". Supply optional helpers via packs.`);
+    }
     installEdgeCapability(prepared, capability);
   }
+  for (const pack of packs) installPack(prepared, pack);
+  installed.set(prepared, Object.freeze([...new Set([
+    ...capabilities, "media", "video", "director", "track", "interpolate",
+    ...packs.map(pack => pack.capability),
+  ])]));
   setMediaPack(prepared, { video: mediaVideo, youtube: mediaYoutube });
   setVideoSync(prepared, videoSync);
   setDirectorFactory(prepared, createDirector);
@@ -173,6 +172,13 @@ export function prepareEdgeStdlib(
   Object.freeze(prepared.svg);
   Object.freeze(prepared.viz);
   return Object.freeze(prepared);
+}
+
+/** Report prepared capabilities and packs without exposing mutable internals. */
+export function describeEdgeStdlib(stdlib: PreparedStdlib): readonly string[] {
+  const names = installed.get(stdlib);
+  if (!names) throw new TypeError("Expected a stdlib created by prepareEdgeStdlib()");
+  return names;
 }
 
 let cachedDefaultEdgeStdlib: PreparedStdlib | undefined;

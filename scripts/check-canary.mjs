@@ -91,7 +91,7 @@ import {
   evaluateStateMachine,
   morphPath,
 } from "@foxworth/superimg/stdlib";
-import { renderToHtml, renderStillHtml } from "@foxworth/superimg/runtime/html";
+import { createRenderer, renderToHtml, renderStillHtml } from "@foxworth/superimg/runtime/html";
 import { Code } from "@foxworth/superimg/code";
 import {
   SUPERIMG_PROTOCOL_VERSION,
@@ -121,6 +121,26 @@ import { IndexedRaster, pixels, sprite, type PixelDefinition } from "@foxworth/s
 import { lowerDisplayList, displayListToSvg, validateDisplayListFrame } from "@foxworth/superimg/display-list";
 import { superimgHostVite } from "@foxworth/superimg/vite";
 import { defineInteractive, recordPath } from "@foxworth/superimg/interactive";
+
+import { rough } from "@foxworth/superimg/stdlib/rough";
+import { code } from "@foxworth/superimg/stdlib/code";
+import { date } from "@foxworth/superimg/stdlib/date";
+import { viz } from "@foxworth/superimg/stdlib/viz";
+import { katex } from "@foxworth/superimg/stdlib/katex";
+import { mermaidPack } from "@foxworth/superimg/stdlib/mermaid";
+import { lottiePack } from "@foxworth/superimg/stdlib/lottie";
+const preview = createRenderer({ packs: [rough, date, code, viz, katex, mermaidPack, lottiePack] });
+const drawing = video({
+  duration: "1s", requires: { stdlib: ["rough"] }, sample: { title: "Ink" },
+  render({ std: s, data }) {
+    const ink = s.svg.rough.path("M0 0 L100 0 L100 50 Z", { seed: 7 });
+    return Text({}, data.title + ink.length);
+  },
+});
+const drawingHtml = preview.poster(drawing, { at: { seconds: 0.25 }, data: { title: "Test" } });
+if (!preview.check(drawing).ok || !drawingHtml.includes("Test" + rough.path("M0 0 L100 0 L100 50 Z", { seed: 7 }).length)) {
+  throw new Error("Packed synchronous preview failed");
+}
 
 const board = pixels(2, 1);
 board.stamp(sprite({ rows: [".X"], palette: { ".": "transparent", X: "#ff0000" } }), 0, 0);

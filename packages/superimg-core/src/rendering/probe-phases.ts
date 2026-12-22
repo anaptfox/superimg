@@ -21,6 +21,10 @@ export interface ProbePhasesOptions {
   height?: number;
   data?: Record<string, unknown>;
   preparedStdlib?: PreparedStdlib;
+  onError?: (error: unknown) => void;
+  assets?: Record<string, import("@superimg/types").AssetMeta>;
+  assetResolver?: (filename: string) => string;
+  reducedMotion?: boolean;
 }
 
 /**
@@ -58,8 +62,8 @@ export function probeDirectorPhases(
     width,
     height,
     data,
-    undefined,
-    undefined,
+    opts.assets,
+    opts.assetResolver,
     undefined,
     undefined,
     undefined,
@@ -67,6 +71,8 @@ export function probeDirectorPhases(
     undefined,
     undefined,
     config?.temporal === "loop",
+    undefined,
+    opts.reducedMotion,
   );
 
   let captured: PhaseConfig | null = null;
@@ -84,7 +90,8 @@ export function probeDirectorPhases(
 
   try {
     mod.render(probeCtx as typeof baseCtx);
-  } catch {
+  } catch (error) {
+    opts.onError?.(error);
     // Probe is best-effort — still return layout if director was called before throw.
   }
 

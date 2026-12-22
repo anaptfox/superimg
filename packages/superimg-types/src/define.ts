@@ -127,6 +127,8 @@ export type MediaVariants<TData> = Readonly<
 >;
 
 interface DefinitionExtras<TData, TContext> {
+  /** Explicit stdlib capabilities required by this media. Useful when source analysis cannot see aliases or minified code. */
+  requires?: Readonly<{ stdlib?: readonly import("./render-capabilities.js").StdlibCapabilityName[] }>;
   facts?: () => MediaFacts;
   /** Optional typed ViewModel inputs contract for live player/Studio binding and TS/Swift/Kotlin codegen. */
   inputs?: MediaInputsSpec;
@@ -382,6 +384,7 @@ export function define(input: AnyDefineInput<JsonObject, unknown>): MediaDefinit
     medium,
     animated,
     render,
+    ...(input.requires !== undefined ? { requires: input.requires } : {}),
     ...(input.facts !== undefined ? { facts: input.facts } : {}),
     ...(normalizedInputs !== undefined ? { inputs: normalizedInputs } : {}),
     ...(input.stateMachine !== undefined ? { stateMachine: input.stateMachine } : {}),

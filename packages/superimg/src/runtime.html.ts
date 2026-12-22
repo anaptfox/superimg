@@ -4,17 +4,19 @@
 //! execution, font fetching, rasterization, publication, and host authority.
 
 import {
-  renderTemplateFrame,
+  renderTemplateFrame, resolveRuntimeTemplateInfo, parseDuration,
   getEdgeStdlib,
-  prepareEdgeStdlib,
+  prepareEdgeStdlib, describeEdgeStdlib, type EdgeStdlibPack, type EdgeStdlibOptions,
   EDGE_STDLIB_CAPABILITIES,
   type EdgeStdlibCapability,
   type PreparedStdlib,
 } from "@superimg/core/edge-html";
-import type { AnyTemplateModule, CanvasSize, ReportFact, JsonObject } from "@superimg/types";
+import { describeMedia, checkStdlibRequirements, describeMediaRequirements } from "./runtime.describe.js";
+import { renderMediaFrameHtml } from "./media-frame.js";
+import type { AssetMeta, MediaValue, Program, AnyTemplateModule, CanvasSize, ReportFact, JsonObject } from "@superimg/types";
 
 export {
-  prepareEdgeStdlib,
+  prepareEdgeStdlib, describeEdgeStdlib, type EdgeStdlibPack, type EdgeStdlibOptions,
   EDGE_STDLIB_CAPABILITIES,
   type EdgeStdlibCapability,
   type PreparedStdlib,
@@ -25,7 +27,20 @@ export {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type ErasedData = any;
 
-export interface NativeRenderOptions<D = JsonObject> {
+export type MediaTime =
+  | { frame: number; seconds?: never; progress?: never }
+  | { seconds: number; frame?: never; progress?: never }
+  | { progress: number; frame?: never; seconds?: never };
+
+export interface HtmlHostOptions {
+  assets?: Record<string, AssetMeta>;
+  assetResolver?: (filename: string) => string;
+  reducedMotion?: boolean;
+}
+
+export interface NativeRenderOptions<D = JsonObject> extends HtmlHostOptions {
+  at?: MediaTime;
+  sampling?: "encoded" | "exact";
   /** A realized media module (image/video/svg/gif). */
   media: AnyTemplateModule<D>;
   /** Canvas dimensions override (alternative to separate `width` / `height`). */
@@ -54,8 +69,6 @@ export interface NativeRenderOptions<D = JsonObject> {
   composite?: boolean;
   /** Optional named edition from `media.editions` to render instead of the root render/size. */
   edition?: string;
-  /** Optional asset resolver. */
-  assetResolver?: (filename: string) => string;
   /** Optional observer for structured facts emitted via `ctx.report(key, value)`. */
   onReport?: ReportFact;
   /** Optional prepared edge stdlib override (defaults to the pure edge-safe stdlib pack). */
@@ -69,17 +82,21 @@ export interface NativeRenderOptions<D = JsonObject> {
  * source belongs to a compiler-enabled host, while request-time hosts can keep
  * this renderer synchronous and capability-free.
  */
-type PlannedFrameOptions = Pick<NativeRenderOptions, "frame" | "seconds" | "progress" | "snapToFrame" | "assetResolver" | "onReport" | "composite" | "stdlib"> & {
+type PlannedFrameOptions = Pick<NativeRenderOptions, "assets" | "reducedMotion" | "at" | "sampling" | "frame" | "seconds" | "progress" | "snapToFrame" | "assetResolver" | "onReport" | "composite" | "stdlib"> & {
   target: import("@superimg/core/runtime").PlannedOutput;
 };
 
 export function renderToHtml(options: PlannedFrameOptions): string;
 export function renderToHtml<D>(options: NativeRenderOptions<D>): string;
 export function renderToHtml(options: NativeRenderOptions<ErasedData> | PlannedFrameOptions): string {
+  return evaluateHtml(options).compositeHtml;
+}
+
+function evaluateHtml(options: NativeRenderOptions<ErasedData> | PlannedFrameOptions): ReturnType<typeof renderTemplateFrame> {
   if ("target" in options) {
     const { target, ...frame } = options;
-    const usePlannedTime = frame.frame === undefined && frame.progress === undefined && target.seconds !== undefined;
-    return renderToHtml({
+    const usePlannedTime = frame.at === undefined && frame.seconds === undefined && frame.frame === undefined && frame.progress === undefined && target.seconds !== undefined;
+    return evaluateHtml({
       ...(usePlannedTime ? { seconds: target.seconds } : {}),
       ...frame, media: target.media, size: target.size, data: target.data,
     });
@@ -126,7 +143,30 @@ export function renderToHtml(options: NativeRenderOptions<ErasedData> | PlannedF
   const width = options.width ?? options.size?.width ?? editionWidth;
   const height = options.height ?? options.size?.height ?? editionHeight;
 
-  const { compositeHtml } = renderTemplateFrame({
+  const { at, sampling } = options;
+  const legacy = [options.seconds, options.progress, options.frame].filter(v => v !== undefined);
+  if (at !== undefined) {
+    const values = [at.seconds, at.progress, at.frame].filter(v => v !== undefined);
+    if (legacy.length || values.length !== 1 || !Number.isFinite(values[0])) {
+      throw new TypeError("Specify exactly one finite time in at, without legacy time fields.");
+    }
+    if ((at.frame !== undefined && (!Number.isSafeInteger(at.frame) || at.frame < 0)) ||
+        (at.seconds !== undefined && at.seconds < 0) ||
+        (at.progress !== undefined && (at.progress < 0 || at.progress > 1))) {
+      throw new RangeError("Expected a nonnegative frame or seconds, or progress in [0, 1].");
+    }
+  }
+  if (sampling !== undefined && (options.snapToFrame !== undefined || legacy.length > 1 ||
+      (sampling !== "encoded" && sampling !== "exact"))) {
+    throw new TypeError("Choose one sampling mode and a single time selector.");
+  }
+  const snap = sampling === undefined ? options.snapToFrame : sampling === "encoded";
+  return renderTemplateFrame({
+    ...(options.assets !== undefined ? { assets: options.assets } : {}),
+    ...(options.reducedMotion !== undefined ? { reducedMotion: options.reducedMotion } : {}),
+    ...(at?.frame !== undefined ? { frame: at.frame } : {}),
+    ...(at?.seconds !== undefined ? { seconds: at.seconds } : {}),
+    ...(at?.progress !== undefined ? { progress: at.progress } : {}),
     template,
     ...(width !== undefined ? { width } : {}),
     ...(height !== undefined ? { height } : {}),
@@ -134,7 +174,7 @@ export function renderToHtml(options: NativeRenderOptions<ErasedData> | PlannedF
     ...(options.frame !== undefined ? { frame: options.frame } : {}),
     ...(options.seconds !== undefined ? { seconds: options.seconds } : {}),
     ...(options.progress !== undefined ? { progress: options.progress } : {}),
-    ...(options.snapToFrame !== undefined ? { snapToFrame: options.snapToFrame } : {}),
+    ...(snap !== undefined ? { snapToFrame: snap } : {}),
     ...(options.fps !== undefined ? { fps: options.fps } : {}),
     ...(options.durationSeconds !== undefined
       ? { durationSeconds: options.durationSeconds }
@@ -147,7 +187,6 @@ export function renderToHtml(options: NativeRenderOptions<ErasedData> | PlannedF
     preparedStdlib: options.stdlib ?? getEdgeStdlib(),
   });
 
-  return compositeHtml;
 }
 
 /**
@@ -163,3 +202,56 @@ export function renderStillHtml<M extends AnyTemplateModule<ErasedData>>(
 
 export * from "./runtime.describe.js";
 export { renderMediaFrameHtml, type MediaFrameHtmlOptions } from "./media-frame.js";
+
+export type HtmlRenderOptions<D> = Omit<NativeRenderOptions<D>,
+  "media" | "stdlib" | "frame" | "progress" | "seconds" | "snapToFrame" | "width" | "height">;
+
+export type HtmlFrameOptions<D> = HtmlRenderOptions<D> & {
+  responsive?: boolean;
+  label?: string;
+  background?: string;
+};
+
+/** Configure once per host. Rendering is synchronous and never loads fonts or assets. */
+export function createRenderer(options: EdgeStdlibOptions & HtmlHostOptions = {}) {
+  const { packs, capabilities, ...host } = options;
+  const stdlib = packs || capabilities ? prepareEdgeStdlib(options) : getEdgeStdlib();
+  const available = describeEdgeStdlib(stdlib);
+
+  function evaluate<D>(media: AnyTemplateModule<D>, request: HtmlRenderOptions<D>) {
+    return evaluateHtml({ ...host, ...request, media, stdlib });
+  }
+  function html<D>(media: AnyTemplateModule<D>, request: HtmlRenderOptions<D> = {}) {
+    return evaluate(media, request).compositeHtml;
+  }
+  function frame<D>(media: AnyTemplateModule<D>, request: HtmlFrameOptions<D> = {}) {
+    const { ctx, compositeHtml } = evaluate(media, request);
+    if (!request.responsive) return compositeHtml;
+    return renderMediaFrameHtml({
+      html: compositeHtml, width: ctx.width, height: ctx.height,
+      ...(request.label !== undefined ? { label: request.label } : {}),
+      ...(request.background !== undefined ? { background: request.background } : {}),
+    });
+  }
+  return Object.freeze({
+    stdlib, available, html, frame,
+    poster<D>(media: AnyTemplateModule<D>, request: HtmlFrameOptions<D> = {}) {
+      const poster = "poster" in media ? media.poster : undefined;
+      const at = request.at ?? (typeof poster === "number" || typeof poster === "string"
+        ? { seconds: parseDuration(poster, "poster", request.fps ?? media.config?.fps ?? 30) }
+        : { frame: 0 });
+      return frame(media, { responsive: true, ...request, at });
+    },
+    render<D>(media: AnyTemplateModule<D>, request: HtmlRenderOptions<D> = {}) {
+      const { ctx, compositeHtml } = evaluate(media, request);
+      const { fonts, fontCss, stylesheets, inlineCss } = resolveRuntimeTemplateInfo(media as AnyTemplateModule<ErasedData>);
+      return { html: compositeHtml, canvas: { width: ctx.width, height: ctx.height }, fonts, fontCss, stylesheets, inlineCss };
+    },
+    check(value: MediaValue | Program) {
+      return checkStdlibRequirements(value, available);
+    },
+    describe(value: MediaValue | Program, request: { probePhases?: boolean } = {}) {
+      return { ...describeMedia(value, { ...host, ...request, stdlib }), requirements: describeMediaRequirements(value) };
+    },
+  });
+}

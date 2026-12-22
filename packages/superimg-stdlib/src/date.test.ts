@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   formatDate,
   relativeTime,
+  relativeTimeAt,
+  referenceDate,
   parseISO,
   toISO,
   diffDays,
@@ -37,6 +39,12 @@ describe('formatDate', () => {
 });
 
 describe('relativeTime', () => {
+  it('formats relative time against an explicit reference', () => {
+    expect(relativeTimeAt('2024-01-01T00:00:00Z', '2024-01-01T01:00:00Z')).toContain('hour');
+    const ref = referenceDate('2024-01-01T00:00:00Z');
+    ref.setUTCFullYear(2000);
+    expect(referenceDate('2024-01-01T00:00:00Z').getUTCFullYear()).toBe(2024);
+  });
   it('returns relative time string', () => {
     const now = new Date();
     const oneHourAgo = new Date(now.getTime() - 60 * 60 * 1000);

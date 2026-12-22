@@ -47,6 +47,16 @@ describe("stdlib capabilities", () => {
     ]);
   });
 
+  it("prepares explicit stdlib requirements even when render hides the capability", async () => {
+    const template = video<JsonObject>({
+      requires: { stdlib: ["rough"] },
+      duration: "1s",
+      render: () => Html({ width: "fill", height: "fill", html: "opaque" }),
+    });
+    const prepared = await createPreparedStdlibForTemplate(template);
+    expect(prepared.svg.rough.circle(4, 4, 2)).toContain("<path");
+  });
+
   it("prepares a detected capability before render", async () => {
     const template = define<JsonObject>({
       config: { duration: 1 },

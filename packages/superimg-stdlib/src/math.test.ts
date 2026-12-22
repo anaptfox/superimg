@@ -8,6 +8,10 @@ import {
   random,
   randomInt,
   shuffle,
+  createRandom,
+  createRandomInt,
+  createShuffle,
+  createNoise,
   noise,
   noise2D,
   noise3D,
@@ -37,6 +41,21 @@ describe('lerp', () => {
 
   it('handles negative ranges', () => {
     expect(lerp(-10, 10, 0.5)).toBe(0);
+  });
+});
+
+describe('seeded helpers', () => {
+  it('replays seeded random and shuffle streams', () => {
+    const a = createRandom('test'), b = createRandom('test');
+    expect([a(), a()]).toEqual([b(), b()]);
+    expect(createShuffle(7)([1, 2, 3, 4])).toEqual(createShuffle(7)([1, 2, 3, 4]));
+    expect(createRandomInt(4)(1, 1)).toBe(1);
+  });
+  it('keeps seeded noise isolated from shared seed changes', () => {
+    const sampler = createNoise('field');
+    const expected = sampler.noise2D(2.1, 4.3);
+    setNoiseSeed(99);
+    expect(sampler.noise2D(2.1, 4.3)).toBe(expected);
   });
 });
 

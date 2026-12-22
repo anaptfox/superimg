@@ -1,3 +1,4 @@
+import { installPack } from "./stdlib-packs.js";
 import { setDirectorFactory, setMediaPack, setTrackFactory, setVideoSync, type StaticStdlib } from "./stdlib.js";
 import type { StdlibCapability } from "./stdlib-capability-types.js";
 
@@ -19,7 +20,7 @@ export async function applyStdlibCapability(
     target.color = color;
     target.interpolateColor = interpolation.interpolateColor;
   } else if (capability === "date") {
-    target.date = await import("@superimg/stdlib/date");
+    installPack(target, { ...await import("@superimg/stdlib/date"), capability });
   } else if (capability === "text") {
     target.text = await import("@superimg/stdlib/text");
   } else if (capability === "layout") {
@@ -87,37 +88,19 @@ export async function applyStdlibCapability(
   } else if (capability === "interpolate") {
     target.interpolate = (await import("@superimg/stdlib/interpolate-number")).interpolate;
   } else if (capability === "code") {
-    target.code = await import("@superimg/stdlib/code");
+    installPack(target, { ...await import("@superimg/stdlib/code"), capability });
   } else if (capability === "rough") {
-    target.svg.rough = await import("@superimg/stdlib/svg/rough");
+    installPack(target, { ...await import("@superimg/stdlib/svg/rough"), capability });
   } else if (capability === "three") {
     // Kept for existing programs and artifacts. New authoring uses an
     // ordinary NativeSurface module and the public viz type omits this helper.
     Object.assign(target.viz, { three: await import("@superimg/stdlib/compat/three") });
   } else if (capability === "lottie") {
-    const module = await import("@superimg/stdlib/viz/lottie");
-    Object.assign(target.viz, {
-      lottie: module.lottie,
-      lottieApi: module,
-      lottieDurationFrames: module.durationFrames,
-      lottieDurationSeconds: module.durationSeconds,
-      LOTTIE_VERSION: module.LOTTIE_VERSION,
-      LOTTIE_MODULE_LIGHT: module.LOTTIE_MODULE_LIGHT,
-      LOTTIE_MODULE_FULL: module.LOTTIE_MODULE_FULL,
-    });
+    installPack(target, { ...await import("@superimg/stdlib/viz/lottie"), capability });
   } else if (capability === "mermaid") {
-    const module = await import("@superimg/stdlib/viz/mermaid");
-    target.viz.mermaid = module.mermaid;
+    installPack(target, { ...await import("@superimg/stdlib/viz/mermaid"), capability });
   } else if (capability === "katex") {
-    const module = await import("@superimg/stdlib/viz/katex");
-    Object.assign(target.viz, {
-      equation: module.equation,
-      equationSteps: module.equationSteps,
-      equationMatch: module.equationMatch,
-      parseEquationSteps: module.parseEquationSteps,
-      katexCss: module.css,
-      katex: module,
-    });
+    installPack(target, { ...await import("@superimg/stdlib/viz/katex"), capability });
   } else {
     capability satisfies never;
   }

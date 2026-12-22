@@ -91,9 +91,15 @@ export function getTrackFactory(target: StaticStdlib): typeof createTrack | unde
 }
 
 function missingCapability(name: string): never {
-  throw new Error(
-    `SuperImg stdlib capability "${name}" was not prepared. Load templates through Player/createRenderPlan before rendering.`,
-  );
+  const binding = name === "mermaid" || name === "lottie" ? name + "Pack" : name;
+  const optional = ["rough", "code", "date", "viz", "katex", "mermaid", "lottie"].includes(name);
+  const remediation = optional
+    ? `Import { ${binding} } from "@foxworth/superimg/stdlib/${name}" and use prepareEdgeStdlib({ packs: [${binding}] }).`
+    : name === "three"
+      ? "Use Player/createRenderPlan with the required capability."
+      : `Include "${name}" in prepareEdgeStdlib() or use the default stdlib.`;
+  throw Object.assign(new Error(`SuperImg stdlib capability "${name}" was not prepared. ${remediation}`),
+    { code: "SUPERIMG_STDLIB_MISSING", capability: name, remediation });
 }
 
 function missingNamespace(name: string): unknown {
@@ -140,8 +146,9 @@ const baseInterpolate: typeof interpolateNumber = (
 
 const missingCode = {
   highlight: () => missingCapability("code"),
-  getThemes: () => [],
-  getLangs: () => [],
+  tokenize: () => missingCapability("code"),
+  getThemes: () => missingCapability("code"),
+  getLangs: () => missingCapability("code"),
 } as unknown as typeof code;
 
 const missing = (name: string) => missingNamespace(name) as never;
@@ -166,15 +173,19 @@ export function createStaticStdlib(): StaticStdlib {
     lottieApi: missing("lottie"),
     lottieDurationFrames: missing("lottie"),
     lottieDurationSeconds: missing("lottie"),
-    LOTTIE_VERSION: "",
-    LOTTIE_MODULE_LIGHT: "",
-    LOTTIE_MODULE_FULL: "",
+    get LOTTIE_VERSION(): string { return missingCapability("lottie"); },
+    set LOTTIE_VERSION(value: string) { Object.defineProperty(this, "LOTTIE_VERSION", { value, writable: true, enumerable: true, configurable: true }); },
+    get LOTTIE_MODULE_LIGHT(): string { return missingCapability("lottie"); },
+    set LOTTIE_MODULE_LIGHT(value: string) { Object.defineProperty(this, "LOTTIE_MODULE_LIGHT", { value, writable: true, enumerable: true, configurable: true }); },
+    get LOTTIE_MODULE_FULL(): string { return missingCapability("lottie"); },
+    set LOTTIE_MODULE_FULL(value: string) { Object.defineProperty(this, "LOTTIE_MODULE_FULL", { value, writable: true, enumerable: true, configurable: true }); },
     mermaid: missing("mermaid"),
     equation: missing("katex"),
     equationSteps: missing("katex"),
     equationMatch: missing("katex"),
     parseEquationSteps: missing("katex"),
-    katexCss: "",
+    get katexCss(): string { return missingCapability("katex"); },
+    set katexCss(value: string) { Object.defineProperty(this, "katexCss", { value, writable: true, enumerable: true, configurable: true }); },
     katex: missing("katex"),
   } as unknown as typeof viz;
 

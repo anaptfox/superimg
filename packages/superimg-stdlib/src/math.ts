@@ -98,6 +98,31 @@ export function random(min: number, max: number): number {
   return Math.random() * (max - min) + min;
 }
 
+/** Create a deterministic random stream isolated to this caller. */
+export function createRandom(seed: number | string): (min?: number, max?: number) => number {
+  const prng = Alea(seed);
+  return (min = 0, max = 1) => prng() * (max - min) + min;
+}
+
+/** Create a deterministic inclusive integer stream isolated to this caller. */
+export function createRandomInt(seed: number | string): (min: number, max: number) => number {
+  const next = createRandom(seed);
+  return (min, max) => Math.floor(next() * (max - min + 1)) + min;
+}
+
+/** Create a deterministic Fisher-Yates shuffle isolated to this caller. */
+export function createShuffle(seed: number | string): <T>(array: readonly T[]) => T[] {
+  const next = createRandom(seed);
+  return <T>(array: readonly T[]) => {
+    const result = [...array];
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = Math.floor(next() * (i + 1));
+      [result[i], result[j]] = [result[j]!, result[i]!];
+    }
+    return result;
+  };
+}
+
 /**
  * Generate a random integer between min and max (inclusive)
  * @param min - Minimum value
@@ -139,6 +164,14 @@ export function setNoiseSeed(seed: number): void {
   const prng = Alea(seed);
   noise2DFn = createNoise2D(prng);
   noise3DFn = createNoise3D(prng);
+}
+
+/** Create an isolated seeded simplex noise sampler without changing shared noise state. */
+export function createNoise(seed: number | string): { noise(x: number): number; noise2D(x: number, y: number): number; noise3D(x: number, y: number, z: number): number } {
+  const prng = Alea(seed);
+  const n2 = createNoise2D(prng);
+  const n3 = createNoise3D(prng);
+  return { noise: (x) => n2(x, 0), noise2D: n2, noise3D: n3 };
 }
 
 /**

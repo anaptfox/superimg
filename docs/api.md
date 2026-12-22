@@ -2,6 +2,8 @@
 
 See the [0.4 migration guide](sdk-04.md) for typed inputs, review, accepted frames and output plans.
 
+See [synchronous previews and optional helpers](synchronous-rendering.md) for SSR, Workers, capability checks, and seeded drawing.
+
 ## Authoring
 
 ```ts

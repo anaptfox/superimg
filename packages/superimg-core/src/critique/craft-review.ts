@@ -338,6 +338,8 @@ export interface CraftReport {
 }
 
 export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCraftOptions, "data"> {
+  /** Heuristically scan authored source for ambient randomness/time and shared seed mutation. */
+  readonly determinism?: boolean;
   /** Verify an indexed drawing independently of the sparse craft sampling schedule. */
   readonly pixels?: PixelCheck;
   /** Merge a typed patch with the definition's sample for every verification pass. */
@@ -349,6 +351,7 @@ export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCr
 }
 
 export interface VerifyReport extends CraftReport {
+  readonly determinism?: { readonly evidence: "heuristic-source-scan"; readonly findings: readonly string[] };
   readonly pixels?: PixelCheckReport;
   readonly loop?: LoopSeamReport;
   readonly contactSheet?: ContactSheetResult;
@@ -1729,6 +1732,19 @@ export function verify<M extends Reviewable>(
 
   const loopOk = loop ? loop.ok : true;
   const pixels = options.pixels ? checkPixelFrames(pixelClock(mod, options), options.pixels) : undefined;
+  const determinism = options.determinism
+    ? (() => {
+        // Source scanning is advisory: aliases, generated code and indirect calls are not visible here.
+        const source = Function.prototype.toString.call(mod.render);
+        const findings: string[] = [];
+        if (/\bMath\s*\.\s*random\s*\(/.test(source)) findings.push("Source references ambient Math.random().");
+        if (/\bnew\s+Date\s*\(\s*\)/.test(source) || /\bDate\s*\.\s*now\s*\(/.test(source)) findings.push("Source references the ambient wall clock.");
+        if (/\b(?:std\.math\.)?(?:randomInt|shuffle)\s*\(|\bstd\.math\.random\s*\(/.test(source)) findings.push("Source references an unseeded random helper.");
+        if (/\brelativeTime\s*\(/.test(source)) findings.push("Source uses relativeTime() without an explicit reference instant.");
+        if (/\bsetNoiseSeed\s*\(/.test(source)) findings.push("Source mutates shared noise seed state.");
+        return { evidence: "heuristic-source-scan" as const, findings };
+      })()
+    : undefined;
   const findings = [...craft.findings];
   if (pixels) {
     const { firstGap, firstMismatch, id } = pixels;
@@ -1749,5 +1765,6 @@ export function verify<M extends Reviewable>(
     ...(pixels ? { pixels } : {}),
     ...(loop ? { loop } : {}),
     ...(contactSheet ? { contactSheet } : {}),
+    ...(determinism ? { determinism } : {}),
   };
 }

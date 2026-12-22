@@ -18,7 +18,7 @@ const CAPABILITY_PATTERNS: ReadonlyArray<readonly [StdlibCapability, RegExp]> = 
   ["svg", /\bstd\.svg\.(?!rough\b)/],
   [
     "viz",
-    /\bstd\.viz\.(?!(?:katex|equation|equationSteps|equationMatch|katexCss|lottie|mermaid|three)\b)/,
+    /\bstd\.viz\.(?!(?:katex|equation|equationSteps|equationMatch|katexCss|parseEquationSteps|lottie|lottieApi|lottieDurationFrames|lottieDurationSeconds|LOTTIE_VERSION|LOTTIE_MODULE_LIGHT|LOTTIE_MODULE_FULL|mermaid|three)\b)/,
   ],
   ["subtitle", /\bstd\.subtitle\b/],
   ["path", /\bstd\.path\b/],
@@ -43,9 +43,9 @@ const CAPABILITY_PATTERNS: ReadonlyArray<readonly [StdlibCapability, RegExp]> = 
   ["rough", /\bstd\.svg\.rough\b/],
   [
     "katex",
-    /\bstd\.viz\.katex\b|\bstd\.viz\.(?:equation|equationSteps|equationMatch|katexCss)\b/,
+    /\bstd\.viz\.katex\b|\bstd\.viz\.(?:equation|equationSteps|equationMatch|katexCss|parseEquationSteps)\b/,
   ],
-  ["lottie", /\bstd\.viz\.lottie\b/],
+  ["lottie", /\bstd\.viz\.(?:lottie|lottieApi|lottieDurationFrames|lottieDurationSeconds|LOTTIE_VERSION|LOTTIE_MODULE_LIGHT|LOTTIE_MODULE_FULL)\b/],
   ["mermaid", /\bstd\.viz\.mermaid\b/],
   ["three", /\bstd\.viz\.three\b/],
 ];
@@ -139,7 +139,7 @@ export function detectMediaCapabilitiesFromSource(source: string): MediaCapabili
   const names = new Set<MediaCapabilityName>(detectStdlibCapabilitiesFromSource(source));
   if (/\bstd\.viz\.canvas\b|\b<canvas\b/i.test(source)) names.add("canvas");
   if (/\bstd\.viz\.three\b|WebGLRenderer|webgl/i.test(source)) names.add("webgl");
-  if (/\bstd\.viz\.lottie\b/.test(source)) names.add("lottie");
+  if (/\bstd\.viz\.(?:lottie|lottieApi|lottieDurationFrames|lottieDurationSeconds|LOTTIE_VERSION|LOTTIE_MODULE_LIGHT|LOTTIE_MODULE_FULL)\b/.test(source)) names.add("lottie");
   if (/<script\b/i.test(source) || /\bstd\.viz\.(?:canvas|three|lottie)\b/.test(source)) {
     names.add("scripts");
   }
@@ -200,6 +200,7 @@ export function copyStdlibCapabilityStamp(from: object, to: object): void {
 }
 
 export interface StdlibCapabilitySource {
+  readonly requires?: NonNullable<RuntimeTemplate["requires"]>;
   readonly render: Function;
   readonly mediaCapabilities?: NonNullable<RuntimeTemplate["mediaCapabilities"]>;
 }
@@ -244,6 +245,8 @@ export function detectStdlibCapabilities(template: StdlibCapabilitySource): Stdl
     let source: object | undefined = queue.shift();
     while (source !== undefined && !visited.has(source)) {
       visited.add(source);
+      const request = source as StdlibCapabilitySource;
+      for (const name of request.requires?.stdlib ?? []) seen.add(name);
       const render = (source as { render?: unknown }).render;
       if (typeof render === "function") {
         for (const capability of detectStdlibCapabilitiesFromSource(render.toString())) seen.add(capability);

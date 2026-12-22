@@ -39,10 +39,10 @@ describe("runtime/html", () => {
       render: (ctx) => {
         const clamped = ctx.std.math.clamp(2.5, 0, 1);
         const tinted = ctx.std.color.alpha("#3b82f6", 0.5);
-        const osc = ctx.std.oscillate(ctx.timeline.seconds, { period: "2s", min: 0, max: 100 });
+        const osc = ctx.std.oscillate(ctx.timeline.seconds, { period: "2s", from: 0, to: 100 });
         const lp = ctx.std.loop(ctx.timeline.seconds, { period: "4s" });
         const pp = ctx.std.pingpong(ctx.timeline.seconds, { period: "2s" });
-        const wig = ctx.std.wiggle(ctx.timeline.seconds, { seed: 7 });
+        const wig = ctx.std.wiggle(ctx.timeline.seconds, 7);
         const shape = ctx.std.svg.shape.circle(20, 20, 10);
         return Frame(
           { width: "fill", height: "fill" },

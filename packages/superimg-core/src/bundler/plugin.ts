@@ -238,6 +238,7 @@ export function createSuperimgPlugin(options: CreateSuperimgPluginOptions = {}) 
       return target;
     },
     resolveStdlibSubpath(sub) {
+      if (sub.startsWith("pack/")) return require.resolve("@foxworth/superimg/stdlib/" + sub.slice(5));
       const publicSpecifier = PUBLIC_SUBPATH_SPECIFIERS[sub];
       if (publicSpecifier) {
         try {

@@ -11,6 +11,13 @@ export default defineConfig({
   entry: {
     index: "src/index.ts",
     stdlib: "src/index.stdlib.ts",
+    "stdlib-rough": "src/index.stdlib.rough.ts",
+    "stdlib-date": "src/index.stdlib.date.ts",
+    "stdlib-code": "src/index.stdlib.code.ts",
+    "stdlib-viz": "src/index.stdlib.viz.ts",
+    "stdlib-katex": "src/index.stdlib.katex.ts",
+    "stdlib-lottie": "src/index.stdlib.lottie.ts",
+    "stdlib-mermaid": "src/index.stdlib.mermaid.ts",
     scene: "src/scene.ts",
     compose: "src/index.compose.ts",
     arrange: "src/index.arrange.ts",
@@ -28,7 +35,7 @@ export default defineConfig({
     takes: "src/index.takes.ts",
   },
   define: sharedDefine,
-  alias: { "path-data-parser": platformAlias["path-data-parser"] },
+  alias: { roughjs: platformAlias.roughjs, "path-data-parser": platformAlias["path-data-parser"] },
   deps: {
     // Bundle pure IR + types so @foxworth/superimg/ir stays browser-safe without Node.
     alwaysBundle: [
@@ -43,6 +50,7 @@ export default defineConfig({
       /^@superimg\/player\//,
       /^@tanstack\/charts(?:\/.*)?$/,
       "path-data-parser",
+      "roughjs",
       // Stdlib viz is part of the root authoring facade. Keep the complete D3
       // family inside the package rather than leaking transitive bare imports.
       /^d3-[^/]+(?:\/.*)?$/,

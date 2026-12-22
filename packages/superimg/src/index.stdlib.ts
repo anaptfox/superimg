@@ -21,6 +21,10 @@ export {
   random,
   randomInt,
   shuffle,
+  createRandom,
+  createRandomInt,
+  createShuffle,
+  createNoise,
   setNoiseSeed,
   noise2D,
   noise3D,
@@ -30,6 +34,7 @@ export {
   type EnvelopeOptions,
   type WindowEasing,
 } from "@superimg/stdlib/math";
+
 
 // Easing curves
 export * from "@superimg/stdlib/easing";
@@ -107,6 +112,7 @@ export * from "@superimg/stdlib/story-timeline";
 export * from "@superimg/stdlib/simulation";
 export * from "@superimg/stdlib/field";
 export * from "@superimg/stdlib/figure";
+export type { Point2D } from "@superimg/stdlib/figure";
 export * from "@superimg/stdlib/camera";
 export * from "@superimg/stdlib/procedural-audio";
 export * from "@superimg/stdlib/storyboard";

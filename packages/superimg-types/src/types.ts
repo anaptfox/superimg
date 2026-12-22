@@ -241,6 +241,8 @@ export interface TemplateModule<
    * @see ResolveInput / ResolveResult in resolve.ts
    */
   resolve?: import("./resolve.js").ResolveFn<TData>;
+  /** Explicit authoring requirements, including dependencies hidden by aliases/minification. */
+  readonly requires?: Readonly<{ stdlib?: readonly import("./render-capabilities.js").StdlibCapabilityName[] }>;
   /** Compiler-owned runtime preparation hints; never an authoring requirement. */
   readonly mediaCapabilities?: import("./render-capabilities.js").MediaCapabilities;
 }

@@ -64,6 +64,16 @@ export function relativeTime(date: DateInput): string {
   return formatDistance(d, new Date(), { addSuffix: true });
 }
 
+/** Format relative time against an explicit reference instant for reproducible output. */
+export function relativeTimeAt(date: DateInput, reference: DateInput): string {
+  return formatDistance(toDate(date), toDate(reference), { addSuffix: true });
+}
+
+/** Return a copy of the supplied reference instant (never reads the wall clock). */
+export function referenceDate(reference: DateInput): Date {
+  return new Date(toDate(reference).getTime());
+}
+
 /**
  * Parse an ISO date string
  * @param str - ISO date string (e.g., "2024-01-15T10:30:00Z")

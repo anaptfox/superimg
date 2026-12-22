@@ -85,6 +85,7 @@ export function compileTemplate(input: string | TemplateBundle): CompileResult {
         ? def.animated
         : animated,
     render: def.render,
+    ...(def.requires !== undefined ? { requires: def.requires } : {}),
     ...(def.facts !== undefined ? { facts: def.facts } : {}),
     ...(def.config !== undefined ? { config: def.config } : {}),
     ...(def.sample !== undefined ? { sample: def.sample } : {}),

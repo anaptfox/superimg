@@ -38,3 +38,8 @@ describe("std.svg.rough", () => {
     expect(line(0, 0, 40, 40, { seed: 3 })).toContain("<path");
   });
 });
+
+it("escapes paint attributes in public path strings", () => {
+  const html = path("M0 0 L10 10", { stroke: 'red" data-test="&' });
+  expect(html).toContain('red&quot; data-test=&quot;&amp;');
+});

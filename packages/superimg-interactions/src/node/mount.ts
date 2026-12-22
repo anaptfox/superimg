@@ -9,6 +9,7 @@ import {
 } from "@superimg/node";
 import {
   probeDirectorPhases,
+  createPreparedStdlibForTemplate,
   resolveRuntimeTemplateInfo,
 } from "@superimg/core";
 import {
@@ -823,10 +824,10 @@ function discoverProject(
 
 type LoadedSource = CompiledNodeMediaSource;
 
-function describeSource(
+async function describeSource(
   source: ResolvedMediaSource,
   loaded: LoadedSource,
-): MediaSourceDescription {
+): Promise<MediaSourceDescription> {
   const programHash = createHash("sha256").update(loaded.bundle.code).digest("hex");
   if (loaded.compiled.interactive) {
     return {
@@ -856,6 +857,7 @@ function describeSource(
   const runtime = resolveRuntimeTemplateInfo(media);
   const phases = runtime.isAnimated
     ? probeDirectorPhases(media, {
+        preparedStdlib: await createPreparedStdlibForTemplate(media),
         fps: runtime.fps,
         durationSeconds: runtime.duration,
         width: runtime.width,

@@ -3,6 +3,7 @@ import type { RuntimeTemplate } from "../rendering/runtime-info.js";
 import type { CompositionContent, InteractiveCompositionChild, Program, RetainedComposition } from "@superimg/types";
 import {
   declaredStdlibCapabilities,
+  declaredStdlibRequirements,
   STDLIB_CAPABILITIES,
   type StdlibCapability,
 } from "./stdlib-capability-types.js";
@@ -16,9 +17,10 @@ async function capabilitiesForTemplate(template: RuntimeTemplate): Promise<Stdli
   const composition = "composition" in template
     ? template.composition as RetainedComposition | undefined
     : undefined;
-  if (declared && !composition) return declared;
+  if (declared && !composition) return [...new Set([...declared, ...declaredStdlibRequirements(template)])];
   const { detectStdlibCapabilities } = await import("./stdlib-capability-detection.js");
   const seen = new Set(declared ?? detectStdlibCapabilities(template));
+  for (const name of declaredStdlibRequirements(template)) seen.add(name);
   if (composition) {
     const visit = (program: Program): void => {
       const children = program.op === "choose"
@@ -30,7 +32,9 @@ async function capabilitiesForTemplate(template: RuntimeTemplate): Promise<Stdli
           // Composition erases each child's independent data contract. The
           // capability scanners inspect its render function, not that contract.
           const template = capabilityTemplate(child);
-          for (const capability of declaredStdlibCapabilities(template) ?? detectStdlibCapabilities(template)) seen.add(capability);
+          const discovered = declaredStdlibCapabilities(template) ?? detectStdlibCapabilities(template);
+          for (const capability of discovered) seen.add(capability);
+          for (const capability of declaredStdlibRequirements(template)) seen.add(capability);
         }
       }
     };

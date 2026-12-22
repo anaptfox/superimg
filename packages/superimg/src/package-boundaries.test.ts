@@ -56,6 +56,7 @@ describe("superimg package boundaries", () => {
     const pkg = packageJson();
     const exports = pkg.exports;
     expect(exports["./stdlib"]).toBeTruthy();
+    for (const pack of ["rough", "date", "code", "viz", "katex", "mermaid", "lottie"]) expect(exports[`./stdlib/${pack}`]).toBeTruthy();
     expect(exports["./compose"]).toBeTruthy();
     expect(exports["./scene"]).toBeTruthy();
     expect(exports["./interactive"]).toBeTruthy();
@@ -75,7 +76,7 @@ describe("superimg package boundaries", () => {
     expect(exports["./stdlib/math"]).toBeUndefined();
     expect(exports["./stdlib/easing"]).toBeUndefined();
     expect(exports["./stdlib/arrange"]).toBeUndefined();
-    expect(exports["./stdlib/code"]).toBeUndefined();
+
     expect(exports["./interactive/define"]).toBeUndefined();
     expect(exports["./interactive/player"]).toBeUndefined();
     expect(exports["./react/player"]).toBeUndefined();

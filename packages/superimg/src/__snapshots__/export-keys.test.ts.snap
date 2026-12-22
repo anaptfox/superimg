@@ -3171,6 +3171,7 @@ exports[`published export keys > ./player [browser] exports no minified names 1`
   "MediaClock",
   "MediaSession",
   "Player",
+  "PreparedWasmScene",
   "createDomPlayer",
   "createMediaSession",
   "formatTime",
@@ -3184,6 +3185,7 @@ exports[`published export keys > ./player [default] exports no minified names 1`
   "MediaClock",
   "MediaSession",
   "Player",
+  "PreparedWasmScene",
   "createDomPlayer",
   "createMediaSession",
   "formatTime",
@@ -3197,6 +3199,7 @@ exports[`published export keys > ./player [import] exports no minified names 1`]
   "MediaClock",
   "MediaSession",
   "Player",
+  "PreparedWasmScene",
   "createDomPlayer",
   "createMediaSession",
   "formatTime",
@@ -4048,7 +4051,11 @@ exports[`published export keys > ./runtime/edge-raster [workerd] exports no mini
 exports[`published export keys > ./runtime/html [browser] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4059,7 +4066,11 @@ exports[`published export keys > ./runtime/html [browser] exports no minified na
 exports[`published export keys > ./runtime/html [default] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4070,7 +4081,11 @@ exports[`published export keys > ./runtime/html [default] exports no minified na
 exports[`published export keys > ./runtime/html [deno] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4081,7 +4096,11 @@ exports[`published export keys > ./runtime/html [deno] exports no minified names
 exports[`published export keys > ./runtime/html [edge-light] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4092,7 +4111,11 @@ exports[`published export keys > ./runtime/html [edge-light] exports no minified
 exports[`published export keys > ./runtime/html [import] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4103,7 +4126,11 @@ exports[`published export keys > ./runtime/html [import] exports no minified nam
 exports[`published export keys > ./runtime/html [node] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4114,7 +4141,11 @@ exports[`published export keys > ./runtime/html [node] exports no minified names
 exports[`published export keys > ./runtime/html [react-server] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4125,7 +4156,11 @@ exports[`published export keys > ./runtime/html [react-server] exports no minifi
 exports[`published export keys > ./runtime/html [worker] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4136,7 +4171,11 @@ exports[`published export keys > ./runtime/html [worker] exports no minified nam
 exports[`published export keys > ./runtime/html [workerd] exports no minified names 1`] = `
 [
   "EDGE_STDLIB_CAPABILITIES",
+  "checkStdlibRequirements",
+  "createRenderer",
+  "describeEdgeStdlib",
   "describeMedia",
+  "describeMediaRequirements",
   "prepareEdgeStdlib",
   "renderMediaFrameHtml",
   "renderStillHtml",
@@ -4392,7 +4431,11 @@ exports[`published export keys > ./stdlib [browser] exports no minified names 1`
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -4560,7 +4603,11 @@ exports[`published export keys > ./stdlib [default] exports no minified names 1`
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -4728,7 +4775,11 @@ exports[`published export keys > ./stdlib [deno] exports no minified names 1`] =
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -4896,7 +4947,11 @@ exports[`published export keys > ./stdlib [edge-light] exports no minified names
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5064,7 +5119,11 @@ exports[`published export keys > ./stdlib [import] exports no minified names 1`]
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5232,7 +5291,11 @@ exports[`published export keys > ./stdlib [node] exports no minified names 1`] =
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5400,7 +5463,11 @@ exports[`published export keys > ./stdlib [react-server] exports no minified nam
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5568,7 +5635,11 @@ exports[`published export keys > ./stdlib [worker] exports no minified names 1`]
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5736,7 +5807,11 @@ exports[`published export keys > ./stdlib [workerd] exports no minified names 1`
   "composeMotion",
   "createCamera",
   "createMotionPath",
+  "createNoise",
+  "createRandom",
+  "createRandomInt",
   "createResponsive",
+  "createShuffle",
   "cubicBezier",
   "cursor",
   "darken",
@@ -5887,6 +5962,843 @@ exports[`published export keys > ./stdlib [workerd] exports no minified names 1`
   "wiggle",
   "wordCount",
   "wrap",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [browser] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [default] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [deno] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [edge-light] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [import] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [node] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [react-server] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [worker] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/code [workerd] exports no minified names 1`] = `
+[
+  "code",
+  "getLangs",
+  "getThemes",
+  "highlight",
+  "tokenize",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [browser] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [default] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [deno] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [edge-light] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [import] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [node] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [react-server] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [worker] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/date [workerd] exports no minified names 1`] = `
+[
+  "date",
+  "diffDays",
+  "diffSeconds",
+  "formatDate",
+  "parseISO",
+  "referenceDate",
+  "relativeTime",
+  "relativeTimeAt",
+  "toISO",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [browser] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [default] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [deno] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [edge-light] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [import] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [node] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [react-server] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [worker] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/katex [workerd] exports no minified names 1`] = `
+[
+  "css",
+  "equation",
+  "equationMatch",
+  "equationSteps",
+  "katex",
+  "parseEquationSteps",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [browser] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [default] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [deno] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [edge-light] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [import] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [node] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [react-server] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [worker] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/lottie [workerd] exports no minified names 1`] = `
+[
+  "LOTTIE_MODULE_FULL",
+  "LOTTIE_MODULE_LIGHT",
+  "LOTTIE_VERSION",
+  "durationFrames",
+  "durationSeconds",
+  "lottie",
+  "lottiePack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [browser] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [default] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [deno] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [edge-light] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [import] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [node] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [react-server] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [worker] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/mermaid [workerd] exports no minified names 1`] = `
+[
+  "mermaid",
+  "mermaidPack",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [browser] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [default] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [deno] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [edge-light] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [import] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [node] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [react-server] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [worker] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/rough [workerd] exports no minified names 1`] = `
+[
+  "circle",
+  "ellipse",
+  "line",
+  "linearPath",
+  "path",
+  "polygon",
+  "rect",
+  "rough",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [browser] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [default] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [deno] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [edge-light] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [import] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [node] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [react-server] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [worker] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
+]
+`;
+
+exports[`published export keys > ./stdlib/viz [workerd] exports no minified names 1`] = `
+[
+  "axes",
+  "camera",
+  "canvas",
+  "charts",
+  "createCoords",
+  "grid",
+  "indicate",
+  "lagProgress",
+  "multiPathDraw",
+  "numberLine",
+  "parametric",
+  "plot",
+  "point",
+  "project3d",
+  "revealLocal",
+  "revealWindow",
+  "scale",
+  "tracker",
+  "vector",
+  "vectorFrom",
+  "viz",
 ]
 `;
 

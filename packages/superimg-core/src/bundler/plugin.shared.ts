@@ -4,6 +4,8 @@
 //! need a `load` body. Real modules are read from disk by rolldown.
 
 /** Subpaths of @superimg/stdlib that must be bundled (not stripped). */
+export const PUBLIC_STDLIB_PACKS = ["rough", "date", "code", "viz", "katex", "mermaid", "lottie"] as const;
+
 export const BUNDLED_STDLIB_SUBPATHS = [
   ".",
   "arrange",
@@ -130,6 +132,12 @@ export function buildSuperimgPlugin(
       }
 
       const sub = parseStdlibSubpath(source);
+      if (sub && source.startsWith("@foxworth/superimg/stdlib/") &&
+          PUBLIC_STDLIB_PACKS.some(name => name === sub)) {
+        const target = handlers.resolveStdlibSubpath("pack/" + sub);
+        if (!target || target === STDLIB_NOOP_ID) throw new Error(source + " is unavailable. Rebuild the stdlib packs.");
+        return target;
+      }
       if (sub) {
         return handlers.resolveStdlibSubpath(sub) ?? STDLIB_NOOP_ID;
       }

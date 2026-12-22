@@ -33,7 +33,7 @@ export const STDLIB_CAPABILITIES = [
   "lottie",
   "mermaid",
   "three",
-] as const;
+] as const satisfies readonly import("@superimg/types").StdlibCapabilityName[];
 
 export type StdlibCapability = (typeof STDLIB_CAPABILITIES)[number];
 
@@ -50,5 +50,12 @@ export function declaredStdlibCapabilities(
     const name = typeof entry === "string" ? entry : entry.name;
     if (STDLIB_CAPABILITY_SET.has(name)) seen.add(name as StdlibCapability);
   }
+  return STDLIB_CAPABILITIES.filter((name) => seen.has(name));
+}
+
+export function declaredStdlibRequirements(template: { readonly requires?: { readonly stdlib?: readonly string[] } }): StdlibCapability[] {
+  const requested = template.requires?.stdlib ?? [];
+  const seen = new Set<StdlibCapability>();
+  for (const name of requested) if (STDLIB_CAPABILITY_SET.has(name)) seen.add(name as StdlibCapability);
   return STDLIB_CAPABILITIES.filter((name) => seen.has(name));
 }

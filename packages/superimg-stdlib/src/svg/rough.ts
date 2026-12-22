@@ -1,6 +1,7 @@
 //! Sketchy SVG via roughjs generator — pure strings, no DOM, no RAF.
 //! Always seed (non-zero). Do not use fillStyle "dots" (non-deterministic).
 
+import { escapeHtml } from "../escape-html.js";
 import rough from "roughjs";
 import type { Options as RoughJsOptions } from "roughjs/bin/core";
 
@@ -37,7 +38,7 @@ function resolveSeed(seed: number | undefined): number {
 }
 
 function resolveOpts(opts: RoughOpts = {}): RoughJsOptions {
-  if (opts.fillStyle === "dots") {
+  if (String(opts.fillStyle) === "dots") {
     throw new Error(
       'std.svg.rough: fillStyle "dots" is not seed-deterministic — use hachure, solid, zigzag, or cross-hatch',
     );
@@ -48,13 +49,13 @@ function resolveOpts(opts: RoughOpts = {}): RoughJsOptions {
     bowing: opts.bowing ?? 1,
     stroke: opts.stroke ?? "#e2e8f0",
     strokeWidth: opts.strokeWidth ?? 1.5,
-    fill: opts.fill,
-    fillStyle: opts.fillStyle ?? (opts.fill ? "hachure" : undefined),
-    hachureAngle: opts.hachureAngle,
-    hachureGap: opts.hachureGap,
-    fillWeight: opts.fillWeight,
+    ...(opts.fill !== undefined ? { fill: opts.fill } : {}),
+    ...(opts.fillStyle || opts.fill ? { fillStyle: opts.fillStyle ?? "hachure" } : {}),
+    ...(opts.hachureAngle !== undefined ? { hachureAngle: opts.hachureAngle } : {}),
+    ...(opts.hachureGap !== undefined ? { hachureGap: opts.hachureGap } : {}),
+    ...(opts.fillWeight !== undefined ? { fillWeight: opts.fillWeight } : {}),
     preserveVertices: opts.preserveVertices ?? true,
-    disableMultiStroke: opts.disableMultiStroke,
+    ...(opts.disableMultiStroke !== undefined ? { disableMultiStroke: opts.disableMultiStroke } : {}),
     fixedDecimalPlaceDigits: opts.fixedDecimalPlaceDigits ?? 2,
   };
 }
@@ -66,12 +67,12 @@ function pathsToHtml(
   const paths = gen.toPaths(drawable);
   return paths
     .map((p) => {
-      const fill = p.fill && p.fill !== "none" ? ` fill="${p.fill}"` : ` fill="none"`;
-      const stroke = p.stroke && p.stroke !== "none" ? ` stroke="${p.stroke}"` : ` stroke="none"`;
-      const sw = p.strokeWidth != null ? ` stroke-width="${p.strokeWidth}"` : "";
+      const fill = p.fill && p.fill !== "none" ? ` fill="${escapeHtml(String(p.fill))}"` : ` fill="none"`;
+      const stroke = p.stroke && p.stroke !== "none" ? ` stroke="${escapeHtml(String(p.stroke))}"` : ` stroke="none"`;
+      const sw = p.strokeWidth != null ? ` stroke-width="${escapeHtml(String(p.strokeWidth))}"` : "";
       // toPaths already applies fixed decimals via options when set on drawable
       void fixedDigits;
-      return `<path d="${p.d}"${stroke}${sw}${fill} stroke-linejoin="round"/>`;
+      return `<path d="${escapeHtml(String(p.d))}"${stroke}${sw}${fill} stroke-linejoin="round"/>`;
     })
     .join("");
 }
@@ -116,7 +117,7 @@ export function polygon(points: Array<[number, number]>, opts: RoughOpts = {}): 
 }
 
 export function linearPath(points: Array<[number, number]>, opts: RoughOpts = {}): string {
-  const o = resolveOpts({ ...opts, fill: opts.fill ?? undefined });
+  const o = resolveOpts(opts);
   // stroke-only by default for open paths
   const resolved = { ...o, fill: opts.fill ?? "none" };
   return pathsToHtml(gen.linearPath(points, resolved), resolved.fixedDecimalPlaceDigits ?? 2);

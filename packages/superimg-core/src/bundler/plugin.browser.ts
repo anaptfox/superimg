@@ -30,6 +30,10 @@ export function createSuperimgPlugin() {
     resolveInteractive: () => SUPERIMG_INTERACTIVE,
     resolveCompose: () => SUPERIMG_COMPOSE,
     resolveStdlibSubpath(sub) {
+      if (sub.startsWith("pack/")) {
+        const id = "\0stdlib-" + sub;
+        return id in BROWSER_VIRTUAL_MODULES ? id : null;
+      }
       if (sub in BUNDLED_STDLIB_VIRTUAL) {
         return BUNDLED_STDLIB_VIRTUAL[sub as BundledStdlibSubpath];
       }

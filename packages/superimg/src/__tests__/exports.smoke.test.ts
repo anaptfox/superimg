@@ -333,7 +333,6 @@ describe("package.json exports map", () => {
       "./stdlib/math",
       "./stdlib/easing",
       "./stdlib/text",
-      "./stdlib/code",
       "./stdlib/arrange",
       "./stdlib/cue",
       "./operations",

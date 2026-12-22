@@ -14,6 +14,31 @@ function wrapDefineTemplate(code: string) {
 }
 
 describe("compileTemplate (with bundled code)", () => {
+  it("keeps explicit pack requirements through source compilation", async () => {
+    const result = await compileFromString(`
+      import { video, Html } from '@foxworth/superimg';
+      export default video({
+        duration: '1s', requires: { stdlib: ['rough'] },
+        render: ({ std: s }) => Html({ html: s.svg.rough.path('M0 0L1 2', {seed:7}) }),
+      });
+    `);
+    expect(result.error).toBeUndefined();
+    expect(result.media?.requires?.stdlib).toEqual(["rough"]);
+  });
+
+  it("resolves the same direct pack import as an SSR host", async () => {
+    const result = await compileFromString(`
+      import { video, Html } from '@foxworth/superimg';
+      import { rough } from '@foxworth/superimg/stdlib/rough';
+      export default video({
+        duration: '1s',
+        render: () => Html({ html: rough.path('M0 0L10 20', {seed:7}) }),
+      });
+    `);
+    expect(result.error).toBeUndefined();
+    expect(asMarkup(result.media!.render(makeTestContext()))).toContain("<path");
+  });
+
   it("preserves authored poster selection across compilation", async () => {
     const result = await compileFromString(`
       import { video, Html } from '@foxworth/superimg';
