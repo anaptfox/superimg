@@ -34,8 +34,9 @@ import {
 } from "@superimg/interactions";
 import {
   bindThumbnailGuest,
-  type ThumbnailGuestRuntime,
 } from "@superimg/interactions";
+
+import { loadThumbnailGuestRuntime } from "../../packages/superimg-interactions/src/wasm/sigil-runtime.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = resolve(here, "../..");
@@ -43,43 +44,6 @@ const boundaryRoot = resolve(repoRoot, "../ops");
 const boundaryBin = process.env.BOUNDARY ?? join(boundaryRoot, "target/debug/boundary");
 const socket =
   process.env.BOUNDARY_BUS_SOCKET ?? join(tmpdir(), `superimg-reach-demo-${process.pid}`, "bus.sock");
-
-/**
- * The demo owns this integration-only bridge. Production SuperImg interactions
- * receive a component runtime from their host instead of reaching into a Boundary
- * checkout themselves.
- */
-async function loadThumbnailGuestRuntime(): Promise<ThumbnailGuestRuntime> {
-  const plugin = await import("@foxworth/boundary/plugin");
-  return {
-    async inspect({ bytes, interfaceName, footprints, witDigest }) {
-      const offer = new plugin.ImportOffer(interfaceName);
-      for (const footprint of footprints) offer.offer(footprint);
-      const inspected = await plugin.inspectPlugin(bytes, offer, witDigest);
-      return { realizationId: inspected.realizationId, check: inspected.check };
-    },
-    async execute({ bytes, interfaceName, footprints, witDigest, host, exportName, input }) {
-      const offer = new plugin.ImportOffer(interfaceName);
-      for (const footprint of footprints) offer.offer(footprint);
-      const executor = plugin.createPluginExecutor();
-      try {
-        const loaded = await plugin.loadPlugin({ executor, bytes, offer, witDigest, host });
-        if (loaded.status === "ready") {
-          try {
-            return await loaded.instance.call(exportName, input);
-          } finally {
-            await loaded.instance.close();
-          }
-        }
-        return loaded.status === "refused"
-          ? { status: "fault" as const, certainty: "not-started" as const, reason: `unmapped guest imports: ${loaded.unmapped.join(", ")}` }
-          : loaded;
-      } finally {
-        await executor.close();
-      }
-    },
-  };
-}
 
 function runBoundary(args: string[]): Promise<{ code: number; stdout: string; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
@@ -122,6 +86,15 @@ function startBus(): Promise<ChildProcess> {
   });
 }
 
+function mcpRequest(method: string, params: Record<string, unknown> = {}): string {
+  const _meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+    "io.modelcontextprotocol/clientInfo": { name: "reach-demo", version: "0" },
+  };
+  return JSON.stringify({ jsonrpc: "2.0", id: 2, method, params: { ...params, _meta } }) + "\n";
+}
+
 function mcpTools(): Promise<{ tools: { name: string }[]; stderr: string }> {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(boundaryBin, ["mcp", "--socket", socket], {
@@ -147,22 +120,7 @@ function mcpTools(): Promise<{ tools: { name: string }[]; stderr: string }> {
         .find((message) => message.id === 2);
       resolvePromise({ tools: listed?.result?.tools ?? [], stderr });
     });
-    child.stdin.write(
-      `${JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-11-25",
-          capabilities: {},
-          clientInfo: { name: "reach-demo", version: "0" },
-        },
-      })}\n`,
-    );
-    child.stdin.write(
-      `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "tools/list" })}\n`,
-    );
-    child.stdin.end();
+    child.stdin.end(mcpRequest("tools/list"));
   });
 }
 
@@ -178,27 +136,7 @@ function mcpCall(name: string): Promise<string> {
     });
     child.on("error", reject);
     child.on("close", () => resolvePromise(stdout));
-    child.stdin.write(
-      `${JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "initialize",
-        params: {
-          protocolVersion: "2025-11-25",
-          capabilities: {},
-          clientInfo: { name: "reach-demo", version: "0" },
-        },
-      })}\n`,
-    );
-    child.stdin.write(
-      `${JSON.stringify({
-        jsonrpc: "2.0",
-        id: 2,
-        method: "tools/call",
-        params: { name, arguments: {} },
-      })}\n`,
-    );
-    child.stdin.end();
+    child.stdin.end(mcpRequest("tools/call", { name, arguments: {} }));
   });
 }
 
@@ -264,7 +202,7 @@ async function main(): Promise<void> {
 
     console.log("3. Zig thumbnail bind and call");
     const thumbnailRuntime = await loadThumbnailGuestRuntime();
-    const bytes = await readFile(join(repoRoot, "packages/superimg-interactions/guests/thumbnail/zig-out/thumbnail.component.wasm"));
+    const bytes = await readFile(join(repoRoot, "packages/superimg-interactions/guests/thumbnail/thumbnail.component.wasm"));
     const ok = await bindThumbnailGuest(thumbnailRuntime, bytes);
     console.log(`   compliant: ${ok.status}`);
     const { store: rasters, artifactId } = demoThumbnailSource();

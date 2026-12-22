@@ -30,6 +30,7 @@ export async function runPluginCommand(
       ok: true,
       entry: absEntry,
       sha256: built.sha256,
+      scanned: built.scanned,
       budgeted: built.budgeted,
       bytes: built.bytes,
       points: built.points,

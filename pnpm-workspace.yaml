@@ -175,9 +175,10 @@ overrides:
   "minimatch@^10": 11.0.5
   "rehype-katex>katex": 0.19.1
   "sockjs>uuid": 11.1.1
-  "@bytecodealliance/jco": 1.42.0
+  "@bytecodealliance/jco": 1.44.0
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
-  "@foxworth/boundary": file:vendor/boundary/de939153a7d89950fa165aa9cc3447c498e030e96eff349f149ddef41c2b9c07/foxworth-boundary-0.3.0.tgz
+  "@foxworth/boundary": file:vendor/boundary/5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1/foxworth-boundary-0.3.0.tgz
   "@foxworth/harness": file:vendor/harness/foxworth-harness-0.1.0.tgz
-  "@foxworth/sigil": file:vendor/sigil/bd0ca8a26d605265957ceb6d2313477dc9b39b5dd5105d4266dc9409882d6125/foxworth-sigil-0.5.0-rc.2.tgz
+  "@foxworth/sigil": file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
+  "@foxworth/sigil-component": file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz

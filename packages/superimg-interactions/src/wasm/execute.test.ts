@@ -7,11 +7,11 @@ import {
   loadThumbnailGuestBytes,
   loadThumbnailOverreachBytes,
 } from "./bind.js";
-import { loadBoundaryThumbnailGuestRuntime } from "./boundary-runtime.test-helper.js";
+import { loadThumbnailGuestRuntime } from "./sigil-runtime.js";
 
 describe("thumbnail guest execute", () => {
   it("refuses overreach before instantiate", async () => {
-    const runtime = await loadBoundaryThumbnailGuestRuntime();
+    const runtime = await loadThumbnailGuestRuntime();
     const execute = vi.spyOn(runtime, "execute");
     const { store } = demoThumbnailSource();
     const result = await executeThumbnailGuest({
@@ -31,7 +31,7 @@ describe("thumbnail guest execute", () => {
   });
 
   it("calls the Zig guest after bind", async () => {
-    const runtime = await loadBoundaryThumbnailGuestRuntime();
+    const runtime = await loadThumbnailGuestRuntime();
     const { store } = demoThumbnailSource();
     const result = await executeThumbnailGuest({
       runtime,

@@ -9,15 +9,16 @@ The SDK comes from the built `@foxworth/boundary` package through this workspace
 development override. Build the sibling checkout first. The default executable
 is `../ops/target/debug/boundary`; set `BOUNDARY` to choose another executable.
 Production integration uses supported SDK subpaths, including `/bus`, `/reach`,
-`/plugin`, `/drafts`, and `/http/protocol`.
+`/drafts`, and `/http`. The demo and guest tests load `@foxworth/sigil-component`
+from the interactions development dependencies.
 
 ```bash
 just build-render
 pnpm --filter @superimg/reach-demo start
 ```
 
-Build the thumbnail with `zig build` in
-`packages/superimg-interactions/guests/thumbnail`. Build the overreach component
+The demo uses the checked-in fixtures. To refresh the thumbnail, run `zig build` in
+`packages/superimg-interactions/guests/thumbnail` and copy the output as described in its SOURCE.md. Build the overreach component
 as described in its README. Both components import `boundary:guest@1.0.0`.
 The real guest tests also execute them and refuse the publications import before
 instantiation.

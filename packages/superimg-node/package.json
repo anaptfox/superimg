@@ -139,7 +139,7 @@
   "dependencies": {
     "@foxworth/boundary": "^0.3.0",
     "@foxworth/harness": "^0.1.0",
-    "@foxworth/sigil": "^0.5.0-rc.2",
+    "@foxworth/sigil": "^0.5.0-rc.3",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@superimg/core": "workspace:*",

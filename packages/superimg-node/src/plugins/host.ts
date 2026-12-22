@@ -17,8 +17,8 @@
 //!   `superimg-input-snapshot` in `@superimg/core`'s bundler.
 
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, realpathSync } from "node:fs";
-import { extname, relative, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { extname, resolve } from "node:path";
 import {
   admitAll,
   type Admission,
@@ -53,6 +53,7 @@ import {
   type RevisionApproval,
   type StagedRevision,
 } from "@foxworth/sigil/host";
+import { createContainedFs, ContainedFsError } from "@foxworth/sigil/host/node";
 import type { CraftCritic, CraftCriticContext, CraftFinding } from "@superimg/core";
 import {
   SUPERIMG_PLUGIN_CONTRACT,
@@ -153,6 +154,8 @@ export interface SuperImgPluginInfo {
   readonly id: string;
   readonly version: string;
   readonly bundleSha256: string;
+  readonly scanned: boolean;
+  readonly containment?: Engine["containment"];
   readonly extensions: readonly string[];
   readonly realizedExports: readonly SuperImgPluginExportAlias[];
   readonly receipt: PluginReceipt;
@@ -188,34 +191,9 @@ export interface SuperImgPluginHostOptions {
   readonly deadlineMs?: number;
 }
 
-function canonicalRealpath(target: string): string {
-  try {
-    return realpathSync(target);
-  } catch {
-    return resolve(target);
-  }
-}
-
-/** Resolve `requestedPath` strictly inside `projectRoot`, rejecting traversal and symlink escapes. */
+/** Resolve `requestedPath` strictly inside `projectRoot`, rejecting traversal, dotfiles, and symlink escapes. */
 export function resolveContainedProjectFile(projectRoot: string, requestedPath: string): string {
-  if (!requestedPath || requestedPath.includes("\0")) {
-    throw new Error(`path_outside_project: invalid path "${requestedPath}"`);
-  }
-  const canonicalRoot = canonicalRealpath(projectRoot);
-  const candidate = resolve(canonicalRoot, requestedPath);
-  if (!existsSync(candidate)) {
-    // Check lexical containment before reporting ENOENT so traversal probes always fail with containment error.
-    const rel = relative(canonicalRoot, candidate);
-    if (rel.startsWith("..") || rel === ".." || resolve(canonicalRoot, rel) !== candidate) {
-      throw new Error(`path_outside_project: "${requestedPath}" escapes project root`);
-    }
-    throw new Error(`file_not_found: "${requestedPath}"`);
-  }
-  const canonicalTarget = realpathSync(candidate);
-  if (canonicalTarget !== canonicalRoot && !canonicalTarget.startsWith(canonicalRoot + sep)) {
-    throw new Error(`path_outside_project: "${requestedPath}" resolves outside project root`);
-  }
-  return canonicalTarget;
+  return createContainedFs({ root: projectRoot, allowAbsolute: true }).resolve(requestedPath);
 }
 
 function selectPluginAsks(selection: SuperImgPluginAskSelection | undefined) {
@@ -290,16 +268,18 @@ function createHostAskInstallation(projectRoot: string): {
     },
   );
 
+  const guestFs = createContainedFs({ root: projectRoot });
+
   const host = definePluginHost({
     contract: SUPERIMG_PLUGIN_CONTRACT,
     installationId: "superimg-host-asks",
     version: "1",
     direct: {
-      readProjectFile: (input: { path: string }, ctx: SuperImgPluginAskContext) => {
-        const resolved = resolveContainedProjectFile(projectRoot, input.path);
-        const bytes = readFileSync(resolved);
+      readProjectFile: async (input: { path: string }, ctx: SuperImgPluginAskContext) => {
+        const resolved = guestFs.resolve(input.path);
+        const bytes = await guestFs.readFile(input.path);
         const sha256 = createHash("sha256").update(bytes).digest("hex");
-        const relPath = relative(canonicalRealpath(projectRoot), resolved).split(sep).join("/");
+        const relPath = guestFs.relative(resolved);
         ctx.dependencies.set(resolved, sha256);
         return { path: relPath, text: bytes.toString("utf8"), sha256 };
       },
@@ -420,6 +400,8 @@ interface RegisteredPlugin {
   readonly id: string;
   readonly version: string;
   bundleSha256: string;
+  scanned: boolean;
+  containment?: Engine["containment"];
   readonly extensions: readonly string[];
   readonly realizedExports: readonly SuperImgPluginExportAlias[];
   readonly session: PluginHostSession<
@@ -435,6 +417,7 @@ interface RegisteredPlugin {
  */
 export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
   const projectRoot = resolve(options.projectRoot);
+  const projectFs = createContainedFs({ root: projectRoot, allowAbsolute: true });
   const runtime = options.runtime ?? "node";
   const admitAsks = options.admitAsks ?? admitAll;
   const hostAsks = createHostAskInstallation(projectRoot);
@@ -475,7 +458,7 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       if (guest.helpers !== undefined || guest.adapter !== undefined) {
         throw new TypeError('Plugin `helpers` and `adapter` require imports: "guest-only".');
       }
-      return await buildSource(source, { loader: "ts", resolveDir: projectRoot });
+      return await buildSource(source, { loader: "ts", imports: "project", resolveDir: projectRoot });
     }
     if (imports !== "guest-only") throw new TypeError(`Unknown plugin source imports mode "${String(imports)}".`);
     let helpers: Record<string, string | URL | true> | undefined;
@@ -553,7 +536,16 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
         ...(opts.maxStateBytes !== undefined ? { stateBudget: { maxBytes: opts.maxStateBytes } } : {}),
       });
       ownedEngine = undefined;
-      return publishPlugin({ id: opts.id, version: opts.version, bundleSha256: built.sha256, extensions, realizedExports, session });
+      return publishPlugin({
+        id: opts.id,
+        version: opts.version,
+        bundleSha256: built.sha256,
+        scanned: built.scanned,
+        containment: engine.containment,
+        extensions,
+        realizedExports,
+        session,
+      });
     } catch (error) {
       // A runner that never reached a session still owns temporary images; release them.
       if (ownedEngine) await ownedEngine.close().catch(() => undefined);
@@ -574,6 +566,8 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       id: entry.id,
       version: entry.version,
       bundleSha256: entry.bundleSha256,
+      scanned: entry.scanned,
+      ...(entry.containment !== undefined ? { containment: entry.containment } : {}),
       extensions: entry.extensions,
       realizedExports: entry.realizedExports,
       receipt: entry.session.receipt,
@@ -621,9 +615,9 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
 
     if (result.dependencies) {
       for (const dep of result.dependencies) {
-        const contained = resolveContainedProjectFile(projectRoot, dep);
+        const contained = projectFs.resolve(dep);
         if (!askCtx.dependencies.has(contained)) {
-          const sha256 = createHash("sha256").update(readFileSync(contained)).digest("hex");
+          const sha256 = createHash("sha256").update(await projectFs.readFile(contained)).digest("hex");
           askCtx.dependencies.set(contained, sha256);
         }
       }
@@ -672,8 +666,15 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
           const cleanId = id.split("?", 1)[0] ?? id;
           const plugin = findTransformPlugin(cleanId);
           if (!plugin) return null;
-          const contained = resolveContainedProjectFile(projectRoot, cleanId);
-          const sourceText = readFileSync(contained, "utf8");
+          const canonicalId = (() => {
+            try {
+              return realpathSync(cleanId);
+            } catch {
+              return cleanId;
+            }
+          })();
+          const contained = projectFs.resolve(canonicalId);
+          const sourceText = await projectFs.readText(contained);
           const transformed = await transformSource(contained, sourceText);
           if (!transformed) return null;
           if (typeof this.addWatchFile === "function") {
@@ -921,6 +922,8 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       throw error;
     }
     plugin.bundleSha256 = built.sha256;
+    plugin.scanned = built.scanned;
+    plugin.containment = (next.engine ?? ownedEngine)?.containment;
     return { bundleSha256: built.sha256 };
   }
 
@@ -941,6 +944,8 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
       id: p.id,
       version: p.version,
       bundleSha256: p.bundleSha256,
+      scanned: p.scanned,
+      ...(p.containment !== undefined ? { containment: p.containment } : {}),
       extensions: p.extensions,
       realizedExports: p.realizedExports,
       receipt: p.session.receipt,
@@ -998,4 +1003,5 @@ export function createSuperImgPluginHost(options: SuperImgPluginHostOptions) {
 }
 
 export type SuperImgPluginHost = ReturnType<typeof createSuperImgPluginHost>;
+export { ContainedFsError };
 export type { CraftCritic, BuiltMod, VerifyStatelessResult };

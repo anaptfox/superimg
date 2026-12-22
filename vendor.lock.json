@@ -3,9 +3,9 @@
   "packages": {
     "@foxworth/boundary": {
       "repo": "anaptfox/boundary",
-      "ref": "965919f",
+      "ref": "2724cf1",
       "version": "0.3.0",
-      "tarball": "vendor/boundary/de939153a7d89950fa165aa9cc3447c498e030e96eff349f149ddef41c2b9c07/foxworth-boundary-0.3.0.tgz",
+      "tarball": "vendor/boundary/5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1/foxworth-boundary-0.3.0.tgz",
       "buildSteps": [
         [
           "pnpm",
@@ -23,8 +23,8 @@
       ],
       "packedTarball": "dist/boundary/foxworth-boundary-{version}.tgz",
       "packedReceipt": "dist/boundary/foxworth-boundary-{version}.tgz.receipt.json",
-      "archiveSha256": "sha256:de939153a7d89950fa165aa9cc3447c498e030e96eff349f149ddef41c2b9c07",
-      "contentDigest": "sha256:6a58cf3e0486ed922e968aba85c565f080568a31d9256f0b76e859a7473b9414",
+      "archiveSha256": "sha256:5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1",
+      "contentDigest": "sha256:d8ea2a95a1f940ca3db2852b452c125e49311a2a5812fc0c4474d38d808ac92b",
       "sourceWorktreeDirty": true
     },
     "@foxworth/harness": {

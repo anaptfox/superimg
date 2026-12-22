@@ -174,17 +174,60 @@ describe("Sigil Layer 2: Sealed Plugin Host, Containment, Request-Only Edits & C
     expect(readdirSync(imageDir).some((file) => file.endsWith(".cjs"))).toBe(true);
   });
 
-  it("enforces projectRoot containment against traversal and symlink escapes", () => {
+  it("enforces projectRoot containment against traversal, dotfiles, and symlink escapes via createContainedFs", () => {
     const outer = makeTempDir("superimg-outer-");
     const project = makeTempDir("superimg-proj-");
     const secretFile = join(outer, "secret.txt");
     writeFileSync(secretFile, "TOP_SECRET");
     writeFileSync(join(project, "notes.txt"), "safe content");
+    writeFileSync(join(project, ".env"), "SECRET_TOKEN=123");
     symlinkSync(secretFile, join(project, "escape-link.txt"));
 
     expect(resolveContainedProjectFile(project, "notes.txt")).toContain("notes.txt");
-    expect(() => resolveContainedProjectFile(project, "../secret.txt")).toThrow(/path_outside_project/);
-    expect(() => resolveContainedProjectFile(project, "escape-link.txt")).toThrow(/path_outside_project/);
+    expect(() => resolveContainedProjectFile(project, "../secret.txt")).toThrow(/escapes root/);
+    expect(() => resolveContainedProjectFile(project, "escape-link.txt")).toThrow(/resolves outside root/);
+    expect(() => resolveContainedProjectFile(project, ".env")).toThrow(/Dotfile/);
+  });
+
+  it("blocks dotfiles and absolute paths in guest readProjectFile asks and reports scanned + containment metadata", async () => {
+    const project = makeTempDir("superimg-contained-ask-");
+    writeFileSync(join(project, "safe.txt"), "hello");
+    writeFileSync(join(project, ".env"), "API_KEY=secret");
+
+    const host = createSuperImgPluginHost({ projectRoot: project });
+    try {
+      const info = await host.registerPlugin({
+        id: "demo.contained-ask",
+        version: "1.0.0",
+        source: `export default { describe() { return { title: "ok" }; } };`,
+        realizedExports: ["describe"],
+        asks: { direct: ["readProjectFile"] },
+        reads: ["media.source", "project.files"],
+      });
+
+      expect(info.scanned).toBe(true);
+      expect(info.containment).toEqual({
+        fs: "readonly-image",
+        childProcess: "blocked",
+        worker: "blocked",
+        addons: "blocked",
+        net: "blocked",
+        maxHeapMb: 128,
+      });
+
+      const okRes = await host.invokePluginAsk("demo.contained-ask", "readProjectFile", { path: "safe.txt" });
+      expect(okRes.outcome.outcome).toBe("done");
+
+      const dotRes = await host.invokePluginAsk("demo.contained-ask", "readProjectFile", { path: ".env" });
+      expect(dotRes.outcome.outcome).toBe("unknown");
+
+      const absRes = await host.invokePluginAsk("demo.contained-ask", "readProjectFile", {
+        path: join(project, "safe.txt"),
+      });
+      expect(absRes.outcome.outcome).toBe("unknown");
+    } finally {
+      await host.close();
+    }
   });
 
   it("runs sealed transform/check/describe/inspectorView, enforces request-only proposeEdit, refuses silent ask widening, and verifies statelessness", async () => {

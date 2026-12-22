@@ -1,6 +1,6 @@
 /**
  * The component engine is a host concern. SuperImg names the boundary it
- * needs, while an application supplies the actual Boundary plugin runtime.
+ * needs, while an application supplies the component runtime.
  *
  * This keeps the public Interactions package independent from a sibling
  * checkout's TypeScript sources and makes the capability handoff explicit.
@@ -31,7 +31,7 @@ export type GuestCallResult =
   | Readonly<{ status: "declared-error"; payload: string }>
   | Readonly<{
       status: "fault";
-      certainty: "not-started" | "unknown";
+      certainty: "not-started" | "not-completed" | "unknown";
       reason: string;
     }>;
 
