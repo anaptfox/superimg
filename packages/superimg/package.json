@@ -139,18 +139,6 @@
       "import": "./dist/protocol.js",
       "default": "./dist/protocol.js"
     },
-    "./takes": {
-      "types": "./dist/takes.d.ts",
-      "react-server": "./dist/takes.js",
-      "edge-light": "./dist/takes.js",
-      "workerd": "./dist/takes.js",
-      "deno": "./dist/takes.js",
-      "worker": "./dist/takes.js",
-      "browser": "./dist/takes.js",
-      "node": "./dist/takes.js",
-      "import": "./dist/takes.js",
-      "default": "./dist/takes.js"
-    },
     "./ir": {
       "types": "./dist/ir.d.ts",
       "react-server": "./dist/ir.js",

@@ -101,7 +101,7 @@ import {
   type SpatialPin,
   type SuperImgProtocolEnvelope,
 } from "@foxworth/superimg/protocol";
-import { createMemoryTakeStore } from "@foxworth/superimg/takes";
+import { createMemoryTakeStore } from "@foxworth/superimg/review";
 import {
   extractOutlineParts,
   inspectMotion,

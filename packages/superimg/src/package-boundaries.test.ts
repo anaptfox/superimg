@@ -84,7 +84,8 @@ describe("superimg package boundaries", () => {
     expect(exports["./react/session"]).toBeUndefined();
     expect(exports["./runtime/describe"]).toBeUndefined();
     expect(exports["./protocol"]).toBeDefined();
-    expect(exports["./takes"]).toBeDefined();
+    expect(exports["./takes"]).toBeUndefined();
+    expect(exports["./review"]).toBeDefined();
     expect(exports["./operations"]).toBeUndefined();
     expect(pkg.bin).toBeUndefined();
     expect(exports["./media"]).toBeUndefined();

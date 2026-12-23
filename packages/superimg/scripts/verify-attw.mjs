@@ -168,6 +168,7 @@ try {
     "./bundler",
     "./stdlib/math",
     "./stdlib/easing",
+    "./takes",
     "./stdlib/arrange",
     "./player/dom",
     "./interactive/define",

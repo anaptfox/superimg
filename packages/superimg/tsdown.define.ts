@@ -32,7 +32,6 @@ export default defineConfig({
     "display-list": "src/display-list.ts",
     review: "src/index.review.ts",
     protocol: "src/index.protocol.ts",
-    takes: "src/index.takes.ts",
   },
   define: sharedDefine,
   alias: { roughjs: platformAlias.roughjs, "path-data-parser": platformAlias["path-data-parser"] },
