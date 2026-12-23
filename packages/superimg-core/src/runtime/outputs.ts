@@ -3,6 +3,8 @@ import type { DeterministicMediaValue, ExportOptions, ExportTarget, JsonObject, 
 import { parseRuntimeAt } from "./semantic.js";
 import { planMediaExport } from "../export/planner.js";
 import { renderToHtml } from "../edge.js";
+import { computeTotalFrames } from "../shared/frame-clock.js";
+import { parseDuration } from "../shared/utils.js";
 import { verify as verifyOne, type Reviewable, type ReviewData, type VerifyOptions, type VerifyReport } from "../critique/craft-review.js";
 
 export interface OutputSelection {
@@ -60,16 +62,27 @@ export function changedRanges(before: OutputPlan, after: OutputPlan, options: Ch
     const row = { key, evidence: "rendered-html" as const, planned: null as number | null, observed: 0, ranges, gaps };
     if (!x || !y) { gaps.push({reason:"missing rendition"}); return row; }
     const clock = (t: PlannedOutput) => {
-      const {duration,fps,width,height}=t.media.config ?? {};
-      const m=typeof duration === "number" ? ["",String(duration),"s"] : typeof duration === "string" ? /^(\d+(?:\.\d+)?)(f|s)$/.exec(duration) : null;
-      if (!m || !fps || t.seconds !== undefined) return;
-      const n=Number(m[1])*(m[2]==="s"?fps:1);
-      if(Number.isSafeInteger(n)&&n>0)return [n,fps,width,height].join(":");
+      if (!t.media.animated || t.seconds !== undefined) return;
+      const schedule = t.media.composition?.schedule;
+      const fps = t.media.config?.fps ?? schedule?.fps;
+      if (!(typeof fps === "number" && Number.isFinite(fps) && fps > 0)) return;
+      if (t.media.config?.duration === undefined && !schedule) return;
+      let durationSeconds: number;
+      try {
+        durationSeconds = parseDuration(t.media.config?.duration, "duration", fps);
+      } catch {
+        return;
+      }
+      if (!(Number.isFinite(durationSeconds) && durationSeconds > 0)) return;
+      const totalFrames = schedule?.totalFrames ?? computeTotalFrames(durationSeconds, fps);
+      if (!(Number.isSafeInteger(totalFrames) && totalFrames > 0)) return;
+      if (schedule && (fps !== schedule.fps || Math.abs(durationSeconds * fps - totalFrames) > 1e-7)) return;
+      return { count: totalFrames, key: [totalFrames, fps, t.size.width, t.size.height].join(":") };
     };
     const c=clock(x), d=clock(y);
     if(!c||!d){gaps.push({reason:"unsupported clock"});return row;}
-    if(c!==d){gaps.push({reason:"clock or size mismatch"});return row;}
-    const count=Number(c.split(":")[0]); row.planned=count;
+    if(c.key!==d.key){gaps.push({reason:"clock or size mismatch"});return row;}
+    const count=c.count; row.planned=count;
     for(let frame=0;frame<count;frame++) try {
       const mapped=options.mapFrame?.(frame,x,y) ?? frame;
       if (!Number.isSafeInteger(mapped) || mapped < 0 || mapped >= count) { gaps.push({frame,reason:"mapped frame outside comparable clock"}); continue; }
