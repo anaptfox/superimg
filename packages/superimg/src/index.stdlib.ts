@@ -112,6 +112,7 @@ export * from "@superimg/stdlib/story-timeline";
 export * from "@superimg/stdlib/simulation";
 export * from "@superimg/stdlib/field";
 export * from "@superimg/stdlib/figure";
+export { channels, type Channel } from "@superimg/stdlib";
 export type { Point2D } from "@superimg/stdlib/figure";
 export * from "@superimg/stdlib/camera";
 export * from "@superimg/stdlib/procedural-audio";

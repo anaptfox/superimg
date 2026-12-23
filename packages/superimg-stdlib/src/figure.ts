@@ -270,3 +270,19 @@ export function figure<K extends string>(
 
   return createFigure(ordered, byKey, 1);
 }
+
+/** Solve a planar arm in world units. Shoulder is absolute, elbow is relative, both in radians. */
+export function reach(origin: Point2D, target: Point2D, upper: number, lower: number, bend: 1 | -1 = 1) {
+  const dx = target.x - origin.x, dy = target.y - origin.y;
+  const d = Math.hypot(dx, dy);
+  if (![upper, lower, d].every(Number.isFinite) || upper <= 0 || lower <= 0 ||
+      d === 0 || d > upper + lower || d < Math.abs(upper - lower)) {
+    throw new RangeError("Unreachable or degenerate two-link target");
+  }
+  const cosine = (d * d - upper * upper - lower * lower) / (2 * upper * lower);
+  const elbow = bend * Math.acos(Math.max(-1, Math.min(1, cosine)));
+  return {
+    shoulder: Math.atan2(dy, dx) - Math.atan2(lower * Math.sin(elbow), upper + lower * Math.cos(elbow)),
+    elbow,
+  };
+}

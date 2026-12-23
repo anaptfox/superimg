@@ -40,6 +40,7 @@ export {
   type StaggerFrom,
 } from "./stagger";
 export * from "./motion-vocabulary";
+export * from "./channels.js";
 export * from "./timing";
 export * from "./phase-recipes";
 export * from "./motion-presets";
