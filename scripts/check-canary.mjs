@@ -510,8 +510,11 @@ for (const stub of [captureHtmlArtifact, Player, MediaPlayerIsland]) {
   linkPeer("@types/node", join(repoRoot, "node_modules"));
   const hostTs = join(workDir, "host.ts");
   writeFileSync(hostTs, `import { defineMediaLib } from "@foxworth/superimg-node/plugins";
-import { prepareSource, type PreparedPreview, type LoadedNodeMediaValue } from "@foxworth/superimg-node/source";
+import { VariantReuseCache, captureSeekableHtmlDiagnostics, prepareSource, type PreparedPreview, type LoadedNodeMediaValue } from "@foxworth/superimg-node/source";
 import { openMovie, type MovieReceipt, type MovieReviewClock } from "@foxworth/superimg-node/review";
+const cache = new VariantReuseCache<string>();
+cache.set({source:"v1",renderer:"host"}, "ok");
+if (cache.size !== 1 || typeof captureSeekableHtmlDiagnostics !== "function") throw new Error("Missing host utilities");
 async function readDelivery(receipt: MovieReceipt, trustedSource: LoadedNodeMediaValue) {
   const movie = await openMovie(receipt);
   try {

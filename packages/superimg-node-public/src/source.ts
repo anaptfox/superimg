@@ -42,3 +42,13 @@ export type { CheckNodeSourceInput, CheckReport, CheckIssue, CheckSample, CheckP
 export { inspectPreparedSource, type PreparedSourceInspection, type SourceInspectionSample } from "../../superimg-node/src/library/source-inspect.js";
 
 export { fitPngWidth, pngSize } from "../../superimg-node/src/library/png.js";
+export {
+  captureSeekableHtmlDiagnostics,
+  VariantReuseCache,
+  variantDependencyKey,
+  type HtmlDiagnosticPage,
+  type HtmlDiagnosticCaptureOptions,
+  type HtmlDiagnosticCaptureResult,
+  type HtmlFrameObservation,
+  type VariantDependencies,
+} from "../../superimg-node/src/library/source-entry.js";

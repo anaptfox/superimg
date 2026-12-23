@@ -10,3 +10,5 @@ export {
   type PreparedSceneOptions,
   type PreparedSceneProgram,
 } from "@superimg/core/bundler";
+export * from "../capture.js";
+export * from "../variants.js";
