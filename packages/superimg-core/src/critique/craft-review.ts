@@ -1,3 +1,5 @@
+import { checkIntent, detectMotion, type EntityIntent } from "./intent.js";
+import { renderTemplateFrame } from "../rendering/render-frame.js";
 //! Value-first programmatic review, contact sheet, and multi-frame temporal
 //! craft checking (`inspectMotion`, `renderContactSheet`, `checkCraft`).
 
@@ -338,7 +340,12 @@ export interface CraftReport {
 }
 
 export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCraftOptions, "data"> {
-  /** Heuristically scan authored source for ambient randomness/time and shared seed mutation. */
+  /** Cooperative sampling deadline. Incomplete evidence fails verification. */
+  readonly budgetMs?: number;
+  readonly acceptWarnings?: readonly {entity:string; code:string}[];
+  readonly expect?: Readonly<Record<string, EntityIntent>>;
+  readonly motionChecks?: boolean;
+  /** Compare rendered HTML at requested frames in forward and reverse order. */
   readonly determinism?: boolean;
   /** Verify an indexed drawing independently of the sparse craft sampling schedule. */
   readonly pixels?: PixelCheck;
@@ -351,7 +358,8 @@ export interface VerifyOptions<D = Record<string, unknown>> extends Omit<CheckCr
 }
 
 export interface VerifyReport extends CraftReport {
-  readonly determinism?: { readonly evidence: "heuristic-source-scan"; readonly findings: readonly string[] };
+  readonly coverage: { readonly planned:number; readonly observed:number; readonly budgetExceeded:boolean };
+  readonly determinism?: { readonly evidence: "rendered-html-replay"; readonly findings: readonly string[] };
   readonly pixels?: PixelCheckReport;
   readonly loop?: LoopSeamReport;
   readonly contactSheet?: ContactSheetResult;
@@ -784,9 +792,9 @@ function effectiveBounds(node: TreeNodeSemantics): MediaLayout | null {
 }
 
 function effectiveOpacity(node: TreeNodeSemantics): number {
-  const mOp = node.motion?.opacity ?? 1;
-  const pOp = node.paint?.opacity ?? 1;
-  return Math.max(0, Math.min(1, mOp * pOp));
+  if (node.spatial?.hidden) return 0;
+  // The semantic walker already folds motion into authored paint opacity.
+  return Math.max(0, Math.min(1, node.paint?.opacity ?? node.motion?.opacity ?? 1));
 }
 
 function isPartiallyClippedByStage(box: MediaLayout, width: number, height: number): boolean {
@@ -842,24 +850,27 @@ function buildEntityTrajectories(
     const partId = partAtSeconds(outline, snap.seconds);
     const seenInFrame = new Set<string>();
     const groups = new Map<string, string>();
-    // A named frame often owns an unnamed Text child. Attribute each run
-    // to the closest named ancestor so a title edit isn't counted per wrapper.
     const textOwners = new Map<string, string>();
     const textByPath = new Map<string, string[]>();
+    const opacityByPath = new Map<string, number>();
     for (const node of snap.nodes) {
       if (!node.path) continue;
-      const owner = resolveEntityKey(node) ? node.path : node.parentPath && textOwners.get(node.parentPath);
+      const parent = node.parentPath;
+      const inherited = parent ? opacityByPath.get(parent) ?? 1 : 1;
+      opacityByPath.set(node.path, inherited * effectiveOpacity(node));
+      const owner = node.entity ? node.path : (parent && textOwners.get(parent)) || (node.id ? node.path : undefined);
       if (!owner) continue;
       textOwners.set(node.path, owner);
       if (!node.directText) continue;
       const runs = textByPath.get(owner) ?? [];
       runs.push(node.directText);
       textByPath.set(owner, runs);
+      if (node.id && owner !== node.path) textByPath.set(node.path, [node.directText]);
     }
     for (const node of snap.nodes as readonly ReviewNode[]) {
       const group = node.entity ?? (node.parentPath && groups.get(node.parentPath));
       if (group && node.path) groups.set(node.path, group);
-      if (isBackgroundNode(node, width, height) && !(node.path && textByPath.has(node.path))) continue;
+      if (!(node.tag === "Fill" && node.entity) && isBackgroundNode(node, width, height) && !(node.path && textByPath.has(node.path))) continue;
       const key = resolveEntityKey(node);
       if (!key) continue;
       // Avoid collapsing multiple instances of a non-unique entity within one frame onto one sample.
@@ -868,7 +879,7 @@ function buildEntityTrajectories(
       seenInFrame.add(dedupeKey);
       const box = effectiveBounds(node);
       if (!box) continue;
-      const opacity = effectiveOpacity(node);
+      const opacity = node.path ? opacityByPath.get(node.path) ?? effectiveOpacity(node) : effectiveOpacity(node);
       const clipped = opacity > 0.05 && isPartiallyClippedByStage(box, width, height);
       let entry = map.get(dedupeKey);
       if (!entry) {
@@ -1084,6 +1095,7 @@ function validateReviewData(input: Reviewable, patch?: Record<string, unknown>) 
 export function checkCraft(
   input: AnyTemplateModule | DeterministicMediaValue | Program,
   options: CheckCraftOptions = {},
+  expired: () => boolean = () => false,
 ): CraftReport {
   const mod = asMediaModule(input, options);
   const fps = options.fps ?? mod.config?.fps ?? 30;
@@ -1107,6 +1119,7 @@ export function checkCraft(
 
   const snapshots: SampledFrameSnapshot[] = [];
   for (const t of sampleTimes) {
+    if (expired()) break;
     try {
       snapshots.push(sampleFrame(mod, t, fps, totalFrames, width, height, data));
     } catch {
@@ -1228,43 +1241,41 @@ export function checkCraft(
     }
   }
 
-  // 4. Per-part reading-time check for visible text blocks across outline parts
+  // Measure each continuous run of readable copy independently of scene phases.
   if (isAnimated && snapshots.length >= 2) {
-    for (const part of outline) {
-      const partDuration = part.endSeconds - part.startSeconds;
-      if (partDuration <= 0) continue;
-      const inPart = snapshots.filter(
-        (s) => s.seconds >= part.startSeconds - 1e-4 && s.seconds <= part.endSeconds + 1e-4,
-      );
-      let longestText = "";
-      for (const s of inPart) {
-        if (s.wordCount > (longestText ? wordCount(longestText) : 0)) {
-          longestText = s.visibleText;
-        }
+    const active = new Map<string, { start: number; text: string; node: TreeNodeSemantics }>();
+    const finish = (key: string, until: number) => {
+      const run = active.get(key)!;
+      active.delete(key);
+      const elapsed = until - run.start;
+      const needed = readTimeSeconds(run.text);
+      if (elapsed >= needed * 0.8) return;
+      const entity = run.node.entity ?? run.node.id;
+      findings.push({
+        severity: "warning", code: "TEMPORAL_READING_TIME_SHORT", source: "temporal",
+        message: `"${run.text.slice(0, 60)}" is readable for ${elapsed.toFixed(2)}s (estimated ${needed.toFixed(2)}s).`,
+        suggestion: "Extend the readable hold or shorten the copy.", atSeconds: run.start,
+        ...(entity ? { entity } : {}),
+        ...(run.node.sourceRef ? { sourceRef: run.node.sourceRef } : {}),
+        ...(run.node.origin ? { origin: run.node.origin } : {}),
+      });
+    };
+    for (const snap of snapshots) {
+      const present = new Set<string>();
+      const byPath = new Map(snap.nodes.map(node => [node.path ?? "", node]));
+      const opacity = new Map<string, number>();
+      for (const node of snap.nodes) {
+        const alpha = effectiveOpacity(node) * (node.parentPath ? opacity.get(node.parentPath) ?? 1 : 1);
+        if (node.path) opacity.set(node.path, alpha);
+        const text = node.directText?.trim();
+        if (!text || wordCount(text) < 4 || alpha < .5 || !isFocalContentNode(node,width,height) || isDiegeticRole(effectiveSemanticRole(node,byPath))) continue;
+        const key = JSON.stringify([node.path,node.entity,node.id,text]);
+        present.add(key);
+        if (!active.has(key)) active.set(key,{start:snap.seconds,text,node});
       }
-      if (longestText && wordCount(longestText) >= 4) {
-        const needed = readTimeSeconds(longestText);
-        if (partDuration < needed * 0.8) {
-          const longestTextNode = inPart
-            .flatMap((s) => s.nodes)
-            .find((n) => n.directText && n.directText.trim().length > 0 && (n.entity || n.id || n.origin));
-          findings.push({
-            severity: "warning",
-            code: "TEMPORAL_READING_TIME_SHORT",
-            message: `Part "${part.id}" lasts ${partDuration.toFixed(2)}s but shows ${wordCount(longestText)} words (estimated reading time ${needed.toFixed(2)}s).`,
-            suggestion: "Extend the part hold or trim copy using std.timing.readTime(text).",
-            source: "temporal",
-            atSeconds: part.startSeconds,
-            partId: part.id,
-            ...(longestTextNode && (longestTextNode.entity || longestTextNode.id)
-              ? { entity: longestTextNode.entity ?? longestTextNode.id }
-              : {}),
-            ...(longestTextNode?.sourceRef ? { sourceRef: longestTextNode.sourceRef } : {}),
-            ...(longestTextNode?.origin ? { origin: longestTextNode.origin } : {}),
-          });
-        }
-      }
+      for (const key of active.keys()) if (!present.has(key)) finish(key,snap.seconds);
     }
+    for (const key of active.keys()) finish(key,Math.min(durationSeconds,snapshots.at(-1)!.seconds + 1/fps));
   }
 
   // 4b. Trajectory-based checks (work identically on compiled Media Libs & procedural code)
@@ -1706,7 +1717,15 @@ export function verify<M extends Reviewable>(
   if (loopOpts?.data) validateReviewData(input, { ...options.data, ...loopOpts.data });
   if (sheetOpts?.data) validateReviewData(input, { ...options.data, ...sheetOpts.data });
   const mod = asMediaModule(input, options);
-  const craft = checkCraft(input, options);
+  const clock = pixelClock(mod, options);
+  const times = options.times?.length || options.sampleCount !== undefined
+    ? resolveSampleTimes(clock.durationSeconds > 0, clock.totalFrames, clock.fps, 0, options)
+    : Array.from({length: Math.max(1,clock.totalFrames)}, (_,i)=>i/clock.fps);
+  const budget = options.budgetMs ?? Infinity;
+  if (!(budget >= 0)) throw new RangeError("Invalid sampling budget");
+  const started = Date.now();
+  const expired = () => Date.now() - started >= budget;
+  const craft = checkCraft(input, {...options, times}, expired);
 
   const shouldCheckLoop =
     options.loop !== false &&
@@ -1734,18 +1753,30 @@ export function verify<M extends Reviewable>(
   const pixels = options.pixels ? checkPixelFrames(pixelClock(mod, options), options.pixels) : undefined;
   const determinism = options.determinism
     ? (() => {
-        // Source scanning is advisory: aliases, generated code and indirect calls are not visible here.
-        const source = Function.prototype.toString.call(mod.render);
         const findings: string[] = [];
-        if (/\bMath\s*\.\s*random\s*\(/.test(source)) findings.push("Source references ambient Math.random().");
-        if (/\bnew\s+Date\s*\(\s*\)/.test(source) || /\bDate\s*\.\s*now\s*\(/.test(source)) findings.push("Source references the ambient wall clock.");
-        if (/\b(?:std\.math\.)?(?:randomInt|shuffle)\s*\(|\bstd\.math\.random\s*\(/.test(source)) findings.push("Source references an unseeded random helper.");
-        if (/\brelativeTime\s*\(/.test(source)) findings.push("Source uses relativeTime() without an explicit reference instant.");
-        if (/\bsetNoiseSeed\s*\(/.test(source)) findings.push("Source mutates shared noise seed state.");
-        return { evidence: "heuristic-source-scan" as const, findings };
+        const frames = [...new Set(times.map(t => Math.min(clock.totalFrames - 1, Math.round(t * clock.fps))))];
+        const render = (frame:number) => renderTemplateFrame({...clock, frame}).html;
+        const first: string[] = [];
+        for (const frame of frames) {
+          if (expired()) break;
+          first.push(render(frame));
+        }
+        for (let i = first.length - 1; i >= 0 && !expired(); i--) {
+          if (first[i] !== render(frames[i]!)) findings.push("HTML differed at frame " + frames[i]);
+        }
+        return { evidence: "rendered-html-replay" as const, findings };
       })()
     : undefined;
-  const findings = [...craft.findings];
+  const budgetExceeded = expired();
+  const findings = [...craft.findings, ...checkIntent(craft.trajectories, options.expect ?? {})];
+  if (options.motionChecks) findings.push(...detectMotion(craft.trajectories, Math.hypot(clock.width, clock.height)));
+  if (budgetExceeded || craft.temporal.sampleCount !== times.length) findings.push({
+    code:"OBSERVATION_GAP", severity:"error", source:"temporal",
+    message:"Some requested frames could not be observed.", suggestion:"Check rendering at the requested times.",
+  });
+  for (const message of determinism?.findings ?? []) findings.push({
+    code:"REPLAY_MISMATCH",severity:"error",source:"temporal",message,suggestion:"Remove ambient time or state from render.",
+  });
   if (pixels) {
     const { firstGap, firstMismatch, id } = pixels;
     if (firstGap) findings.push({
@@ -1760,8 +1791,10 @@ export function verify<M extends Reviewable>(
     });
   }
   return {
-    ...craft, findings,
-    ok: craft.ok && loopOk && (pixels?.ok ?? true),
+    ...craft,
+    coverage: {planned: times.length, observed: craft.temporal.sampleCount, budgetExceeded},
+    findings: findings.filter(f => !(f.severity === "warning" && options.acceptWarnings?.some(a=>a.entity === f.entity && a.code === f.code))),
+    ok: !findings.some(f => f.severity === "error") && loopOk && (pixels?.ok ?? true),
     ...(pixels ? { pixels } : {}),
     ...(loop ? { loop } : {}),
     ...(contactSheet ? { contactSheet } : {}),

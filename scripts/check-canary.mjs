@@ -109,7 +109,7 @@ import {
   inspectTrajectories,
   diffTrajectories,
   renderContactSheet,
-  checkCraft,
+  checkCraft, changedRanges,
   checkEdit,
   verify,
   generateInputBindings,
@@ -293,6 +293,8 @@ const badgePlan = (x: number) => planOutputs(video({
   render: () => Frame({ width: 64, height: 32 },
     Frame({ id: "badge", x, y: 2, width: 10, height: 10, fill: "#ff0000" })),
 }));
+const change = changedRanges(badgePlan(2),badgePlan(10)).renditions[0];
+if (change.observed !== 2 || change.ranges[0]?.until !== 2 || change.gaps.length) throw new Error("Range discovery failed");
 if (retime(10,{at:1,hold:2,rejoin:8}).picture(2)!==1 || typeof replayPositions!=="function" || typeof positionAt!=="function") throw new Error("Program workflow exports failed");
 const edit = checkEdit(badgePlan(2), badgePlan(10), {
   frames: "all", target: { id: "badge" },

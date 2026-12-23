@@ -49,14 +49,31 @@ if (false) {
   diffTrajectories(cover, cover, { data: { tone: "purple" } });
 }
 
-it("distinguishes opt-in ambient source warnings from measured verification", () => {
+it("compares actual render output across passes", () => {
+  let n = 0;
   const ambient = video({
     duration: 1,
-    render: () => Text({}, String(Date.now() + Math.random())),
+    render: () => Text({}, String(++n)),
   });
   expect(verify(ambient, { times: [0] }).determinism).toBeUndefined();
   expect(verify(ambient, { times: [0], determinism: true }).determinism).toEqual({
-    evidence: "heuristic-source-scan",
-    findings: [expect.stringMatching(/random/), expect.stringMatching(/wall clock/)],
+    evidence: "rendered-html-replay",
+    findings: [expect.stringMatching(/frame 0/)],
   });
+});
+
+it("measures per-frame intent and isolates an abrupt excursion",()=>{
+ const media=video({size:{width:320,height:180},fps:10,duration:"6f",render:ctx=>Frame({width:320,height:180},
+   Frame({entity:"van",x:ctx.timeline.frame===2?160:0,width:20,height:20}),
+   Frame({entity:"pin",x:60,width:20,height:20}))});
+ const result=verify(media,{motionChecks:true,expect:{van:{visibleBy:0,settledBy:.1,near:{entity:"pin",within:40}}}});
+ expect(result.temporal.sampleCount).toBe(6);
+ expect(result.findings.map(f=>f.code)).toEqual(expect.arrayContaining(["MOTION_GLITCH","INTENT_SETTLED","INTENT_NEAR"]));
+ expect(verify(media,{expect:{van:{settledBy:.3,near:{entity:"pin",within:61}}}}).findings.filter(f=>f.code.startsWith("INTENT"))).toEqual([]);
+});
+
+it("reports an exhausted budget rather than passing an empty sample",()=>{
+ const report=verify(cover,{budgetMs:0});
+ expect(report.coverage).toEqual({planned:60,observed:0,budgetExceeded:true});
+ expect(report.ok).toBe(false);
 });

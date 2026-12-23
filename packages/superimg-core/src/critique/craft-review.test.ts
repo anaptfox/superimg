@@ -389,3 +389,15 @@ describe("programmatic review & temporal craft checks", () => {
     expect(explicitReport.contactSheet?.html).toContain("Slide B");
   });
 });
+
+it("tracks explicit fills, inherited fades and text below a stable child id", () => {
+  const media = video({ size:{width:320,height:180},fps:10,duration:"1s",
+    render:()=>Frame({width:320,height:180},
+      Fill({entity:"sky",color:"blue"}),
+      Frame({entity:"title",width:180,height:60,opacity:0},Text({id:"line",size:18},"Hello"))) });
+  const {trajectories}=inspectTrajectories(media,{times:[0]});
+  const sample=(key:string)=>trajectories.find(t=>t.entity===key)?.samples[0];
+  expect(sample("sky")).toBeDefined();
+  expect(sample("title")?.text).toBe("Hello");
+  expect(sample("line")).toMatchObject({opacity:0,text:"Hello"});
+});

@@ -50,6 +50,7 @@ export {
   inspectPixels,
   inspectTrajectories,
   diffTrajectories,
+  changedRanges, type ChangedRangesReport, type ChangedRangesOptions, type ChangedRendition, type ChangedRangeGap, type ChangedRange,
   planOutputs,
   verify,
 } from "@superimg/core/runtime";

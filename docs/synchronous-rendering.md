@@ -135,6 +135,6 @@ const age = relativeTimeAt("2026-01-01T12:00:00Z", "2026-01-01T13:00:00Z");
 const report = verify(media, { determinism: true });
 ```
 
-The optional `report.determinism` scan is advisory. It looks at render source
-and can miss aliases and external helpers or flag comments and local names.
-Use repeated frame comparisons to qualify actual output.
+With `determinism: true`, verification compares rendered HTML at sampled times
+in forward and reverse order. Inspect `report.determinism` for mismatches.
+Matching samples leave unsampled frames, decoded pixels and audio unverified.

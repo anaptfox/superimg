@@ -248,14 +248,25 @@ function printPretty(report: CheckReport): void {
   }
   if (issues.length > 0) {
     console.error("  Issues:");
-    for (const i of issues) {
+    const groups = new Map<string, typeof issues[number][]>();
+    for (const issue of issues) {
+      const key = JSON.stringify([issue.severity,issue.code,issue.nodeId ?? issue.nodePath,issue.message,issue.suggestion]);
+      const entries = groups.get(key) ?? [];
+      entries.push(issue);
+      groups.set(key,entries);
+    }
+    for (const entries of groups.values()) {
+      const i = entries[0]!;
       const mark = i.severity === "error" ? "✗" : i.severity === "info" ? "i" : "⚠";
       const loc =
         i.frame !== undefined
           ? ` f${i.frame}${i.progress !== undefined ? ` @${(i.progress * 100).toFixed(0)}%` : ""}`
           : "";
       const nodeLoc = i.nodeId ? ` #${i.nodeId}` : i.nodePath ? ` ${i.nodePath}` : "";
-      console.error(`    ${mark} [${i.code}]${loc}${nodeLoc} ${i.message}`);
+      const frames = entries.flatMap(entry => entry.frame === undefined ? [] : [entry.frame]);
+      const range = frames.length ? " f" + Math.min(...frames) + "–" + Math.max(...frames) : "";
+      const summary = entries.length > 1 ? " ×" + entries.length + range : loc;
+      console.error(`    ${mark} [${i.code}]${summary}${nodeLoc} ${i.message}`);
       if (i.suggestion) console.error(`      → ${i.suggestion}`);
     }
     console.error("");
@@ -461,7 +472,7 @@ function emitCheckReports(
   reports: CheckReport[],
   options: CheckOptions,
 ): void {
-  if (options.pretty) reports.forEach(printPretty);
+  if (options.pretty || (!options.json && process.stderr.isTTY)) reports.forEach(printPretty);
   if (options.explainCoverage) reports.forEach(printCoverageExplanation);
   const ok = reports.every((report) => report.ok);
   if (reports.length > 1 || reports[0]?.coordinates.entryId !== undefined) {

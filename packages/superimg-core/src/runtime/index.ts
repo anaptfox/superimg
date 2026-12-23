@@ -183,7 +183,7 @@ export type {
   VerifyReport,
 } from "../critique/craft-review.js";
 
-export { planOutputs, verify, type OutputSelection, type PlannedOutput, type OutputPlan, type OutputVerification } from "./outputs.js";
+export { planOutputs, verify, changedRanges, type OutputSelection, type PlannedOutput, type OutputPlan, type OutputVerification, type ChangedRange, type ChangedRangeGap, type ChangedRendition, type ChangedRangesReport, type ChangedRangesOptions } from "./outputs.js";
 export {
   checkEdit,
   type CheckEditFrameRange,

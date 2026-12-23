@@ -2,6 +2,7 @@
 import type { DeterministicMediaValue, ExportOptions, ExportTarget, JsonObject, OutputFormat } from "@superimg/types";
 import { parseRuntimeAt } from "./semantic.js";
 import { planMediaExport } from "../export/planner.js";
+import { renderToHtml } from "../edge.js";
 import { verify as verifyOne, type Reviewable, type ReviewData, type VerifyOptions, type VerifyReport } from "../critique/craft-review.js";
 
 export interface OutputSelection {
@@ -33,6 +34,53 @@ export interface OutputPlan extends Iterable<PlannedOutput> {
 export interface OutputVerification {
   readonly ok: boolean;
   readonly results: readonly { target: PlannedOutput; report: VerifyReport }[];
+}
+
+export interface ChangedRange { readonly from: number; readonly until: number }
+export interface ChangedRangeGap { readonly frame?: number; readonly reason: string }
+export interface ChangedRangesOptions { readonly mapFrame?: (beforeFrame: number, before: PlannedOutput, after: PlannedOutput) => number }
+export interface ChangedRendition {
+  readonly key: string;
+  readonly evidence: "rendered-html";
+  readonly planned: number | null;
+  readonly observed: number;
+  readonly ranges: readonly ChangedRange[];
+  readonly gaps: readonly ChangedRangeGap[];
+}
+export interface ChangedRangesReport { readonly renditions: readonly ChangedRendition[] }
+
+/** Compare exhaustive, frame-aligned HTML observations for matching planned outputs. */
+export function changedRanges(before: OutputPlan, after: OutputPlan, options: ChangedRangesOptions = {}): ChangedRangesReport {
+  const index = (plan: OutputPlan) => new Map(plan.targets.map(t => [JSON.stringify([t.editionId, t.variantId, t.renditionId]), t]));
+  const a = index(before), b = index(after);
+  if (a.size !== before.targets.length || b.size !== after.targets.length) throw new Error("Duplicate rendition");
+  const renditions = [...new Set([...a.keys(), ...b.keys()])].map(key => {
+    const x = a.get(key), y = b.get(key);
+    const ranges: ChangedRange[] = [], gaps: ChangedRangeGap[] = [];
+    const row = { key, evidence: "rendered-html" as const, planned: null as number | null, observed: 0, ranges, gaps };
+    if (!x || !y) { gaps.push({reason:"missing rendition"}); return row; }
+    const clock = (t: PlannedOutput) => {
+      const {duration,fps,width,height}=t.media.config ?? {};
+      const m=typeof duration === "number" ? ["",String(duration),"s"] : typeof duration === "string" ? /^(\d+(?:\.\d+)?)(f|s)$/.exec(duration) : null;
+      if (!m || !fps || t.seconds !== undefined) return;
+      const n=Number(m[1])*(m[2]==="s"?fps:1);
+      if(Number.isSafeInteger(n)&&n>0)return [n,fps,width,height].join(":");
+    };
+    const c=clock(x), d=clock(y);
+    if(!c||!d){gaps.push({reason:"unsupported clock"});return row;}
+    if(c!==d){gaps.push({reason:"clock or size mismatch"});return row;}
+    const count=Number(c.split(":")[0]); row.planned=count;
+    for(let frame=0;frame<count;frame++) try {
+      const mapped=options.mapFrame?.(frame,x,y) ?? frame;
+      if (!Number.isSafeInteger(mapped) || mapped < 0 || mapped >= count) { gaps.push({frame,reason:"mapped frame outside comparable clock"}); continue; }
+      const p=renderToHtml({template:x.media,width:x.size.width,height:x.size.height,data:x.data,frame}), q=renderToHtml({template:y.media,width:y.size.width,height:y.size.height,data:y.data,frame:mapped});
+      if(typeof p!=="string"||typeof q!=="string")throw new Error("unsupported surface");
+      row.observed++;
+      if(p!==q){const last=ranges.at(-1);if(last?.until===frame)ranges[ranges.length-1]={from:last.from,until:frame+1};else ranges.push({from:frame,until:frame+1});}
+    } catch(e) { gaps.push({frame,reason:e instanceof Error?e.message:String(e)}); }
+    return row;
+  });
+  return {renditions};
 }
 
 function freezeData<T>(value: T): T {
