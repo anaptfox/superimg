@@ -1,7 +1,7 @@
 //! Manual, host-driven projection of a retained sequence into one Player (private implementation).
 
 import type { CanvasSize, CompositionContent, InteractiveCompositionRuntime, Program, SequenceProgram, Use } from "@superimg/types";
-import { time } from "@superimg/core/composition";
+import { sequence, time } from "@superimg/core/composition";
 import type { DomPlayer } from "./dom-player.js";
 import type { LoadOptions, LoadResult, PlayerInput } from "./player-types.js";
 import { loadErrorResult, supersededLoadResult } from "./player-load.js";
@@ -39,7 +39,7 @@ export interface PartProjector {
   readonly currentId: string | null;
   readonly currentIndex: number;
   readonly ready: Promise<LoadResult>;
-  go(id: string): Promise<LoadResult>;
+  go(id: string, preserveTime?: boolean): Promise<LoadResult>;
   next(): Promise<LoadResult>;
   previous(): Promise<LoadResult>;
   /** Remove listeners and stop controller updates; the shared Player stays alive. */
@@ -65,7 +65,7 @@ export function createPartProjector(
   let request = 0;
   let disposed = false;
 
-  const goIndex = async (index: number): Promise<LoadResult> => {
+  const goIndex = async (index: number, preserveTime?: boolean): Promise<LoadResult> => {
     if (disposed) throw new Error("PartProjector is disposed");
     const normalized = Math.max(0, Math.min(parts.length - 1, index));
     requestedIndex = normalized;
@@ -77,6 +77,7 @@ export function createPartProjector(
       const projection = options.prepare ? await options.prepare(part) : part;
       if (disposed || token !== request) return supersededLoadResult();
       const loadOptions = { ...part.loadOptions, ...projection.loadOptions,
+        ...(preserveTime === undefined ? {} : { preserveTime }),
         ...(part.loadOptions?.data || projection.loadOptions?.data
           ? { data: { ...part.loadOptions?.data, ...projection.loadOptions?.data } } : {}),
       };
@@ -103,10 +104,10 @@ export function createPartProjector(
     ready: initial,
     get currentId() { return committedId; },
     get currentIndex() { return committedId === null ? requestedIndex : parts.findIndex((p) => p.id === committedId); },
-    go(id) {
+    go(id, preserveTime) {
       const index = parts.findIndex((part) => part.id === id);
       if (index < 0) throw new Error(`Unknown Program part: ${id}`);
-      return goIndex(index);
+      return goIndex(index, preserveTime);
     },
     next: () => goIndex(requestedIndex + 1),
     previous: () => goIndex(requestedIndex - 1),
@@ -136,6 +137,9 @@ function sequenceParts(program: SequenceProgram, options: PartProjectorOptions):
       // its runtime media still implements the PlayerInput shape.
       projection = { media: interactiveRuntime.media as PlayerInput, ...(use.data === undefined ? {} : { loadOptions: { data: use.data } }) };
       return { id: use.id, media: projection.media, interactiveRuntime, ...(projection.loadOptions ? { loadOptions: projection.loadOptions } : {}) };
+    } else if (leaf && use.trim) {
+      if (!options.size || !options.fps) throw new Error("Trimmed projection requires size and fps");
+      projection = { media: time(sequence([use]), { size: options.size, fps: options.fps }) };
     } else if (leaf) {
       projection = { media: leaf, ...(use.data === undefined ? {} : { loadOptions: { data: use.data } }) };
     } else {

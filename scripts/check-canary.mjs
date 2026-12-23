@@ -82,7 +82,7 @@ try {
   type MediaNode,
   type ResolveFn,
 } from "@foxworth/superimg";
-import { sequence, time, programTransitions, retime } from "@foxworth/superimg/compose";
+import { sequence, time, programTransitions, retime, positionAt, replayPositions } from "@foxworth/superimg/compose";
 import {
   easeOutUi,
   stagger,
@@ -293,7 +293,7 @@ const badgePlan = (x: number) => planOutputs(video({
   render: () => Frame({ width: 64, height: 32 },
     Frame({ id: "badge", x, y: 2, width: 10, height: 10, fill: "#ff0000" })),
 }));
-if (retime(10,{at:1,hold:2,rejoin:8}).picture(2)!==1) throw new Error("Program workflow exports failed");
+if (retime(10,{at:1,hold:2,rejoin:8}).picture(2)!==1 || typeof replayPositions!=="function" || typeof positionAt!=="function") throw new Error("Program workflow exports failed");
 const edit = checkEdit(badgePlan(2), badgePlan(10), {
   frames: "all", target: { id: "badge" },
   expect: op => ({ ...op, bounds: { ...op.bounds, x: op.bounds.x + 8 } }),

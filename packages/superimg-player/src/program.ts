@@ -1,5 +1,6 @@
 //! Host-driven projections of a retained Program.
 
+import { recordPositions, mirrorPositions, type ProgramPosition, type ProgramTake } from "./performance.js";
 import type { CanvasSize, CompositionEntryData, CompositionSchedule, InteractiveCompositionRuntime, Program, SequenceProgram } from "@superimg/types";
 import { SuperImgError } from "@superimg/types";
 import { interactiveCompositionRuntimes, sequence, time } from "@superimg/core/composition";
@@ -106,6 +107,13 @@ export interface ProgramSession {
   readonly ready: Promise<LoadResult>;
   readonly currentId: string | null;
   readonly currentIndex: number;
+  /** Record accepted positions, excluding audio and mutable content. */
+  record(now?: () => number): { stop(): ProgramTake };
+  mirror(show: (position: ProgramPosition) => Promise<void>): { flush(): Promise<void>; dispose(): void };
+  /** Prepare one manual part without activating it. Navigation consumes the result once. */
+  preload(id: string): Promise<{ discard(): void }>;
+  /** Reload the current manual occurrence without replaying its entrance. */
+  reload(options?: { preserveTime?: boolean }): Promise<LoadResult>;
   go(id: string): Promise<LoadResult>;
   next(): Promise<LoadResult>;
   previous(): Promise<LoadResult>;
@@ -119,7 +127,7 @@ export interface ProgramSession {
 }
 
 export type ProgramPlayer = Pick<DomPlayer, "load" | "update" | "seek" | "getState"> &
-  Partial<Pick<DomPlayer, "getPresentation" | "getCompositionSchedule" | "cancelPendingLoad">> &
+  Partial<Pick<DomPlayer, "on" | "getPresentation" | "getCompositionSchedule" | "cancelPendingLoad">> &
   ({ readonly container: HTMLElement } | { readonly hostElement?: HTMLElement });
 
 /**
@@ -170,16 +178,19 @@ export function present(
     load: (input: PlayerInput, loadOptions?: LoadOptions) => player.load(input, mergeLoadOptions(options.loadOptions, loadOptions)),
     cancelPendingLoad: () => player.cancelPendingLoad?.(),
   };
+  const preparedParts = new Map<import("./program-projector.js").ProgramPart, ProgramPreparedMedia>();
   const projectorOptions = (selectedRoutes: Readonly<Record<string, string>>) => ({
     size: options.size, fps: options.fps, routes: selectedRoutes,
     ...(options.inspection ? { inspection: true } : {}),
     ...(options.prepare || Object.keys(interactiveScenes).length ? { prepare: async (part: import("./program-projector.js").ProgramPart) => {
       const preparationRequest = request;
       const loadOptions = mergeLoadOptions(options.loadOptions, part.loadOptions);
-      const prepared = options.prepare ? await options.prepare(part.media, {
+      const cached = preparedParts.get(part);
+      preparedParts.delete(part);
+      const prepared = cached ?? (options.prepare ? await options.prepare(part.media, {
         mode: "manual", routes: Object.freeze({ ...selectedRoutes }), partId: part.id,
         ...(loadOptions ? { loadOptions } : {}),
-      }) : { media: part.media };
+      }) : { media: part.media });
       if (disposed || preparationRequest !== request) throw new SuperImgError(
         "Load was superseded by a newer request.", "PLAYER_LOAD_SUPERSEDED",
         {}, "Use the result of the most recent load request.",
@@ -285,7 +296,7 @@ export function present(
   void ready.catch(() => undefined);
 
   const assertActive = () => { if (disposed) throw new Error("ProgramSession is disposed"); };
-  const seekPart = async (index: number, token: number): Promise<LoadResult> => {
+  const seekPart = async (index: number, token: number, preserveTime?: boolean): Promise<LoadResult> => {
     assertActive();
     if (options.mode === "timeline") syncTimelineCurrent();
     const normalized = Math.max(0, Math.min(parts.length - 1, index));
@@ -294,7 +305,7 @@ export function present(
       const prevIndex = currentIndex;
       const direction: 1 | -1 = prevIndex >= 0 && normalized < prevIndex ? -1 : 1;
       player.cancelPendingLoad?.();
-      const result = await projector!.go(part.id);
+      const result = await projector!.go(part.id, preserveTime);
       if (disposed || token !== request) return supersededLoadResult();
       if (result.status === "success") {
         resolvedResult = result;
@@ -334,6 +345,32 @@ export function present(
     ready,
     get currentId() { if (options.mode === "timeline") syncTimelineCurrent(); return currentId; },
     get currentIndex() { if (options.mode === "timeline") syncTimelineCurrent(); return currentIndex; },
+    record(now = () => performance.now()) { return recordPositions(this, player, options.fps, now); },
+    mirror(show) { return mirrorPositions(this, player, show); },
+    async preload(id) {
+      assertActive();
+      if (!initialized) await ready;
+      assertActive();
+      const part = projector?.parts.find(candidate => candidate.id === id);
+      if (!part || !options.prepare) throw new Error("Preload requires a manual part and a prepare callback");
+      if (part.interactiveRuntime) throw new Error("Cannot preload a live interactive runtime");
+      const token = request;
+      const loadOptions = mergeLoadOptions(options.loadOptions, part.loadOptions);
+      const prepared = await options.prepare(part.media, {
+        mode: "manual", routes: Object.freeze({ ...routes }), partId: id,
+        ...(loadOptions ? { loadOptions } : {}),
+      });
+      if (disposed || token !== request) throw new Error("Preload superseded");
+      preparedParts.set(part, prepared);
+      return { discard() { if (preparedParts.get(part) === prepared) preparedParts.delete(part); } };
+    },
+    async reload({ preserveTime = true } = {}) {
+      assertActive();
+      if (!initialized) await ready;
+      if (options.mode !== "manual" || currentId === null) throw new Error("reload requires a committed manual part");
+      const index = currentIndex;
+      return operate("navigate", currentId, routes, token => seekPart(index, token, preserveTime));
+    },
     go(id) {
       const index = parts.findIndex((part) => part.id === id);
       if (index < 0) throw new Error(`Unknown program part: ${id}`);
@@ -350,7 +387,7 @@ export function present(
       if (options.mode === "manual" && path === currentId) {
         const nextData = { ...(data[path] ?? {}), ...patch };
         data[path] = nextData;
-        await player.update({ data: nextData });
+        await applyManualScopedData(path);
         return;
       }
       scopedData[path] = { ...(scopedData[path] ?? {}), ...patch };
@@ -383,6 +420,7 @@ export function present(
       if (disposed) return;
       disposed = true;
       request++;
+      preparedParts.clear();
       projector?.dispose();
       for (const dispose of actionDisposers.splice(0)) dispose();
       actionListeners.clear();
@@ -432,6 +470,7 @@ export function present(
       }
       if (result.status === "success") {
         previousProjector.dispose();
+        preparedParts.clear();
         projector = candidate;
         routes = selectedRoutes;
         resolvedResult = result;
@@ -558,7 +597,14 @@ export function present(
 
   async function applyManualScopedData(pageId: string): Promise<void> {
     const uses = pageScopedData(pageId);
-    if (Object.keys(uses).length) await player.update({ data: { uses } as CompositionEntryData });
+    const patch = data[pageId];
+    const trimmed = manualProgram.parts.some(part => part.id === pageId && part.trim);
+    if (patch && trimmed) uses[pageId] = patch;
+    if (Object.keys(uses).length) {
+      await player.update({ data: { ...(!trimmed && patch), uses } as CompositionEntryData });
+    } else if (patch) {
+      await player.update({ data: patch });
+    }
   }
 }
 

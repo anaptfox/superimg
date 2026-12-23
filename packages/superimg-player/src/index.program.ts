@@ -14,3 +14,4 @@ export type {
   ProgramPendingOperation,
   ProgramEvents,
 } from "./program.js";
+export { positionAt, replayPositions, type ProgramPosition, type ProgramTake } from "./performance.js";

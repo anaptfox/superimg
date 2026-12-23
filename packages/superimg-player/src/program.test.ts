@@ -589,3 +589,90 @@ describe("Program operation state", () => {
     session.dispose();
   });
 });
+
+it("reloads a trimmed occurrence with local time and per-use data", async () => {
+  const player = createDomPlayer({ container: document.createElement("div"), playerMode: "dev" });
+  const content = video({size, fps:10, duration:"30f", sample:{name:"base"},
+    render: ctx => Html({width:"fill",height:"fill",html:ctx.data.name+"@"+ctx.timeline.frame})});
+  const session = present(player,sequence([{id:"a",content,data:{name:"first"},trim:{in:"4f",out:"12f"}},
+    {id:"b",content,data:{name:"second"},trim:{in:"15f",out:"25f"}}]),{size,fps:10,mode:"manual"});
+  try {
+    expect(await session.ready).toMatchObject({status:"success",totalFrames:8});
+    expect(player.getPresentation().accepted?.html).toContain("first@4");
+    await session.go("b");
+    await player.seek({frame:3});
+    await session.reload();
+    expect(player.getPresentation().accepted?.html).toContain("second@18");
+    await session.reload({preserveTime:false});
+    expect(player.getPresentation().accepted?.html).toContain("second@15");
+    await session.setData("b",{name:"edited"});
+    expect(player.getPresentation().accepted?.html).toContain("edited@15");
+    await session.reload();
+    expect(player.getPresentation().accepted?.html).toContain("edited@15");
+  } finally { session.dispose(); player.dispose(); }
+});
+
+it("prepares a manual part once without committing it and honors discard", async () => {
+  const {player,loaded}=recordingPlayer();
+  const prepare=vi.fn((media: PlayerInput)=>({media}));
+  const session=present(player,sequence([{id:"a",content:clip("a")},{id:"b",content:clip("b")}]),{size,fps:10,mode:"manual",prepare});
+  try {
+    await session.ready;
+    const candidate=await session.preload("b");
+    expect(loaded).toHaveLength(1);
+    expect(session.currentId).toBe("a");
+    await session.go("b");
+    expect(prepare).toHaveBeenCalledTimes(2);
+    candidate.discard();
+    (await session.preload("a")).discard();
+    await session.go("a");
+    expect(prepare).toHaveBeenCalledTimes(4);
+  } finally { session.dispose(); }
+});
+
+import { positionAt, replayPositions } from "./performance.js";
+it("records accepted local frames across visits and mirrors to another host", async () => {
+  const make = () => createDomPlayer({container: document.createElement("div"),playerMode:"dev"});
+  const player = make(), audience = make();
+  const content = video({size,fps:10,duration:"30f",render:ctx=>Html({width:"fill",height:"fill",html:"at"+ctx.timeline.frame})});
+  const program = sequence([{id:"a",content},{id:"b",content,trim:{in:"10f",out:"20f"}}]);
+  const options = {size,fps:10,mode:"manual" as const};
+  const session = present(player,program,options), other = present(audience,program,options);
+  try {
+    await Promise.all([session.ready,other.ready]);
+    let ms = 0;
+    const recording = session.record(()=>ms);
+    const mirror = session.mirror(async ({id,frame})=>{
+      if(other.currentId!==id) await other.go(id);
+      await audience.seek({frame});
+    });
+    ms=300; await player.seek({frame:3});
+    ms=600; await session.go("b");
+    ms=700; await player.seek({frame:1});
+    await mirror.flush();
+    expect(audience.getPresentation().accepted?.html).toContain("at11");
+    mirror.dispose();
+    ms=1000; await session.go("a");
+    ms=1200;
+    const take=JSON.parse(JSON.stringify(recording.stop()));
+    expect(positionAt(take,11)).toEqual({id:"a",frame:0});
+    expect(positionAt(take,8)).toEqual({id:"b",frame:1});
+    expect(positionAt(take,4)).toEqual({id:"a",frame:3});
+    expect(()=>positionAt(take,12)).toThrow();
+    const replay = replayPositions(program,take,size);
+    expect(await audience.load(replay)).toMatchObject({status:"success",totalFrames:12});
+    for (const [frame,label] of [[11,"at0"],[8,"at11"],[4,"at3"]] as const) {
+      await audience.seek({frame});
+      expect(audience.getPresentation().accepted?.html).toContain(label);
+    }
+  } finally { session.dispose();other.dispose();player.dispose();audience.dispose(); }
+});
+
+it("aligns source sound across pauses and revisits, while narration stays on the take clock",()=>{
+  const content=video({size,fps:10,duration:"10f",audio:{src:"/voice.wav",duration:"1s"},render:()=>Html({html:"a",width:"fill",height:"fill"})});
+  const take={fps:10,totalFrames:8,positions:[0,1,2,5,6].map((at,i)=>({id:"a",at,frame:[0,1,2,1,2][i]!}))};
+  const media=replayPositions(sequence([{id:"a",content}]),take,size,{narration:[{src:"/host.wav",at:"0s"}]});
+  expect(media.config.audio?.clips).toMatchObject([
+    {at:0,duration:.3,trim:{in:0}}, {at:.5,duration:expect.closeTo(.2),trim:{in:.1}}, {src:"/host.wav",at:"0s"}
+  ]);
+});
