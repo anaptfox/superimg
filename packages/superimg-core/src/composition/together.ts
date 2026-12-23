@@ -1,3 +1,4 @@
+import { namedUses, type NamedChildren } from "./named.js";
 import type { PlacedUse, Program, TogetherProgram } from "@superimg/types";
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -26,11 +27,23 @@ function assertRect(rect: PlacedUse["rect"]): void {
   }
 }
 
+type GroupOptions = Pick<TogetherProgram, "end" | "size">;
+
 /** Place named works on one shared clock. The group ends when its longest child ends. */
+export function together(children: NamedChildren, options?: Partial<GroupOptions>): TogetherProgram;
 export function together(
   parts: readonly PlacedUse[],
   options: Readonly<{ end: "hold" | "hide"; size?: Readonly<{ width: number; height: number }> }>,
-): TogetherProgram {
+): TogetherProgram;
+export function together(input: readonly PlacedUse[] | NamedChildren, options?: Partial<GroupOptions>): TogetherProgram {
+  if (!Array.isArray(input)) {
+    const parts = namedUses(input as NamedChildren).map(use => ({
+      ...use, fit: use.fit ?? "contain", rect: { x: 0, y: 0, width: 1, height: 1 },
+    }));
+    const group = together(parts, { ...options, end: options?.end ?? "hide" });
+    return Object.freeze({ ...group, fullCanvas: true });
+  }
+  const parts: readonly PlacedUse[] = input;
   if (parts.length === 0) throw new TypeError("together(): requires at least one part");
   if (options?.end !== "hold" && options?.end !== "hide") {
     throw new TypeError("together(): requires an explicit end of \"hold\" or \"hide\"");

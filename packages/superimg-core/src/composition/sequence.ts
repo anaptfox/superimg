@@ -1,3 +1,4 @@
+import { namedUses, type NamedChildren } from "./named.js";
 import type { Program, SequenceProgram, Use } from "@superimg/types";
 
 const SAFE_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*$/;
@@ -34,7 +35,10 @@ function assertAcyclic(program: Program, stack: Set<object>): void {
  * Retain a named ordered relationship between authored works.
  * This returns an immutable Program; it does not choose a clock or flatten children.
  */
-export function sequence(parts: readonly Use[]): SequenceProgram {
+export function sequence(children: NamedChildren): SequenceProgram;
+export function sequence(parts: readonly Use[]): SequenceProgram;
+export function sequence(input: readonly Use[] | NamedChildren): SequenceProgram {
+  const parts: readonly Use[] = Array.isArray(input) ? input : namedUses(input as NamedChildren);
   if (parts.length === 0) throw new TypeError("sequence(): requires at least one part");
   const ids = new Set<string>();
   const copied = parts.map((part) => {

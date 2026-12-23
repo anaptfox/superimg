@@ -1,5 +1,6 @@
 //! Retained multi-scene composition authoring (`@foxworth/superimg/compose`).
 export {
+  retime, type RetimeMap, type RetimeOptions,
   sequence,
   together,
   choose,

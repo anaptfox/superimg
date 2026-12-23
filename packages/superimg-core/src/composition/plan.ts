@@ -535,7 +535,7 @@ function planTogether(
     if (ids.has(use.id))
       fail(`${parentPath || "root"}: duplicate sibling id "${use.id}"`);
     ids.add(use.id);
-    const { rect } = use;
+    const rect = program.fullCanvas ? { x: 0, y: 0, width: groupSize.width, height: groupSize.height } : use.rect;
     if (
       !rect ||
       !Number.isFinite(rect.x) ||

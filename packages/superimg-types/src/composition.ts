@@ -75,6 +75,8 @@ export interface SequenceProgram {
 /** Concurrently placed named children on one parent clock. */
 export interface TogetherProgram {
   readonly op: "together";
+  /** Named overlays fill the resolved group canvas. */
+  readonly fullCanvas?: boolean;
   readonly parts: readonly PlacedUse[];
   /** What happens after a placed child reaches its own end. */
   readonly end: "hold" | "hide";

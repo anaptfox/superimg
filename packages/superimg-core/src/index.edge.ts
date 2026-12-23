@@ -18,6 +18,7 @@ export { CheckpointResolver } from "./rendering/checkpoint-resolver.js";
 export { renderTemplateFrame } from "./rendering/render-frame.js";
 export { assertNoNativeSurfaceMarkup } from "./rendering/native-markup.js";
 export { compose } from "./composition/compose.js";
+export { retime, type RetimeMap, type RetimeOptions } from "./composition/retime.js";
 export { sequence } from "./composition/sequence.js";
 export { choose } from "./composition/choose.js";
 export { together } from "./composition/together.js";
