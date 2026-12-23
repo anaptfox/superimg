@@ -57,11 +57,12 @@ export interface NodeSvgRasterOptions {
 }
 
 let resvgJsPromise: Promise<ResvgJsModule | null> | undefined;
+const optionalImport = (specifier: string) => import(/* webpackIgnore: true */ /* @vite-ignore */ specifier);
 
 function loadResvgJs(): Promise<ResvgJsModule | null> {
   if (process.env.SUPERIMG_RESVG_BACKEND === "wasm") return Promise.resolve(null);
   if (!resvgJsPromise) {
-    resvgJsPromise = import("@resvg/resvg-js")
+    resvgJsPromise = optionalImport("@resvg/resvg-js")
       .then((mod) => (typeof mod?.renderAsync === "function" ? (mod as unknown as ResvgJsModule) : null))
       .catch(() => null);
   }

@@ -87,7 +87,7 @@ try {
     }
   }
   for (const name of foundationPackages) {
-    if (packedPackage.peerDependencies?.[name] !== "^0.2.0" || packedPackage.peerDependenciesMeta?.[name]?.optional !== true) {
+    if (packedPackage.peerDependencies?.[name] !== "^0.3.0" || packedPackage.peerDependenciesMeta?.[name]?.optional !== true) {
       throw new Error(`Packed optional inspection adapter must declare optional peer ${name}`);
     }
   }
@@ -154,6 +154,10 @@ try {
       throw new Error(`Packed declarations still expose removed async job type ${removedType}`);
     }
   }
+  const codePack = packedPackage.exports?.["./stdlib/code"];
+  if (codePack?.types !== "./dist/stdlib-code.d.ts" || codePack?.import !== "./dist/stdlib-code.js") {
+    throw new Error("Packed package must expose the synchronous code pack");
+  }
   for (const removed of [
     "./define",
     "./node",
@@ -164,7 +168,6 @@ try {
     "./bundler",
     "./stdlib/math",
     "./stdlib/easing",
-    "./stdlib/code",
     "./stdlib/arrange",
     "./player/dom",
     "./interactive/define",

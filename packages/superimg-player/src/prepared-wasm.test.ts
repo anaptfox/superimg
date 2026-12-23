@@ -26,7 +26,7 @@ describe("PreparedWasmScene (Web/Edge/Node Rust wasm32 parity)", () => {
       const wasmBytes = readFileSync(wasmPath);
       const rawOptions = JSON.parse(readFileSync(launchCardOptionsPath, "utf8")) as {
         variants: Record<string, Record<string, unknown>>;
-        fonts?: Array<{ path: string; family: string; weight?: number; style?: string }>;
+        fonts?: Array<{ path: string; family: string; weight?: number; style?: "normal" | "italic" }>;
         [key: string]: unknown;
       };
       const resolvedFonts = rawOptions.fonts?.map((f) => ({
@@ -60,7 +60,7 @@ describe("PreparedWasmScene (Web/Edge/Node Rust wasm32 parity)", () => {
         programCode,
         job,
         media: {},
-        fonts: runtimeFonts,
+        ...(runtimeFonts ? { fonts: runtimeFonts } : {}),
       });
       try {
         const activeState = {

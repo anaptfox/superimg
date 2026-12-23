@@ -281,7 +281,7 @@ describe("superimg runtime as a library", () => {
           render: () => Frame(
             { width: 320, height: 180 },
             Fill({ color: "#F4F1EA" }),
-            Text({ x: 24, y: 48, size: 40, color: "#111827" }, "Profile check"),
+            Frame({ x: 24, y: 48, width: 272, height: 108 }, Text({ size: 40, color: "#111827" }, "Profile check")),
           ),
         });
       `);

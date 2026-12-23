@@ -1,7 +1,7 @@
 //! Zero-JS WebAssembly prepared scene runtime for Web, Edge, and Node.
 //! Evaluates `prepared.json` via `superimg_rust.wasm` and emits byte-identical SIDL v1 frames.
 
-import { decodeDisplayListBinary, type DisplayListFrame } from "@superimg/core";
+import { decodeDisplayListBinary, type DisplayListFrame } from "@superimg/stdlib/tree";
 
 export interface PreparedWasmEvent {
   frame: number;

@@ -237,7 +237,8 @@ async function select(id: StudyId): Promise<void> {
     if (!epoch.current(ticket) || disposed) return;
     const container = el('player');
     const interactive = study.kind === 'interactive' ? createInteractivePlayer<Record<string, unknown>>({ container, size: { width: 1280, height: 720 }, playbackMode: 'once' }) : undefined;
-    const player = interactive?.player ?? new Player({ container, size: { width: 1280, height: 720 }, hoverBehavior: 'none', playbackMode: 'once', ...(study.kind === 'pointer' ? { drive: 'pointer' as const } : {}) });
+    const standalone = interactive ? undefined : new Player({ container, size: { width: 1280, height: 720 }, hoverBehavior: 'none', playbackMode: 'once', ...(study.kind === 'pointer' ? { drive: 'pointer' as const } : {}) });
+    const player = interactive?.player ?? standalone!;
     const saved = localStorage.getItem(`material-explicit-profile:${study.id}`);
     const explicit = saved === 'full' || saved === 'reduced' ? saved : undefined;
     const previewChoice = choosePreview(id, digests[id], qualification, explicit);
@@ -260,7 +261,7 @@ async function select(id: StudyId): Promise<void> {
       bindAccepted(session, request);
     }, fail);
     const options = { data, fonts: { css: MATERIAL_FONT_CSS }, performance: { capacity: 512 } };
-    const result = interactive ? await interactive.load(module.live as InteractiveDefinition<Record<string, unknown>>, options) : await player.load(module.live as Parameters<Player['load']>[0], options);
+    const result = interactive ? await interactive.load(module.live as InteractiveDefinition<Record<string, unknown>>, options) : await standalone!.load(module.live as Parameters<Player['load']>[0], options);
     if (!epoch.current(ticket) || disposed) { disposeSession(session); return; }
     if (result.status !== 'success') throw new Error(result.message);
     if (study.kind !== 'interactive') {
