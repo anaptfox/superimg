@@ -6,6 +6,7 @@ import { countSvgTextElements } from "@superimg/core/rendering/resvg-rasterizer.
 import type { RawRgbaFrame } from "@superimg/encode";
 import { checkNativePortability, layoutTree, lowerDisplayList, encodeDisplayListBinary, type MediaChild } from "@superimg/stdlib/tree";
 import { isMediaElement, SuperImgError, type InitOptions, type MediaElement } from "@superimg/types";
+import { blocksNativePaint, TRANSFORM_GUIDANCE } from "./native-support.js";
 import { paintIndexedLayers, paintIndexedLayersRgba } from "./indexed-paint.js";
 import { rasterizeNodeSvgToPng, rasterizeNodeSvgToRgba } from "./native-rasterizer.js";
 import type { PreparedRuntimeResources } from "./resources.js";
@@ -15,7 +16,7 @@ export type PaintHost = Pick<InitOptions, "htmlSurface"> & { renderer?: NonNulla
 function unsupported(reason: string): never {
   throw new SuperImgError(
     `Native rendering does not support ${reason}`, "UNSUPPORTED_NATIVE_PAINT", { reason },
-    "Use typed primitives or supply a compatible surface provider.",
+    reason.includes("style:transform") ? TRANSFORM_GUIDANCE : "Use typed primitives or supply a compatible surface provider.",
   );
 }
 
@@ -120,7 +121,7 @@ async function prepareNativeFrame(
     ...(config?.tailwind ? { tailwind: config.tailwind } : {}),
     ...(typeof config?.background === "string" ? { background: config.background } : {}),
   }).reasons;
-  const blockers = reasons.filter(r => r.reason !== "Html" || !host.htmlSurface);
+  const blockers = reasons.filter(r => blocksNativePaint(r, !!host.htmlSurface));
   if (blockers.length) unsupported([...new Set(blockers.map(r => r.reason))].join(", "));
   const tree = host.htmlSurface && reasons.some(r => r.reason === "Html")
     ? await prepareBoxes(output, host.htmlSurface, canvas, seconds, signal) : output;
@@ -288,7 +289,7 @@ export async function inspectNativeRenderedLayout(
     ...(config?.tailwind ? { tailwind: config.tailwind } : {}),
     ...(typeof config?.background === "string" ? { background: config.background } : {}),
   }).reasons;
-  const blockers = reasons.filter(r => r.reason !== "Html" || !host.htmlSurface);
+  const blockers = reasons.filter(r => blocksNativePaint(r, !!host.htmlSurface));
   if (blockers.length) unsupported([...new Set(blockers.map(r => r.reason))].join(", "));
   const tree = host.htmlSurface && reasons.some(r => r.reason === "Html")
     ? await prepareBoxes(output, host.htmlSurface, canvas, seconds, opts.signal) : output;

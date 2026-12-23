@@ -69,7 +69,7 @@ it("compiles once and keeps canonical check, source findings and captures on the
   const output: string[] = [];
   vi.spyOn(console, "log").mockImplementation(value => output.push(String(value)));
 
-  await checkCommand("clock", { at: "0.5" });
+  await checkCommand("clock", { at: "0.5", target: "web" });
 
   const report = JSON.parse(output.at(-1)!);
   expect(report.error).toBeUndefined();

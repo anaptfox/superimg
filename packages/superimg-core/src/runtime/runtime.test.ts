@@ -595,6 +595,21 @@ describe("value-first runtime kernel", () => {
     expect(events).toContain("render");
   });
 
+  it("preserves renderer diagnostics from a separately bundled adapter", async () => {
+    const foreign = Object.assign(new Error("Native rendering does not support style:transform"), {
+      name: "SuperImgError",
+      code: "UNSUPPORTED_NATIVE_PAINT",
+      details: { reason: "style:transform" },
+      suggestion: "Use Vector with vector.group.",
+    });
+    const adapter = fakeAdapter();
+    adapter.render = async () => { throw foreign; };
+    const runtime = createRuntime(adapter);
+    try {
+      await expect(render(runtime, still, { as: "html" })).rejects.toBe(foreign);
+    } finally { await runtime.dispose(); }
+  });
+
   it("lets adapter SuperImgError codes through and keeps the cause of other failures", async () => {
     const coded = new SuperImgError(
       "Render cancelled",

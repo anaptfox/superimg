@@ -3,59 +3,17 @@ import { commandResult } from "../utils/command-result.js";
 //! check — agent pass/fail gate over resolveMediaIR (versioned JSON).
 
 import { dirname, relative, sep } from "node:path";
-import { critiqueTemplate, renderTemplateFrame } from "@superimg/core/testing";
-import {
-  scanSourceFootguns,
-  stageBackground,
-  analyzeTechnicalSequence,
-  mergeTechnicalFindings,
-  mergeTechnicalScopes,
-  technicalRuntimeFindings,
-  type TechnicalFrame,
-} from "@superimg/core/validation";
-import {
-  check as runtimeCheck,
-  render as runtimeRender,
-} from "@superimg/core/runtime";
-import { prepareRuntimeReport, type PreparedRuntimeReport } from "@foxworth/superimg/internal/runtime-kernel";
-import { lintMediaIR } from "@superimg/core/ir";
-import type {
-  CheckReport as RuntimeCheckReport,
-  ExportableMedia,
-  JsonObject,
-  Runtime,
-  RuntimeFinding,
-  RuntimeTechnicalCoverage,
-} from "@superimg/types";
+import { prepareRuntimeReport } from "@foxworth/superimg/internal/runtime-kernel";
+import type { CheckReport as RuntimeCheckReport, JsonObject } from "@superimg/types";
 import { MEDIA_INTERACTION_IDS, type MediaSourceDescription } from "@foxworth/superimg-interactions";
 import { resolveTemplatePathOrSole } from "../utils/resolve-template.js";
 import { findProjectRoot } from "../utils/find-project-root.js";
-import { scrapeHtmlSemantics } from "../utils/html-semantics.js";
-import { parseAtList, resolveAtSample, type AtSample } from "../utils/inspect-at.js";
+import { parseAtList } from "../utils/inspect-at.js";
 import { loadDataInput } from "../utils/data-loader.js";
-import { createPreparedStdlibForTemplate, parseDuration, textMeasurerForDeclarations, walkMediaTree } from "@superimg/core";
-import { evaluateTemplateIR } from "../utils/ir-eval.js";
-import {
-  activePhaseName,
-  derivePhasesFromIR,
-  phaseHoldBoundarySamples,
-  sceneBoundarySamples,
-  type IrDerivedPhase,
-} from "../utils/ir-phases.js";
-import {
-  checkLoopSeam,
-  checkLoopSeamVisual,
-  meanPixelDelta,
-  renderLoopBoundary,
-  DEFAULT_SEAM_VISUAL_MAE,
-} from "../utils/loop-seam.js";
-import {
-  scanPlateAssetIssues,
-  type SemanticTreeNode,
-} from "../utils/tree-check.js";
 import {
   createCliMediaInteractionSession,
   createCliValueRuntime,
+  resolveCliRasterizer,
 } from "../utils/media-interactions.js";
 import {
   loadCliMediaValue,
@@ -66,166 +24,30 @@ import {
 export { CHECK_SCHEMA_VERSION } from "@superimg/node/source-check";
 export type { CheckPhase, CheckSample, CheckIssue, CheckReport } from "@foxworth/superimg-node/source";
 // The CLI report schema constant is not part of the public operation facade.
-import { checkNativePortability, type BrowserReason, type NeedsBrowserConfig } from "@superimg/core";
 import { CHECK_SCHEMA_VERSION } from "@superimg/node/source-check";
-import { applyDestinationTarget, checkPreparedSource, evaluatePreparedSourceIR, runtimeAt, runtimeFindingToIssue, type CheckOptions as NodeCheckOptions, type CheckRuntimeContext } from "@foxworth/superimg-node/source/advanced";
-import type { CheckReport, CheckPhase, CheckSample, CheckIssue } from "@foxworth/superimg-node/source";
+import { applyDestinationTarget, checkPreparedSource, runtimeAt, runtimeFindingToIssue, type CheckOptions as NodeCheckOptions, type CheckRuntimeContext } from "@foxworth/superimg-node/source/advanced";
+import type { CheckReport } from "@foxworth/superimg-node/source";
 
 export type CheckTarget = "web" | "native";
 export type CheckOptions = NodeCheckOptions & {
   target?: CheckTarget;
+  rasterizer?: "native" | "blitz";
   explainCoverage?: boolean;
   facts?: string;
   tolerance?: number;
 };
 
-function normalizeCheckTarget(target: string | undefined): CheckTarget {
-  if (target === undefined || target === "web") return "web";
+function checkRenderer({ target, rasterizer }: CheckOptions): "web" | "native" | "blitz" {
+  if (target !== undefined && rasterizer !== undefined) {
+    throw Object.assign(new Error("Choose either --target or --rasterizer."), { code: "INVALID_TARGET" });
+  }
+  if (target === undefined) return resolveCliRasterizer(rasterizer);
+  if (target === "web") return "web";
   if (target === "native") return "native";
   throw Object.assign(
     new Error(`Invalid --target ${JSON.stringify(target)}. Expected "web" or "native".`),
     { code: "INVALID_TARGET" },
   );
-}
-
-function nativeUnportableIssue(
-  entry: BrowserReason,
-  loc: { frame: number; progress: number },
-): CheckIssue {
-  const { nodeId, reason } = entry;
-  const nodeLabel = nodeId ? ` (#${nodeId})` : "";
-  let message: string;
-  let suggestion: string;
-
-  switch (reason) {
-    case "tailwind":
-      message = "Native target does not support Tailwind CSS (config.tailwind)";
-      suggestion = "Remove config.tailwind and express styling with typed Frame, Stack, Text, and Fill props.";
-      break;
-    case "stylesheets":
-      message = "Native target does not support external stylesheets (config.stylesheets)";
-      suggestion = "Remove config.stylesheets and express styling with typed Frame, Stack, Text, and Fill props.";
-      break;
-    case "inlineCss":
-      message = "Native target does not support inline CSS (config.inlineCss)";
-      suggestion = "Remove config.inlineCss and express styling with typed Frame, Stack, Text, and Fill props.";
-      break;
-    case "background":
-      message = "Native target only supports plain color config.background values";
-      suggestion = "Use a plain color string for config.background or paint backgrounds with Fill()/Image() nodes.";
-      break;
-    case "Html":
-    case "Video":
-    case "Plate":
-    case "foreignObject":
-      message = `Native target does not support browser-only node ${reason}${nodeLabel}`;
-      suggestion = `Replace ${reason} with native-portable Frame, Stack, Text, Fill, Image, or Vector primitives, or target --target web.`;
-      break;
-    case "className":
-      message = `Native target does not support CSS class/className${nodeId ? ` on #${nodeId}` : ""}`;
-      suggestion = "Remove class/className and express styling with typed Frame, Stack, Text, or Fill props.";
-      break;
-    case "style":
-      message = `Native target does not support raw style strings${nodeId ? ` on #${nodeId}` : ""}`;
-      suggestion = "Replace raw style strings with typed Frame, Stack, Text, or Fill props.";
-      break;
-    default:
-      if (reason.startsWith("style:")) {
-        message = `Native target does not support CSS ${reason}${nodeId ? ` on #${nodeId}` : ""}`;
-        suggestion = `Replace ${reason} with typed Frame, Stack, Text, or Fill props.`;
-      } else {
-        message = `Native target does not support ${reason}${nodeId ? ` on #${nodeId}` : ""}`;
-        suggestion = `Replace or remove unsupported ${reason}${nodeId ? ` on #${nodeId}` : ""} for native target portability.`;
-      }
-      break;
-  }
-
-  return {
-    severity: "error",
-    code: "NATIVE_UNPORTABLE",
-    message,
-    frame: loc.frame,
-    progress: loc.progress,
-    suggestion,
-    ...(nodeId !== undefined ? { nodeId } : {}),
-    details: { target: "native", reason },
-  };
-}
-
-async function applyNativeTargetCheck(
-  report: CheckReport,
-  options: CheckOptions,
-  loaded: CheckRuntimeContext["loaded"],
-  dataOverride?: Record<string, unknown>,
-  preparedReport?: PreparedRuntimeReport,
-): Promise<CheckReport> {
-  if (loaded.value.kind === "interactive") {
-    const issue: CheckIssue = {
-      severity: "error",
-      code: "NATIVE_UNPORTABLE",
-      message: "Interactive media is not portable to native targets",
-      frame: 0,
-      progress: 0,
-      suggestion: "Author a deterministic video(), image(), or svg() template without defineInteractive().",
-      details: { target: "native", reason: "interactive" },
-    };
-    return {
-      ...report,
-      ok: false,
-      issues: [...report.issues, issue],
-    };
-  }
-
-  const samplePairs = report.samples.length > 0
-    ? report.samples.map((sample) => ({ frame: sample.frame, progress: sample.progress }))
-    : [{ frame: 0, progress: 0 }];
-  const captureFrames = [...new Set(samplePairs.map((sample) => sample.frame))];
-
-  const evalResult = await evaluatePreparedSourceIR({
-    loaded,
-    ...(preparedReport !== undefined ? { preparedReport } : {}),
-    ...(dataOverride !== undefined ? { data: dataOverride } : {}),
-    ...(options.selectedEntry !== undefined ? { entry: options.selectedEntry } : {}),
-    ...(options.edition !== undefined ? { edition: options.edition } : {}),
-    ...(options.variant !== undefined ? { variant: options.variant } : {}),
-    captureFrames,
-  });
-
-  const cfg = evalResult.template.config;
-  const bg = stageBackground(cfg?.background);
-  const nativeConfig: NeedsBrowserConfig = {
-    ...(cfg?.tailwind !== undefined ? { tailwind: cfg.tailwind } : {}),
-    ...(cfg?.stylesheets !== undefined ? { stylesheets: cfg.stylesheets } : {}),
-    ...(cfg?.inlineCss !== undefined ? { inlineCss: cfg.inlineCss } : {}),
-    ...(bg !== undefined ? { background: bg } : {}),
-  };
-
-  const nativeIssues: CheckIssue[] = [];
-  const seenReasons = new Set<string>();
-  let checkedConfig = false;
-
-  for (const sample of samplePairs) {
-    const capture = evalResult.captures?.get(sample.frame);
-    if (!capture?.tree) continue;
-    const result = checkNativePortability(
-      capture.tree,
-      checkedConfig ? undefined : nativeConfig,
-    );
-    checkedConfig = true;
-    for (const reason of result.reasons) {
-      const key = `${reason.nodeId ?? ""}\0${reason.reason}`;
-      if (seenReasons.has(key)) continue;
-      seenReasons.add(key);
-      nativeIssues.push(nativeUnportableIssue(reason, sample));
-    }
-  }
-
-  if (nativeIssues.length === 0) return report;
-  return {
-    ...report,
-    ok: false,
-    issues: [...report.issues, ...nativeIssues],
-  };
 }
 
 function printPretty(report: CheckReport): void {
@@ -293,12 +115,14 @@ function printPretty(report: CheckReport): void {
  * Build a CheckReport for a resolved template path (testable without process.exit).
  */
 export async function runCheck(resolvedPath: string, options: CheckOptions = {}, context?: CheckRuntimeContext): Promise<CheckReport> {
-  const target = normalizeCheckTarget(options.target);
+  const renderer = checkRenderer(options);
   if (context) {
-    const report = await checkPreparedSource(resolvedPath, options, context);
-    const targeted = target === "native"
-      ? await applyNativeTargetCheck(report, options, context.loaded, context.dataOverride, context.preparedReport)
-      : report;
+    // Interactive sources are web-first unless strict native portability is requested.
+    const targeted = await checkPreparedSource(resolvedPath, options, {
+      ...context,
+      ...(renderer === "web" || (context.loaded.value.kind === "interactive" && options.target !== "native")
+        ? {} : { nativeRenderer: renderer }),
+    });
     if (options.facts === undefined) return targeted;
     const preparedReport = context.preparedReport ?? await prepareRuntimeReport(context.runtime, context.loaded.value,
       interactionCheckInput(resolvedPath, options, context.dataOverride as JsonObject | undefined));
@@ -310,13 +134,13 @@ export async function runCheck(resolvedPath: string, options: CheckOptions = {},
       issues: [...targeted.issues, { severity: "error", code: "FACTS_DRIFT", message: drift }],
     };
   }
-  const runtime = createCliValueRuntime();
+  const runtime = createCliValueRuntime(undefined, renderer === "web" ? undefined : renderer, dirname(resolvedPath));
   try {
     const loaded = await loadCliMediaValue(resolvedPath);
     const dataOverride = await checkDataOverride(resolvedPath, options.data);
     const applied = applyDestinationTarget(loaded, options.for, options.edition);
     const effectiveOptions = applied.edition === undefined ? options : { ...options, edition: applied.edition };
-    const preparedReport = (target === "native" || options.facts !== undefined) && applied.loaded.value.kind !== "interactive"
+    const preparedReport = options.facts !== undefined && applied.loaded.value.kind !== "interactive"
       ? await prepareRuntimeReport(runtime, applied.loaded.value, {
           ...interactionCheckInput(resolvedPath, effectiveOptions, dataOverride),
           providers: "skip",
@@ -343,7 +167,7 @@ export async function checkCommand(
   templateArg: string | undefined,
   options: CheckOptions = {},
 ): Promise<void> {
-  normalizeCheckTarget(options.target);
+  const renderer = checkRenderer(options);
   if (options.tolerance !== undefined && options.facts === undefined) {
     throw new Error("--tolerance requires --facts");
   }
@@ -352,7 +176,7 @@ export async function checkCommand(
 
   const projectRoot = findProjectRoot(dirname(resolvedPath));
   const source = relative(projectRoot, resolvedPath).split(sep).join("/");
-  const session = createCliMediaInteractionSession(projectRoot);
+  const session = createCliMediaInteractionSession(projectRoot, undefined, renderer === "web" ? undefined : renderer);
   let reports: CheckReport[] | undefined;
   try {
     const preparedSource = await prepareCliMediaSource(resolvedPath);

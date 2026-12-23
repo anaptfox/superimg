@@ -37,6 +37,14 @@ export interface CliMediaInteractionSession {
   dispose(): Promise<void>;
 }
 
+export function resolveCliRasterizer(selection?: "native" | "blitz"): "native" | "blitz" {
+  const renderer = selection ?? process.env.SUPERIMG_RENDERER ?? "native";
+  if (renderer !== "native" && renderer !== "blitz") {
+    throw new TypeError("Expected native or blitz for --rasterizer or SUPERIMG_RENDERER");
+  }
+  return renderer;
+}
+
 /** One explicit value runtime for commands that do not use project interactions. */
 export function createCliValueRuntime(
   inspectionPaintCapture?: InspectionPaintCapture,
@@ -44,10 +52,7 @@ export function createCliValueRuntime(
   projectRoot = process.cwd(),
 ): Runtime {
   const traceDirectory = commandTraceDirectory();
-  const renderer = selection ?? process.env.SUPERIMG_RENDERER ?? "native";
-  if (renderer !== "native" && renderer !== "blitz") {
-    throw new TypeError("SUPERIMG_RENDERER must be native or blitz");
-  }
+  const renderer = resolveCliRasterizer(selection);
   return createRuntime(createNodeRuntimeAdapter({
     renderer: "native",
     ...(renderer === "blitz" ? { htmlSurface: projectBlitz(projectRoot) } : {}),

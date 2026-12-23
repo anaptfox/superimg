@@ -193,7 +193,11 @@ export interface ResolveMediaIROptions {
   captureProgresses?: number[];
 }
 
+type NativeReasonAtFrame = BrowserReason & { frame: number };
+
 export interface ResolveMediaIRResult {
+  /** First occurrence per node and reason. Frame locations stay outside the hashed artifact. */
+  nativeReasons?: NativeReasonAtFrame[];
   ir: MediaIR;
   template: TemplateModule;
   /** Post-resolve() effective data frozen into job.json. */
@@ -240,7 +244,7 @@ interface PassResult {
   spatialFrames: { frame: number; scenes: import("@superimg/types").SceneSnapshot[] }[];
   issues: MediaIRCapabilityIssue[];
   captures: Map<number, MediaIRFrameCapture>;
-  nativeReasons: BrowserReason[];
+  nativeReasons: NativeReasonAtFrame[];
 }
 
 function containsOpaqueHtml(node: MediaElement): boolean {
@@ -494,18 +498,14 @@ export async function resolveMediaIR(
     const sceneFrames: { frame: number; hash: string }[] = [];
     const spatialFrames: { frame: number; scenes: import("@superimg/types").SceneSnapshot[] }[] = [];
     const captures = new Map<number, MediaIRFrameCapture>();
-    const nativeReasons: BrowserReason[] = [];
+    const nativeReasons: NativeReasonAtFrame[] = [];
     const seenNativeReasons = new Set<string>();
-    const recordNativeReasons = (reasons: readonly BrowserReason[]): void => {
+    const recordNativeReasons = (reasons: readonly BrowserReason[], frame: number): void => {
       for (const item of reasons) {
         const key = `${item.nodeId ?? ""}\0${item.reason}`;
         if (seenNativeReasons.has(key)) continue;
         seenNativeReasons.add(key);
-        nativeReasons.push(
-          item.nodeId !== undefined
-            ? { nodeId: item.nodeId, reason: item.reason }
-            : { reason: item.reason },
-        );
+        nativeReasons.push({ ...item, frame });
       }
     };
     let hasOpaqueVisualRegion = false;
@@ -562,7 +562,7 @@ export async function resolveMediaIR(
             output,
             frame === 0 ? nativeConfig : undefined,
           );
-          if (!portability.portable) recordNativeReasons(portability.reasons);
+          if (!portability.portable) recordNativeReasons(portability.reasons, frame);
         }
       } catch (e) {
         const err = e as Error;
@@ -1054,6 +1054,7 @@ export async function resolveMediaIR(
     ir,
     template,
     data,
+    ...(pass1.nativeReasons.length ? { nativeReasons: pass1.nativeReasons } : {}),
     ...(pass1.captures.size > 0 ? { captures: pass1.captures } : {}),
   };
 }

@@ -7,6 +7,7 @@ import {
   RuntimeDisposedError,
   RuntimeInfrastructureError,
   SuperImgError,
+  isSuperImgError,
   type CheckOptions,
   type ConversionArtifact,
   type ConversionRequest,
@@ -771,7 +772,8 @@ async function callAdapter<T>(
     return result;
   } catch (error) {
     if (signal?.aborted === true) throw new RuntimeCancelledError({ operation });
-    if (error instanceof SuperImgError) throw error;
+    // The adapter and kernel may bundle separate copies of the error class.
+    if (isSuperImgError(error)) throw error;
     throw infrastructureError(operation, error);
   }
 }

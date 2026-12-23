@@ -14,6 +14,7 @@ import {
   textMeasurerForDeclarations,
   MediaIRError,
   type MediaIRFrameCapture,
+  type ResolveMediaIRResult,
 } from "@superimg/core";
 import { renderTemplateFrame } from "@superimg/core/testing";
 import { assertPreparedRuntimeReport, type PreparedRuntimeReport } from "@superimg/core/runtime";
@@ -49,6 +50,7 @@ export interface IrEvalResult {
   mode: "ir" | "runtime-fallback";
   fallbackReason?: string;
   ir?: MediaIR;
+  nativeReasons?: ResolveMediaIRResult["nativeReasons"];
   template: TemplateModule;
   resolvedData: Record<string, unknown>;
   config: IrEvalConfig;
@@ -310,6 +312,7 @@ export async function evaluatePreparedSourceIR(
     return {
       mode: "ir",
       ir: result.ir,
+      ...(result.nativeReasons ? { nativeReasons: result.nativeReasons } : {}),
       template: result.template,
       resolvedData: result.data,
       config,

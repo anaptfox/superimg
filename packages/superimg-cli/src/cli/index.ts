@@ -422,7 +422,8 @@ program
   .option("--pretty", "Human summary on stderr (JSON still on stdout)")
   .option("--explain-coverage", "Print detailed coverage telemetry (approximateFonts, unverifiedTextPaintNodes, opaqueRegions) on stderr")
   .option("--summary", "Config + phases + source footguns only (no multi-frame HTML samples)")
-  .option("--target <target>", "Target runtime: web | native", "web")
+  .option("--target <target>", "Check web or strict native portability (defaults to the export renderer)")
+  .option("--rasterizer <name>", "Match export renderer (native by default, blitz for HTML boxes)")
   .option("--json", "Explicit JSON mode (default; no-op)")
   .action(async (template: string | undefined, options) => {
     if (options.at !== undefined) {
@@ -433,7 +434,7 @@ program
       const { checkArrangement, classifyArrangement, ArrangementFailure } = await import("./utils/arrangement-input.js");
       const input = await classifyArrangement(template);
       if (input) {
-        const unsupported = options.facts || options.tolerance !== undefined || options.renderedLayout || options.at || options.data || options.entry?.length || options.variant || options.for || options.craft || options.craftStrict || options.craftIgnore || options.ir || options.seamVisual || options.seamVisualThreshold || options.trace || options.profile || options.pretty || options.summary || (options.target !== undefined && options.target !== "web");
+        const unsupported = options.facts || options.tolerance !== undefined || options.renderedLayout || options.at || options.data || options.entry?.length || options.variant || options.for || options.craft || options.craftStrict || options.craftIgnore || options.ir || options.seamVisual || options.seamVisualThreshold || options.trace || options.profile || options.pretty || options.summary || options.rasterizer || (options.target !== undefined && options.target !== "web");
         if (unsupported) throw Object.assign(new Error("Arrangement check supports admission only; remove inspection and selection options"), { code: "UNSUPPORTED_SELECTION" });
         const result = await checkArrangement(template, input, options.edition ? [options.edition] : []);
         if (!result.ok) throw new ArrangementFailure(result.failures);
@@ -615,8 +616,11 @@ try {
   } else {
     process.exitCode = outcome.exitCode;
     process.stderr.write(`${e.message ?? "Command failed"}\n`);
-    if (Array.isArray(e.failures)) for (const failure of e.failures) {
-      const item = failure as { code?: string; message?: string };
+    if (e.suggestion) process.stderr.write(`  → ${e.suggestion}\n`);
+    const findings = e.failures ?? e.findings;
+    if (Array.isArray(findings)) for (const failure of findings) {
+      const item = failure as { code?: string; message?: string; severity?: string };
+      if (item.severity === "warning" || item.severity === "info") continue;
       process.stderr.write(`  ${item.code ?? "ERROR"}: ${item.message ?? ""}\n`);
     }
   }

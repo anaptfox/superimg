@@ -289,7 +289,28 @@ export interface ImageProps extends BoxProps {
   overlay?: string;
 }
 
+// Templates can run without type checking. Keep the runtime keys exhaustive as
+// ImageProps (including its inherited box and media fields) evolves.
+const IMAGE_PROPS = {
+  semantic: true, id: true, entity: true, sourceRef: true, key: true,
+  class: true, className: true, style: true, motion: true, opacity: true, blendMode: true,
+  width: true, height: true, x: true, y: true, pad: true, fill: true, background: true,
+  radius: true, overflow: true, origin: true, aspectRatio: true, shadow: true, mask: true, optional: true,
+  pixelArt: true, src: true, alt: true, fit: true, kenBurns: true, overlay: true,
+  // RasterSurface supplies the source canvas dimensions.
+  rasterWidth: true, rasterHeight: true,
+} satisfies Record<keyof ImageProps | "rasterWidth" | "rasterHeight", true>;
+
 export function Image(props: ImageProps): MediaElement<"Image", ImageProps> {
+  for (const key in props) {
+    if (Object.hasOwn(IMAGE_PROPS, key) || !Object.hasOwn(props, key)) continue;
+    // These attributes pass through to the web wrapper.
+    if (/^(?:title|role|tab[Ii]ndex|(?:data|aria)-[a-zA-Z0-9_-]+)$/.test(key)) continue;
+    const hint = /^(?:rotate|scale|translate|skew|transform|origin)/i.test(key)
+      ? " For transforms, use Vector with vector.group({ transform: { rotate, originX, originY } }, vector.image(...))."
+      : "";
+    throw new TypeError(`Image${props.id ? ` #${props.id}` : ""} does not support prop ${JSON.stringify(key)}.${hint}`);
+  }
   return h("Image", { width: "fill", height: "fill", fit: "cover", ...props });
 }
 

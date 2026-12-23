@@ -18,6 +18,7 @@ import { loadCascadingConfig } from "./config-loader.js";
 import { scrapeHtmlSemantics } from "./html-semantics.js";
 import { parseAtList, resolveAtSample, type AtSample } from "./review-clock.js";
 import { createPreparedStdlibForTemplate, parseDuration, textMeasurerForDeclarations, walkMediaTree } from "@superimg/core";
+import { nativeCheckIssues } from "./native-check.js";
 import { evaluatePreparedSourceIR } from "./source-evaluate.js";
 import { activePhaseName, derivePhasesFromIR, phaseHoldBoundarySamples, sceneBoundarySamples, type IrDerivedPhase } from "./ir-phases.js";
 import { checkLoopSeam, checkLoopSeamVisual, meanPixelDelta, renderLoopBoundary, DEFAULT_SEAM_VISUAL_MAE } from "./loop-seam.js";
@@ -229,6 +230,8 @@ export interface CheckReport {
 }
 
 export interface CheckRuntimeContext {
+  /** Validate the same paint constraints as a native export, optionally with Html surfaces. */
+  readonly nativeRenderer?: "native" | "blitz";
   readonly runtime: Runtime;
   readonly loaded: LoadedNodeMediaValue;
   readonly runtimeReport?: RuntimeCheckReport;
@@ -285,6 +288,15 @@ export async function checkPreparedSource(
         isAnimated: true,
         isComposed: false,
       }));
+    }
+    if (context.nativeRenderer) {
+      issues.push({
+        severity: "error", code: "NATIVE_UNPORTABLE",
+        message: "Interactive media is not portable to native targets",
+        frame: 0, progress: 0,
+        suggestion: "Author a deterministic video(), image(), or svg() template without defineInteractive().",
+        details: { target: "native", reason: "interactive" },
+      });
     }
     const width = context.loaded.value.size?.width ?? 1920;
     const height = context.loaded.value.size?.height ?? 1080;
@@ -360,8 +372,8 @@ export async function checkPreparedSource(
             ]),
           ],
         }
-      : captureProgresses.length > 0
-        ? { captureProgresses }
+      : context.nativeRenderer
+        ? { captureFrames: [0] }
         : {}),
     ...(options.edition !== undefined ? { edition: options.edition } : {}),
     ...(options.variant !== undefined ? { variant: options.variant } : {}),
@@ -464,6 +476,8 @@ export async function checkPreparedSource(
     }
     evalResult.captures = captures;
   }
+
+  if (context.nativeRenderer) issues.push(...nativeCheckIssues(evalResult, context.nativeRenderer));
 
   const samples: CheckSample[] = [];
   const technicalFrames: TechnicalFrame[] = [];

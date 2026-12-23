@@ -507,6 +507,26 @@ or `--rasterizer blitz` for CLI exports. HTML document output remains available.
 The web player can present interactive DOM content. Node does not run authored
 scripts or provide DOM measurements. Use structural inspection for typed scenes.
 
+For deterministic media, `superimg check` uses the export renderer by default.
+Pass `--rasterizer blitz` to both commands when you use an explicit `Html` box,
+or set `SUPERIMG_RENDERER=blitz`. Blitz handles the contents of that box.
+CSS transforms on typed nodes still fail. Use `check --target web` for DOM
+playback or `check --target native` for strict native portability. With Media IR,
+the check reports the first frame of each native incompatibility even when
+`--at` selects other frames. Runtime fallback checks the captured frames.
+
+For a rotating cutout, place the image inside a vector group. The rotation
+is in degrees and the pivot uses the vector coordinate system. A top-level
+`rotate` prop on `Image` throws during evaluation.
+
+```ts
+Vector({ width: 128, height: 128 },
+  vector.group({ transform: { rotate: 35, originX: 32, originY: 56 } },
+    vector.image({ id: "hand", href: ctx.asset("hand"), x: 32, y: 32, width: 48, height: 24 }),
+  ),
+);
+```
+
 A custom `renderer` object can implement `paint({ displayList, width, height,
 seconds, signal })`. Decode the strict SIDL v1 bytes using the logical canvas
 in the stream and return PNG bytes at the requested pixel size. Still capture

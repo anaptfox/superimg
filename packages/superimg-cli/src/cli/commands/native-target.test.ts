@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { exportCommand } from "./export.js";
 import { checkCommand, runCheck } from "./check.js";
 import { compileCommand, runCompile } from "./compile.js";
 
@@ -20,6 +21,7 @@ afterEach(async () => {
   process.chdir(originalCwd);
   process.exitCode = undefined;
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   await Promise.all(roots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
 });
 
@@ -34,6 +36,59 @@ async function createTemplate(name: string, contents: string): Promise<{ root: s
 }
 
 describe("--target native check and compile", { concurrent: false }, () => {
+  it("rejects unsupported Image props during evaluation, including on the web", async () => {
+    const { path } = await createTemplate("ignored-rotation", `
+      import { image, Image } from "@foxworth/superimg";
+      export default image({ render: () => Image({
+        id: "hand", src: "hand.png", rotate: 35, origin: "bottom left",
+      }) });
+    `);
+    for (const target of ["web", "native"] as const) {
+      await expect(runCheck(path, { target })).rejects.toThrow(/Image.*hand.*rotate.*Vector.*vector\.group/);
+    }
+  });
+
+  it("checks the export renderer between samples and preserves the web target", async () => {
+    const { path } = await createTemplate("wave", `
+      import { video, Frame, Image } from "@foxworth/superimg";
+      export default video({ size: { width: 128, height: 128 }, duration: "12f", fps: 12,
+        render: ctx => Frame({ width: 128, height: 128 }, Image({
+          id: "hand", width: 48, height: 24, src: "hand.png",
+          ...(ctx.time.frame === 3 || ctx.time.frame === 4 ? { style: { transform: "rotate(35deg)" } } : {}),
+        })),
+      });
+    `);
+    for (const options of [{}, { rasterizer: "blitz" }, { target: "native" }] as const) {
+      const report = await runCheck(path, { at: "f:0,f:11", ...options });
+      expect(report.ok).toBe(false);
+      expect(report.issues.filter(issue => issue.code === "NATIVE_UNPORTABLE")).toEqual([
+        expect.objectContaining({
+          severity: "error", frame: 3, nodeId: "hand",
+          details: { target: "native", reason: "style:transform" },
+          suggestion: expect.stringMatching(/Vector.*vector\.group.*vector\.image/),
+        }),
+      ]);
+    }
+    const web = await runCheck(path, { target: "web" });
+    expect(web.issues.some(issue => issue.code === "NATIVE_UNPORTABLE")).toBe(false);
+  });
+
+  it("keeps transform guidance on direct native and Blitz exports", async () => {
+    const { path } = await createTemplate("unsupported-css", `
+      import { image, Fill } from "@foxworth/superimg";
+      export default image({ size: { width: 128, height: 128 },
+        render: () => Fill({ id: "hand", color: "#ffe000", width: 48, height: 24, style: { transform: "rotate(35deg)" } }),
+      });
+    `);
+    for (const rasterizer of ["native", "blitz"] as const) {
+      await expect(exportCommand(path, { for: ["128x128.png"], rasterizer })).rejects.toMatchObject({
+        code: "UNSUPPORTED_NATIVE_PAINT",
+        suggestion: expect.stringMatching(/Vector.*vector\.group/),
+        details: expect.objectContaining({ reason: "style:transform" }),
+      });
+    }
+  });
+
   it("passes native portability check and compile for hello-world.media.ts", async () => {
     const outRoot = await mkdtemp(join(tmpdir(), "superimg-native-compile-ok-"));
     roots.push(outRoot);
@@ -82,6 +137,15 @@ describe("--target native check and compile", { concurrent: false }, () => {
     const webReport = await runCheck(path, { target: "web" });
     expect(webReport.issues.some((issue) => issue.code === "NATIVE_UNPORTABLE")).toBe(false);
 
+    vi.stubEnv("SUPERIMG_RENDERER", undefined);
+    const implicit = await runCheck(path);
+    expect(implicit.issues.some(issue => issue.code === "NATIVE_UNPORTABLE")).toBe(true);
+    const blitz = await runCheck(path, { rasterizer: "blitz" });
+    expect(blitz.issues.some(issue => issue.code === "NATIVE_UNPORTABLE")).toBe(false);
+
+    vi.stubEnv("SUPERIMG_RENDERER", "blitz");
+    const fromEnv = await runCheck(path);
+    expect(fromEnv.issues.some(issue => issue.code === "NATIVE_UNPORTABLE")).toBe(false);
     const nativeReport = await runCheck(path, { target: "native" });
     expect(nativeReport.ok).toBe(false);
     expect(nativeReport.issues).toContainEqual(

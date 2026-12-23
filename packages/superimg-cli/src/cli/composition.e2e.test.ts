@@ -17,7 +17,13 @@ describe("built CLI retained composition acceptance", () => {
 
   it("checks and inspects a seven-frame retained program at 25 fps", async () => {
     const source = join(repoRoot, "tests/integration/fixtures/composition/seven-frame.media.ts");
-    const checked = await cli(["check", source, "--json"]);
+    // The retained leaves use Html. Default export needs a surface provider.
+    const native = await cli(["check", source, "--json"]);
+    expect(native.code).toBe(1);
+    expect(JSON.parse(native.stdout).issues).toContainEqual(expect.objectContaining({
+      code: "NATIVE_UNPORTABLE", details: { target: "native", reason: "Html" },
+    }));
+    const checked = await cli(["check", source, "--target", "web", "--json"]);
     expect(checked.code, checked.stderr).toBe(0);
     expect(JSON.parse(checked.stdout).config).toMatchObject({ fps: 25, totalFrames: 7 });
     const inspected = await cli(["inspect", source, "--at", "100%", "--json"]);
