@@ -834,7 +834,7 @@ function buildEntityTrajectories(
   outline: readonly OutlinePart[],
   width: number,
   height: number,
-): readonly EntityTrajectory[] {
+) {
   const map = new Map<
     string,
     {
@@ -918,8 +918,10 @@ function buildEntityTrajectories(
   }
 
   const trajectories: EntityTrajectory[] = [];
+  const velocityPeaks = new Map<EntityTrajectory, EntityFrameSample>();
   for (const entry of map.values()) {
     let maxVelocityPxPerSec = 0;
+    let peakSample: EntityFrameSample | undefined;
     let clippedFrames = 0;
     let minOpacity = 1;
     let maxOpacity = 0;
@@ -938,11 +940,14 @@ function buildEntityTrajectories(
           const currCx = curr.bounds.x + curr.bounds.width / 2;
           const currCy = curr.bounds.y + curr.bounds.height / 2;
           const velocity = Math.hypot(currCx - prevCx, currCy - prevCy) / dt;
-          if (velocity > maxVelocityPxPerSec) maxVelocityPxPerSec = velocity;
+          if (velocity > maxVelocityPxPerSec) {
+            maxVelocityPxPerSec = velocity;
+            peakSample = curr;
+          }
         }
       }
     }
-    trajectories.push({
+    const trajectory: EntityTrajectory = {
       entity: entry.entity,
       tag: entry.tag,
       ...(entry.sourceRef ? { sourceRef: entry.sourceRef } : {}),
@@ -952,9 +957,11 @@ function buildEntityTrajectories(
       clippedFrames,
       minOpacity: Number(minOpacity.toFixed(4)),
       maxOpacity: Number(maxOpacity.toFixed(4)),
-    });
+    };
+    trajectories.push(trajectory);
+    if (peakSample) velocityPeaks.set(trajectory, peakSample);
   }
-  return trajectories;
+  return { trajectories, velocityPeaks };
 }
 
 function resolveSampleTimes(
@@ -1024,7 +1031,7 @@ export function inspectTrajectories<M extends Reviewable>(
       gaps.push({ seconds: t, reason: "render", message: error instanceof Error ? error.message : String(error) });
     }
   }
-  const trajectories = buildEntityTrajectories(snapshots, outline, width, height);
+  const { trajectories } = buildEntityTrajectories(snapshots, outline, width, height);
   return {
     width,
     height,
@@ -1127,7 +1134,7 @@ export function checkCraft(
     }
   }
 
-  const trajectories = buildEntityTrajectories(snapshots, outline, width, height);
+  const { trajectories, velocityPeaks } = buildEntityTrajectories(snapshots, outline, width, height);
 
   const findings: CraftFinding[] = motion.issues.map((issue: CritiqueIssue) => ({
     severity: issue.severity,
@@ -1282,7 +1289,7 @@ export function checkCraft(
   const strobeVelocityPxPerSec = diag * maxEntityVelocityDiagsPerSec;
   for (const traj of trajectories) {
     if (traj.maxVelocityPxPerSec > strobeVelocityPxPerSec) {
-      const peakSample = traj.samples[traj.samples.length - 1];
+      const peakSample = velocityPeaks.get(traj);
       findings.push({
         severity: "warning",
         code: "TEMPORAL_STROBE_VELOCITY",

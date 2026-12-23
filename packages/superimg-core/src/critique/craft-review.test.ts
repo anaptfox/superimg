@@ -252,9 +252,10 @@ describe("programmatic review & temporal craft checks", () => {
     expect(badgeTraj?.origin?.file).toBe("shots/open.md");
     expect(badgeTraj?.maxVelocityPxPerSec).toBeGreaterThan(3000);
 
-    const craftB = checkCraft(revB, { times: [0.4, 0.55] });
+    const craftB = checkCraft(revB, { times: [0.4, 0.55, 0.9] });
     const strobe = craftB.findings.find((f) => f.code === "TEMPORAL_STROBE_VELOCITY");
     expect(strobe?.entity).toBe("hero-badge");
+    expect(strobe?.atSeconds).toBe(0.55);
     expect(strobe?.origin?.line).toBe(12);
     expect(craftB.findings.some((f) => f.code === "TEMPORAL_UNINTENDED_OVERLAP")).toBe(true);
 
