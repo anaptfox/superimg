@@ -7,7 +7,7 @@
     "check:sealed": "node check-sealed.mjs"
   },
   "dependencies": {
-    "@foxworth/sigil": "^0.5.0-rc.2",
+    "@foxworth/sigil": "^0.5.0-rc.5",
     "@foxworth/superimg-node": "workspace:*"
   },
   "devDependencies": {

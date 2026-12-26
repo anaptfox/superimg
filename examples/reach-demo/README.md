@@ -9,7 +9,7 @@ The SDK comes from the built `@foxworth/boundary` package through this workspace
 development override. Build the sibling checkout first. The default executable
 is `../ops/target/debug/boundary`; set `BOUNDARY` to choose another executable.
 Production integration uses supported SDK subpaths, including `/bus`, `/reach`,
-`/drafts`, and `/http`. The demo and guest tests load `@foxworth/sigil-component`
+`/drafts`, and `/http`. The demo and guest tests load `@foxworth/sigil/component`
 from the interactions development dependencies.
 
 ```bash

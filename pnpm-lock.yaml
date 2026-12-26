@@ -308,8 +308,7 @@ overrides:
   '@types/react': 19.3.3
   '@types/react-dom': 19.3.0
   '@foxworth/boundary': file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
-  '@foxworth/sigil': file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-  '@foxworth/sigil-component': file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz
+  '@foxworth/sigil': file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
 
 importers:
 
@@ -817,8 +816,8 @@ importers:
   examples/plugins:
     dependencies:
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@foxworth/superimg-node':
         specifier: workspace:*
         version: link:../../packages/superimg-node-public
@@ -1202,8 +1201,8 @@ importers:
         specifier: file:../../vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
         version: file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@foxworth/superimg':
         specifier: workspace:*
         version: link:../superimg
@@ -1533,11 +1532,8 @@ importers:
         specifier: file:../../vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
         version: file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
-      '@foxworth/sigil-component':
-        specifier: file:../../vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz
-        version: file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(@foxworth/sigil@file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4))
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.11
@@ -1554,8 +1550,8 @@ importers:
         specifier: file:../../vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
         version: file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@hono/node-server':
         specifier: 'catalog:'
         version: 2.1.11(hono@4.13.23)
@@ -1718,8 +1714,8 @@ importers:
         specifier: file:../../vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
         version: file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@mediabunny/dts':
         specifier: 'catalog:'
         version: 1.66.5(mediabunny@1.66.5)
@@ -1814,8 +1810,8 @@ importers:
         specifier: file:../../vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
         version: file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       '@foxworth/sigil':
-        specifier: file:../../vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
-        version: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
+        specifier: file:../../vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz
+        version: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
       '@foxworth/superimg':
         specifier: workspace:*
         version: link:../superimg
@@ -3936,36 +3932,19 @@ packages:
       zod:
         optional: true
 
-  '@foxworth/sigil-component@file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz':
-    resolution: {integrity: sha512-qxIXPsP4zwu2rZdNf7Hl0D32Fbz6/Zwi+Tsp3kx9D1Bfh1MjbLe8qPOJpGxzPR7BNYJZk8sqC9/bQv8aJlvpuA==, tarball: file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz}
-    version: 0.1.0-rc.1
-    peerDependencies:
-      '@bytecodealliance/jco': 1.44.0
-      '@foxworth/boundary': ^0.3.0
-      '@foxworth/sigil': ^0.5.0-rc.3
-    peerDependenciesMeta:
-      '@foxworth/sigil':
-        optional: true
-
-  '@foxworth/sigil@file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz':
-    resolution: {integrity: sha512-32/BYjPWrpgyDuKMAjwpbjNroqQUS6pCjWclGCsC6mTrG4eAYp5HjDdFoWxLnZkvXeYBq6xZGDMhQRWTEDgKgQ==, tarball: file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz}
-    version: 0.5.0-rc.3
+  '@foxworth/sigil@file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz':
+    resolution: {integrity: sha512-PwyaVZg2OQBVEfZcmSGVVZmZMtlhJqX5JvNWl1OHrMrVhXc0QjZt6SUJoZYt3ma0afv8/q6/cQuP3IUf3VtGkA==, tarball: file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz}
+    version: 0.5.0-rc.5
     engines: {node: '>=24.21'}
     peerDependencies:
-      '@foxworth/boundary': ^0.3.0
-      '@foxworth/boundary-telemetry': ^0.3.0
-      bare-pipe: '>=4.0.0'
-      bare-runtime: '>=1.38.0'
+      '@bytecodealliance/jco': 1.44.0
+      '@foxworth/boundary': ^0.5.0
       oxc-parser: '>=0.156.0'
       rolldown: '>=1.2.16'
     peerDependenciesMeta:
+      '@bytecodealliance/jco':
+        optional: true
       '@foxworth/boundary':
-        optional: true
-      '@foxworth/boundary-telemetry':
-        optional: true
-      bare-pipe:
-        optional: true
-      bare-runtime:
         optional: true
       oxc-parser:
         optional: true
@@ -9384,6 +9363,10 @@ packages:
 
   ipaddr.js@2.4.0:
     resolution: {integrity: sha512-9VGk3HGanVE6JoZXHiCpnGy5X0jYDnN4EA4lntFPj+1vIWlFhIylq2CrrCOJH9EAhc5CYhq18F2Av2tgoAPsYQ==}
+    engines: {node: '>= 10'}
+
+  ipaddr.js@2.5.0:
+    resolution: {integrity: sha512-aq+t5NAc+cS6rZQQVWC2x98CPqGtKKTMDd4Gaodv0wShnItdKg/51djkGJ1hqH+Oy0ivDftCbSLCQob8zso01w==}
     engines: {node: '>= 10'}
 
   iron-webcrypto@1.2.1:
@@ -15279,17 +15262,12 @@ snapshots:
       vite: 8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1)
       zod: 4.6.7
 
-  '@foxworth/sigil-component@file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(@foxworth/sigil@file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4))':
-    dependencies:
-      '@bytecodealliance/jco': 1.44.0
-      '@foxworth/boundary': file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
-    optionalDependencies:
-      '@foxworth/sigil': file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)
-
-  '@foxworth/sigil@file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)':
+  '@foxworth/sigil@file:vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz(@bytecodealliance/jco@1.44.0)(@foxworth/boundary@file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7))(oxc-parser@0.160.0)(rolldown@1.3.4)':
     dependencies:
       '@noble/hashes': 2.5.1
+      ipaddr.js: 2.5.0
     optionalDependencies:
+      '@bytecodealliance/jco': 1.44.0
       '@foxworth/boundary': file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz(@modelcontextprotocol/server@2.6.0)(hono@4.13.23)(react@19.3.1)(vite@8.4.0(@types/node@26.6.11)(esbuild@0.28.2)(jiti@2.7.0)(terser@5.48.0)(tsx@4.23.15)(yaml@2.9.1))(zod@4.6.7)
       oxc-parser: 0.160.0
       rolldown: 1.3.4
@@ -20728,6 +20706,8 @@ snapshots:
   ipaddr.js@1.9.1: {}
 
   ipaddr.js@2.4.0: {}
+
+  ipaddr.js@2.5.0: {}
 
   iron-webcrypto@1.2.1: {}
 

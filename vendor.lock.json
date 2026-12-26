@@ -30,9 +30,9 @@
     },
     "@foxworth/sigil": {
       "repo": "anaptfox/sigil",
-      "ref": "a0c40ce85390e1d733ea2dbd1c0a29c0b4b1ca59",
-      "version": "0.5.0-rc.2",
-      "tarball": "vendor/sigil/bd0ca8a26d605265957ceb6d2313477dc9b39b5dd5105d4266dc9409882d6125/foxworth-sigil-0.5.0-rc.2.tgz",
+      "ref": "2caf8b9fcbca3fc92d8785e24f2d7065e3b9dc2f",
+      "version": "0.5.0-rc.5",
+      "tarball": "vendor/sigil/248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067/foxworth-sigil-0.5.0-rc.5.tgz",
       "buildSteps": [
         [
           "pnpm",
@@ -46,9 +46,9 @@
         ]
       ],
       "packedTarball": "dist/foxworth-sigil-{version}.tgz",
-      "archiveSha256": "sha256:bd0ca8a26d605265957ceb6d2313477dc9b39b5dd5105d4266dc9409882d6125",
-      "contentDigest": "sha256:8a4c611e234567cd06364b6183dfe2a9778ef99cd1bcf13929823c7b3a218c10",
-      "sourceWorktreeDirty": true
+      "archiveSha256": "sha256:248e146f75cf676d9567ffa24b04b34489973951699434faf7468d8c0725f067",
+      "contentDigest": "sha256:4721a28b2ebb9bad8a8b804bd349f1d89cc409dd0ed008f81c7ad532d79b8b8c",
+      "sourceWorktreeDirty": false
     }
   }
 }

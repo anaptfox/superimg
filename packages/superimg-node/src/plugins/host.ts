@@ -185,7 +185,8 @@ export interface SuperImgPluginHostOptions {
   readonly imageDir?: string;
   /** Maximum inline guest source size for `imports: "guest-only"` builds. */
   readonly maxSourceBytes?: number;
-  readonly runtime?: "node" | "bare";
+  /** `"node"` (default), or the command and transport module of a host-supplied runtime such as Bare. */
+  readonly runtime?: RunnerOptions["runtime"];
   readonly admitAsks?: Admission<SuperImgPluginAskContext>;
   readonly limit?: number;
   readonly deadlineMs?: number;

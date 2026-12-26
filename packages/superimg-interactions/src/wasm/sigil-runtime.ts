@@ -1,4 +1,4 @@
-import type { ImportCheck, PluginLoadResult } from "@foxworth/sigil-component";
+import type { ImportCheck, PluginLoadResult } from "@foxworth/sigil/component";
 import type { GuestImportCheck, ThumbnailGuestRuntime } from "./runtime.js";
 
 function toGuestImportCheck(check: ImportCheck): GuestImportCheck {
@@ -9,7 +9,7 @@ function toGuestImportCheck(check: ImportCheck): GuestImportCheck {
 
 // Shared by the Reach demo and component tests. Hosts supply their own runtime.
 export async function loadThumbnailGuestRuntime(): Promise<ThumbnailGuestRuntime> {
-  const plugin = await import("@foxworth/sigil-component");
+  const plugin = await import("@foxworth/sigil/component");
 
   return {
     async inspect({ bytes, interfaceName, footprints, witDigest }) {

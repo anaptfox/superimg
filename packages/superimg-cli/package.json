@@ -43,7 +43,7 @@
   "dependencies": {
     "@clack/prompts": "^1.9.0",
     "@foxworth/boundary": "^0.5.0",
-    "@foxworth/sigil": "^0.5.0-rc.3",
+    "@foxworth/sigil": "^0.5.0-rc.5",
     "@foxworth/superimg-interactions": "workspace:*",
     "@foxworth/superimg-node": "workspace:*",
     "@hono/node-server": "catalog:",

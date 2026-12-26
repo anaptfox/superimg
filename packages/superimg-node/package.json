@@ -138,7 +138,7 @@
   "license": "MIT",
   "dependencies": {
     "@foxworth/boundary": "^0.5.0",
-    "@foxworth/sigil": "^0.5.0-rc.3",
+    "@foxworth/sigil": "^0.5.0-rc.5",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@superimg/core": "workspace:*",
