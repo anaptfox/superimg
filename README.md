@@ -14,10 +14,7 @@ Author media once as a pure function of time, canvas, and data—then compile it
   </sub>
 </p>
 
-```bash
-npm install @foxworth/superimg
-npm install -D @foxworth/superimg-cli
-```
+SuperImg isn't on npm yet. [Build it from source](#build-from-source).
 
 ---
 
@@ -247,6 +244,18 @@ pnpm --filter @foxworth/superimg exec vitest run src/__tests__/readme-example.te
 **Trust boundary:** The CLI (`@foxworth/superimg-cli`) compiles first-party `*.media.ts` files in-process; downstream hosts compile them with their own Rolldown/OXC and pass realized values into runtime and player. SuperImg does not publish a general compiler library, and untrusted user-submitted templates are out of scope. See [SECURITY.md](SECURITY.md).
 
 ---
+
+### Build from source
+
+SuperImg builds two dependencies from GitHub: [`anaptfox/boundary`](https://github.com/anaptfox/boundary) and [`anaptfox/sigil`](https://github.com/anaptfox/sigil). Sigil is private, so your GitHub account needs read access to it. You also need Node, pnpm, [`just`](https://github.com/casey/just) and the [GitHub CLI](https://cli.github.com).
+
+```bash
+gh auth login        # with an account that can read both repos
+git clone https://github.com/anaptfox/superimg.git
+cd superimg
+just vendor          # builds the pinned Boundary and Sigil commits, then installs
+just build
+```
 
 ## Where to Go Next
 

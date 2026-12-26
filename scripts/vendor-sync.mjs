@@ -67,7 +67,12 @@ function cloneRepo(repo, targetDir) {
       run("gh", ["repo", "clone", repo, targetDir]);
       return `https://github.com/${repo}`;
     } catch {
-      run("git", ["clone", `git@github.com:${repo}.git`, targetDir]);
+      try {
+        run("git", ["clone", `git@github.com:${repo}.git`, targetDir]);
+      } catch {
+        console.error(`\nCould not clone ${repo}. Building SuperImg needs read access to that GitHub repo.\nRun \`gh auth login\` with an account that has access, then \`just vendor\`.`);
+        process.exit(1);
+      }
       return `https://github.com/${repo}`;
     }
   }
