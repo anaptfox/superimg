@@ -2,7 +2,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { runHarnessCli } from "@foxworth/harness/node";
+import { runHarnessCli } from "@foxworth/boundary/harness/node";
 import {
   connectSuperImgDaemon,
   createBlobStore,
@@ -13,6 +13,7 @@ import {
   revertToShadowSnapshot,
   startSuperImgDaemon,
   SUPERIMG_CORE_OPS,
+  SUPERIMG_DAEMON_GRANT_PRESETS,
 } from "./index.js";
 
 const tempDirs: string[] = [];
@@ -219,6 +220,16 @@ describe("superimgd Warm Harness Server, Grants, Surface CAS & Local Daemon", ()
       const reviewer = daemon.createGrantClient(reviewerGrant.token, project);
       const deniedAccept = await reviewer.invoke("accept", { action: "preview", proposalId });
       expect(deniedAccept.ok).toBe(false);
+      expect((await reviewer.invoke("status", {})).ok).toBe(true);
+      const deniedExport = await reviewer.invoke("export", { entry: "intro.media.ts", format: "svg" });
+      expect(deniedExport.ok).toBe(false);
+
+      // Every shipped preset can be issued, and no grant can hold direct export authority
+      for (const preset of SUPERIMG_DAEMON_GRANT_PRESETS) {
+        await expect(daemon.grants.createGrant({ label: preset.id, preset: preset.id })).resolves.toBeDefined();
+      }
+      await expect(daemon.grants.createGrant({ label: "export", interactions: ["media.export"] }))
+        .rejects.toMatchObject({ code: "CONFIRMATION_REQUIRED" });
 
       // Owner preview -> apply succeeds cleanly
       const preview = await owner.invoke<{ previewToken: string }>("accept", {

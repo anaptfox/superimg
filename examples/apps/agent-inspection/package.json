@@ -10,7 +10,7 @@
     "preview": "vite preview --host 127.0.0.1"
   },
   "dependencies": {
-    "@foxworth/boundary": "^0.3.0",
+    "@foxworth/boundary": "^0.5.0",
     "@foxworth/superimg": "workspace:*",
     "zod": "^4.6.7"
   },

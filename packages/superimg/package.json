@@ -492,7 +492,7 @@
   },
   "peerDependencies": {
     "@docusaurus/core": ">=3.0.0",
-    "@foxworth/boundary": "^0.3.0",
+    "@foxworth/boundary": "^0.5.0",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",
@@ -549,7 +549,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@arethetypeswrong/core": "^0.18.5",
-    "@foxworth/boundary": "^0.3.0",
+    "@foxworth/boundary": "^0.5.0",
     "@mediabunny/dts": "catalog:",
     "@mediabunny/server": "catalog:",
     "@rolldown/browser": "catalog:",

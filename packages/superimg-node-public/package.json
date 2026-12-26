@@ -132,14 +132,12 @@
     "three": "0.187.0"
   },
   "peerDependencies": {
-    "@foxworth/boundary": "^0.3.0",
-    "@foxworth/harness": "^0.1.0",
+    "@foxworth/boundary": "^0.5.0",
     "@foxworth/sigil": "^0.5.0-rc.2",
     "@foxworth/superimg": "workspace:*"
   },
   "devDependencies": {
-    "@foxworth/boundary": "^0.3.0",
-    "@foxworth/harness": "^0.1.0",
+    "@foxworth/boundary": "^0.5.0",
     "@foxworth/sigil": "^0.5.0-rc.2",
     "@foxworth/superimg": "workspace:*",
     "@superimg/core": "workspace:*",
@@ -150,9 +148,6 @@
   },
   "peerDependenciesMeta": {
     "@foxworth/boundary": {
-      "optional": true
-    },
-    "@foxworth/harness": {
       "optional": true
     },
     "@foxworth/sigil": {

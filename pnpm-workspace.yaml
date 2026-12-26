@@ -178,7 +178,6 @@ overrides:
   "@bytecodealliance/jco": 1.44.0
   "@types/react": 19.3.3
   "@types/react-dom": 19.3.0
-  "@foxworth/boundary": file:vendor/boundary/5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1/foxworth-boundary-0.3.0.tgz
-  "@foxworth/harness": file:vendor/harness/foxworth-harness-0.1.0.tgz
+  "@foxworth/boundary": file:vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz
   "@foxworth/sigil": file:vendor/sigil/ed051bec5ee17ffd040be345b51ead691773e57843454d97f64eb3174af4f9d1/foxworth-sigil-0.5.0-rc.3.tgz
   "@foxworth/sigil-component": file:vendor/sigil-component/56a65ebc8f0dddb411eb25d3797b7129ca963aca6856faa6453c908c96f49bf0/foxworth-sigil-component-0.1.0-rc.1.tgz

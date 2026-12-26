@@ -9,7 +9,7 @@ import {
   type RevisionState,
   type RevisionStore,
   type RevisionWaitOptions,
-} from "@foxworth/harness";
+} from "@foxworth/boundary/harness";
 import type { OutlinePart } from "@superimg/types";
 import {
   buildFloatSpaceSpec,

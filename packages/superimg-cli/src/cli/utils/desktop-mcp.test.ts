@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { Client, InMemoryTransport } from "@modelcontextprotocol/client";
 import { admitAll, bindProjection, compileInteractions, defineInteraction, installInteractions, projectAllDirect, realizeDirect } from "@foxworth/boundary";
 import { portableSchema } from "@foxworth/boundary/program";
-import { serveHost, toolsFor } from "@foxworth/boundary/mcp";
+import { serveHost, toolsFor } from "@foxworth/boundary/harness/mcp";
 import { createDesktopMcpRelay } from "./desktop-mcp.js";
 
 async function fixture(mode: "legacy" | "modern" = "legacy") {

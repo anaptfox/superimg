@@ -10,7 +10,7 @@
     "@superimg/core": "workspace:*",
     "@superimg/node": "workspace:*",
     "@superimg/interactions": "workspace:*",
-    "@foxworth/boundary": "^0.3.0"
+    "@foxworth/boundary": "^0.5.0"
   },
   "devDependencies": {
     "tsx": "catalog:"

@@ -159,7 +159,7 @@ export async function runSuperImgHarnessCli(
 ): Promise<number> {
   const location = resolve(options.dir ?? process.cwd());
   const { connectSuperImgDaemon, createSuperImgDaemon } = await import("@foxworth/superimg-node/daemon");
-  const { runHarnessCli } = await import("@foxworth/harness/node");
+  const { runHarnessCli } = await import("@foxworth/boundary/harness/node");
 
   const existing = await connectSuperImgDaemon({
     location,
@@ -371,7 +371,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "Machine-readable JSON")
     .action(async (opts: { json?: boolean }) => {
       const { connectSuperImgDaemon } = await import("@foxworth/superimg-node/daemon");
-      const { exitCodeForEnvelope } = await import("@foxworth/harness/node");
+      const { exitCodeForEnvelope } = await import("@foxworth/boundary/harness/node");
       const conn = await connectSuperImgDaemon();
       if (!conn) {
         process.stderr.write("superimgd is not running. Start it with `superimg daemon start`.\n");
@@ -392,7 +392,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "Machine-readable JSON")
     .action(async (opts: { afterRevision?: string; timeout?: string; json?: boolean }) => {
       const { connectSuperImgDaemon } = await import("@foxworth/superimg-node/daemon");
-      const { exitCodeForEnvelope } = await import("@foxworth/harness/node");
+      const { exitCodeForEnvelope } = await import("@foxworth/boundary/harness/node");
       const conn = await connectSuperImgDaemon();
       if (!conn) {
         process.stderr.write("superimgd is not running.\n");
@@ -415,7 +415,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "Machine-readable JSON")
     .action(async (seconds: string, opts: { expectedRevision?: string; json?: boolean }) => {
       const { connectSuperImgDaemon } = await import("@foxworth/superimg-node/daemon");
-      const { exitCodeForEnvelope } = await import("@foxworth/harness/node");
+      const { exitCodeForEnvelope } = await import("@foxworth/boundary/harness/node");
       const conn = await connectSuperImgDaemon();
       if (!conn) {
         process.stderr.write("superimgd is not running.\n");
@@ -438,7 +438,7 @@ export function registerHarnessCommands(program: Command): void {
     .option("--json", "Machine-readable JSON")
     .action(async (partId: string, opts: { expectedRevision?: string; json?: boolean }) => {
       const { connectSuperImgDaemon } = await import("@foxworth/superimg-node/daemon");
-      const { exitCodeForEnvelope } = await import("@foxworth/harness/node");
+      const { exitCodeForEnvelope } = await import("@foxworth/boundary/harness/node");
       const conn = await connectSuperImgDaemon();
       if (!conn) {
         process.stderr.write("superimgd is not running.\n");

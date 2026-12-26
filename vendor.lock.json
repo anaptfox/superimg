@@ -3,9 +3,9 @@
   "packages": {
     "@foxworth/boundary": {
       "repo": "anaptfox/boundary",
-      "ref": "2724cf1",
-      "version": "0.3.0",
-      "tarball": "vendor/boundary/5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1/foxworth-boundary-0.3.0.tgz",
+      "ref": "94341a7a246eaf4f95ade2fdac2e412daac4e3e8",
+      "version": "0.5.0",
+      "tarball": "vendor/boundary/57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557/foxworth-boundary-0.5.0.tgz",
       "buildSteps": [
         [
           "pnpm",
@@ -23,28 +23,10 @@
       ],
       "packedTarball": "dist/boundary/foxworth-boundary-{version}.tgz",
       "packedReceipt": "dist/boundary/foxworth-boundary-{version}.tgz.receipt.json",
-      "archiveSha256": "sha256:5836360d6247c5fbd4e1c33c3b528c012962cc63d3a24f102fea1c19e9dc17f1",
-      "contentDigest": "sha256:d8ea2a95a1f940ca3db2852b452c125e49311a2a5812fc0c4474d38d808ac92b",
-      "sourceWorktreeDirty": true
-    },
-    "@foxworth/harness": {
-      "repo": "anaptfox/harness",
-      "ref": "1d464d225d2b66e1bd3c32f7ba02ea022de2a522",
-      "version": "0.1.0",
-      "tarball": "vendor/harness/foxworth-harness-0.1.0.tgz",
-      "buildSteps": [
-        [
-          "pnpm",
-          "install",
-          "--frozen-lockfile"
-        ],
-        [
-          "pnpm",
-          "run",
-          "pack:dist"
-        ]
-      ],
-      "packedTarball": "dist/foxworth-harness-{version}.tgz"
+      "archiveSha256": "sha256:57bd85ea18445ad3606f370ec5f67530985ac03a65991a2c31af87145c079557",
+      "contentDigest": "sha256:734705690feae04af409e244d5d977ff6293a0041cd042025ecc8dc5130e0900",
+      "sourceWorktreeDirty": false,
+      "packageManifest": "packages/package.json"
     },
     "@foxworth/sigil": {
       "repo": "anaptfox/sigil",

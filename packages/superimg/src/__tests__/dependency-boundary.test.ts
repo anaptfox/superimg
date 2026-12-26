@@ -105,7 +105,7 @@ describe("superimg package boundary", () => {
     expect(pkg.peerDependencies?.["@foxworth/boundary/handoff"]).toBeUndefined();
     expect(pkg.peerDependencies?.["@ops-first/manifold"]).toBeUndefined();
     expect(pkg.dependencies?.["@foxworth/boundary"]).toBeUndefined();
-    expect(pkg.peerDependencies?.["@foxworth/boundary"]).toBe("^0.3.0");
+    expect(pkg.peerDependencies?.["@foxworth/boundary"]).toBe("^0.5.0");
     expect(pkg.peerDependenciesMeta?.["@foxworth/boundary"]).toEqual({ optional: true });
     // sharp is initialized only by the Node runtime's binary still encoding path.
     expect(pkg.optionalDependencies?.sharp).toBeDefined();

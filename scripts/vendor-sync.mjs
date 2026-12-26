@@ -150,7 +150,7 @@ for (const [pkgName, entry] of entries) {
       run(cmd, args, checkoutDir);
     }
 
-    const repoPkg = JSON.parse(readFileSync(join(checkoutDir, "package.json"), "utf8"));
+    const repoPkg = JSON.parse(readFileSync(join(checkoutDir, entry.packageManifest ?? "package.json"), "utf8"));
     const version = repoPkg.version ?? entry.version;
     const packedRel = entry.packedTarball.replaceAll("{version}", version);
     const packedAbs = join(checkoutDir, packedRel);

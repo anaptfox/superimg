@@ -144,7 +144,7 @@ describe("packed inspection consumers", { timeout, hookTimeout: timeout }, () =>
   afterAll(async () => { if (scratch) await rm(scratch, { recursive: true, force: true }); }, timeout);
 
   it("imports and typechecks pure inspection without the optional Boundary SDK", async () => {
-    expect(packed.manifest.peerDependencies?.["@foxworth/boundary"]).toBe("^0.3.0");
+    expect(packed.manifest.peerDependencies?.["@foxworth/boundary"]).toBe("^0.5.0");
     expect(packed.manifest.peerDependenciesMeta?.["@foxworth/boundary"]?.optional).toBe(true);
     const source = `
       import { createRequire } from "node:module";

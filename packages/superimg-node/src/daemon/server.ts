@@ -1,5 +1,5 @@
 //! `superimgd` — Single Multi-Project Warm Media Daemon built directly on
-//! `@foxworth/boundary/harness`, `/harness/node`, and `/mcp`.
+//! `@foxworth/boundary/harness`, `/harness/node`, and `/harness/mcp`.
 //!
 //! Zero bespoke daemon/SSE/grant/CAS/CLI/MCP plumbing: Boundary owns transport,
 //! XDG service discovery, semver eviction, grants, ObservationBus SSE,
@@ -27,6 +27,8 @@ import {
   createTokenOwnerAuth,
   createTwoPhaseAcceptance,
   createTypedToolOutput,
+  grantAccess,
+  ownerAccess,
   type AllowedOrigins,
   type GrantRegistry,
   type HarnessCallerIdentity,
@@ -35,7 +37,7 @@ import {
   type HarnessServer,
   type ObservationBus,
   type RevisionStore,
-} from "@foxworth/harness";
+} from "@foxworth/boundary/harness";
 import {
   createFileSpillSink,
   createJobLedger,
@@ -44,11 +46,11 @@ import {
   startLocalDaemon,
   type JobLedger,
   type StartedLocalDaemon,
-} from "@foxworth/harness/node";
+} from "@foxworth/boundary/harness/node";
 import {
   createHarnessMcpServer,
   type CreateHarnessMcpServerOptions,
-} from "@foxworth/harness/mcp";
+} from "@foxworth/boundary/harness/mcp";
 import {
   describeCapabilities,
   inspectMotion,
@@ -79,6 +81,8 @@ import type { JsonObject, JsonValue } from "@foxworth/boundary/program";
 export const SUPERIMG_DAEMON_APP = "superimg" as const;
 export const SUPERIMG_DAEMON_VERSION = "0.2.0" as const;
 export const SUPERIMG_DAEMON_PROTOCOL_VERSION = 1 as const;
+/** Principal reported for callers holding the daemon owner token. */
+const SUPERIMG_DAEMON_OWNER = "superimg-owner";
 
 export interface SuperImgSurfaceState {
   readonly entry?: string;
@@ -621,7 +625,10 @@ export async function createSuperImgDaemon(
       caller: info.caller,
       requestId: info.requestId,
     }),
-    authenticateOwner: createTokenOwnerAuth(ownerToken),
+    access: [
+      ownerAccess(createTokenOwnerAuth(ownerToken, SUPERIMG_DAEMON_OWNER)),
+      grantAccess(grants),
+    ],
     ...(options.allowedOrigins ? { allowedOrigins: options.allowedOrigins } : {}),
     resolveLocation: (raw) => (raw ? resolve(raw) : defaultLocation),
     discovery: {
@@ -648,7 +655,6 @@ export async function createSuperImgDaemon(
         "media.accept": ["owner", "acceptance"],
       },
     },
-    grants,
     observations,
     ...(options.hooks ? { hooks: options.hooks } : {}),
     surface,
@@ -706,6 +712,7 @@ export async function createSuperImgDaemon(
         version: SUPERIMG_DAEMON_VERSION,
         token: ownerToken,
         location: defaultLocation,
+        progressive: true,
         metaPrefix: SUPERIMG_DAEMON_APP,
         spillSink,
         ...mcpOptions,

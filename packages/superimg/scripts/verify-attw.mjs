@@ -87,7 +87,7 @@ try {
     }
   }
   for (const name of foundationPackages) {
-    if (packedPackage.peerDependencies?.[name] !== "^0.3.0" || packedPackage.peerDependenciesMeta?.[name]?.optional !== true) {
+    if (packedPackage.peerDependencies?.[name] !== "^0.5.0" || packedPackage.peerDependenciesMeta?.[name]?.optional !== true) {
       throw new Error(`Packed optional inspection adapter must declare optional peer ${name}`);
     }
   }

@@ -162,7 +162,7 @@ export const SUPERIMG_OWNER_ONLY_OPS = Object.freeze([
   "media.accept",
 ] as const);
 
-/** Operations requiring explicit owner confirmation when invoked via an agent grant. */
+/** Operations a grant can never run directly. Only the owner can invoke them. */
 export const SUPERIMG_CONFIRM_FIRST_OPS = Object.freeze([
   "media.export",
 ] as const);
@@ -193,24 +193,6 @@ export const SUPERIMG_DAEMON_GRANT_PRESETS = Object.freeze([
       "media.frame",
       "media.check",
       "media.edit",
-      "media.plugins.list",
-      "media.packs.list",
-      "media.jobs.list",
-      "media.surface.update",
-    ],
-  },
-  {
-    id: "exporter",
-    label: "Media exporter",
-    description: "All author capabilities plus confirm-first durable export jobs.",
-    interactions: [
-      "media.status",
-      "media.inspect",
-      "media.snapshot",
-      "media.frame",
-      "media.check",
-      "media.edit",
-      "media.export",
       "media.plugins.list",
       "media.packs.list",
       "media.jobs.list",
